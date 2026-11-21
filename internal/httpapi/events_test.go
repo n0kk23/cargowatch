@@ -1,0 +1,171 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"cargowatch/internal/audit"
+	"cargowatch/internal/eventstore"
+)
+
+var testConfig = Config{ClusterID: "demo"}
+
+type testReader struct {
+	insert func([]audit.Record) error
+	list   func(eventstore.Query) ([]audit.Record, error)
+	err    error
+}
+
+func (store testReader) List(_ context.Context, query eventstore.Query) ([]audit.Record, error) {
+	if store.list != nil {
+		return store.list(query)
+	}
+	return nil, store.err
+}
+
+func (store testReader) Insert(_ context.Context, records []audit.Record) error {
+	if store.insert != nil {
+		return store.insert(records)
+	}
+	return store.err
+}
+
+func (store testReader) Check(context.Context) error {
+	return store.err
+}
+
+func TestEventsPagination(t *testing.T) {
+	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
+	newest := audit.Record{AuditID: "new", ClusterID: "demo", Stage: "ResponseComplete", RequestedAt: now}
+	oldest := audit.Record{AuditID: "old", ClusterID: "demo", Stage: "ResponseComplete", RequestedAt: now.Add(-time.Minute)}
+
+	handler := New(testReader{list: func(query eventstore.Query) ([]audit.Record, error) {
+		if query.Limit != 2 || query.Actor != "alice" || query.ClusterID != "demo" ||
+			query.Namespace != "default" || query.Outcome != "accepted" || query.Verb != "get" {
+			t.Fatalf("unexpected query: %+v", query)
+		}
+		if query.After == nil {
+			return []audit.Record{newest, oldest}, nil
+		}
+		if *query.After != eventstore.KeyOf(newest) {
+			t.Fatalf("unexpected pagination key: %+v", query.After)
+		}
+		return []audit.Record{oldest}, nil
+	}}, testConfig)
+
+	const query = "/v1/events?cluster_id=demo&actor=alice&namespace=default&outcome=accepted&verb=get&limit=1"
+	first := getPage(t, handler, query)
+	if len(first.Items) != 1 || first.Items[0].AuditID != "new" || first.NextCursor == "" {
+		t.Fatalf("unexpected first page: %+v", first)
+	}
+
+	second := getPage(t, handler, query+"&cursor="+first.NextCursor)
+	if len(second.Items) != 1 || second.Items[0].AuditID != "old" || second.NextCursor != "" {
+		t.Fatalf("unexpected second page: %+v", second)
+	}
+
+	empty := getPage(t, New(testReader{}, testConfig), "/v1/events")
+	if empty.Items == nil || len(empty.Items) != 0 || empty.NextCursor != "" {
+		t.Fatalf("unexpected empty page: %+v", empty)
+	}
+}
+
+func TestEventsHTTPRouting(t *testing.T) {
+	unavailable := testReader{err: errors.New("database connection failed")}
+	tests := []struct {
+		method string
+		path   string
+		status int
+		store  testReader
+	}{
+		{http.MethodGet, "/healthz", http.StatusOK, unavailable},
+		{http.MethodGet, "/readyz", http.StatusOK, testReader{}},
+		{http.MethodGet, "/readyz", http.StatusServiceUnavailable, unavailable},
+		{http.MethodGet, "/v1/events", http.StatusServiceUnavailable, unavailable},
+		{http.MethodHead, "/healthz", http.StatusOK, testReader{}},
+		{http.MethodHead, "/v1/events", http.StatusOK, testReader{}},
+		{http.MethodGet, "/v1/missing", http.StatusNotFound, testReader{}},
+		{http.MethodGet, "/v1/events?limit=501", http.StatusBadRequest, testReader{}},
+		{http.MethodGet, "/v1/events?cursor=-1", http.StatusBadRequest, testReader{}},
+		{http.MethodGet, "/v1/events?cursor=abc", http.StatusBadRequest, testReader{}},
+		{http.MethodPost, "/v1/events", http.StatusMethodNotAllowed, testReader{}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			request := httptest.NewRequest(tt.method, tt.path, nil)
+			New(tt.store, testConfig).ServeHTTP(response, request)
+			if response.Code != tt.status {
+				t.Fatalf("status = %d, want %d", response.Code, tt.status)
+			}
+		})
+	}
+}
+
+func getPage(t *testing.T, handler http.Handler, path string) page {
+	t.Helper()
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, path, nil)
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("status = %d, content type = %q", response.Code, response.Header().Get("Content-Type"))
+	}
+
+	var result page
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func TestAuditWebhook(t *testing.T) {
+	const payload = `{"apiVersion":"audit.k8s.io/v1","kind":"EventList","items":[{
+		"auditID":"event","stage":"ResponseComplete","user":{"username":"alice"},
+		"requestReceivedTimestamp":"2026-11-21T15:01:00.123456Z",
+		"stageTimestamp":"2026-11-21T15:01:01.654321Z",
+		"verb":"get","responseStatus":{"code":200}}]}`
+
+	tests := []struct {
+		name      string
+		body      string
+		insertErr error
+		want      int
+	}{
+		{"success", payload, nil, http.StatusNoContent},
+		{"storage failure", payload, errors.New("ClickHouse unavailable"), http.StatusServiceUnavailable},
+		{"invalid payload", "invalid", nil, http.StatusBadRequest},
+		{"oversized payload", strings.Repeat(" ", maxWebhookBytes+1), nil, http.StatusRequestEntityTooLarge},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := 0
+			handler := New(testReader{insert: func(records []audit.Record) error {
+				calls++
+				if len(records) != 1 || records[0].ClusterID != testConfig.ClusterID ||
+					records[0].Actor.Username != "alice" || records[0].Outcome != "accepted" {
+					t.Fatalf("unexpected records: %+v", records)
+				}
+				return tt.insertErr
+			}}, testConfig)
+
+			request := httptest.NewRequest(http.MethodPost, "/v1/ingest/kubernetes-audit", strings.NewReader(tt.body))
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+
+			if response.Code != tt.want {
+				t.Fatalf("status = %d, want %d", response.Code, tt.want)
+			}
+			if expected := tt.want == http.StatusNoContent || tt.want == http.StatusServiceUnavailable; (calls == 1) != expected {
+				t.Fatalf("unexpected insert calls: %d", calls)
+			}
+		})
+	}
+}

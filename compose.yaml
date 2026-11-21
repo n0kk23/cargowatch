@@ -1,0 +1,22 @@
+services:
+  clickhouse:
+    image: docker.io/clickhouse/clickhouse-server:26.8
+    environment:
+      CLICKHOUSE_DB: cargowatch
+      CLICKHOUSE_USER: cargowatch
+      CLICKHOUSE_PASSWORD: ${CARGOWATCH_CLICKHOUSE_PASSWORD:-cargowatch-local}
+    ports:
+      - "127.0.0.1:${CARGOWATCH_CLICKHOUSE_PORT:-9000}:9000"
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+    healthcheck:
+      test: >-
+        clickhouse-client --user "$${CLICKHOUSE_USER}" --password "$${CLICKHOUSE_PASSWORD}"
+        --database "$${CLICKHOUSE_DB}" --query 'SELECT 1'
+      interval: 3s
+      timeout: 3s
+      start_period: 20s
+      retries: 10
+
+volumes:
+  clickhouse-data:
