@@ -1,0 +1,8 @@
+/.idea/
+/.agents/
+/.aws/
+/.codex/
+/.cargowatch-git/
+/bin/
+/coverage.out
+/.env
