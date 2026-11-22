@@ -2,9 +2,11 @@ package audit
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 
 	authenticationv1 "k8s.io/api/authentication/v1"
+	"k8s.io/apimachinery/pkg/util/validation"
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
 )
 
@@ -22,6 +24,7 @@ func recordFromEvent(source auditv1.Event, clusterID string) AccessEvent {
 			Subresource: ref.Subresource,
 			Namespace:   ref.Namespace,
 			Name:        ref.Name,
+			UID:         string(ref.UID),
 		}
 	}
 	var code int
@@ -30,21 +33,42 @@ func recordFromEvent(source auditv1.Event, clusterID string) AccessEvent {
 	}
 
 	return AccessEvent{
-		ClusterID:    clusterID,
-		AuditID:      string(source.AuditID),
-		Stage:        string(source.Stage),
-		RequestedAt:  source.RequestReceivedTimestamp.Time,
-		ObservedAt:   source.StageTimestamp.Time,
-		Actor:        identityFromUser(source.User),
-		Impersonated: impersonated,
-		SourceIPs:    source.SourceIPs,
-		UserAgent:    source.UserAgent,
-		ClientHint:   clientHint(source.UserAgent),
-		Verb:         source.Verb,
-		Target:       target,
-		StatusCode:   code,
-		Outcome:      outcome(source.Stage, code),
+		ClusterID:     clusterID,
+		AuditID:       string(source.AuditID),
+		Stage:         string(source.Stage),
+		RequestedAt:   source.RequestReceivedTimestamp.Time,
+		ObservedAt:    source.StageTimestamp.Time,
+		Actor:         identityFromUser(source.User),
+		Impersonated:  impersonated,
+		SourceIPs:     source.SourceIPs,
+		UserAgent:     source.UserAgent,
+		ClientHint:    clientHint(source.UserAgent),
+		Verb:          source.Verb,
+		Target:        target,
+		ExecContainer: execContainer(target, source.RequestURI),
+		StatusCode:    code,
+		Outcome:       outcome(source.Stage, code),
 	}
+}
+
+func execContainer(target *Resource, requestURI string) string {
+	if target == nil || target.Group != "" || target.Resource != "pods" || target.Subresource != "exec" {
+		return ""
+	}
+
+	uri, err := url.ParseRequestURI(requestURI)
+	if err != nil {
+		return ""
+	}
+	query, err := url.ParseQuery(uri.RawQuery)
+	if err != nil {
+		return ""
+	}
+	values := query["container"]
+	if len(values) != 1 || len(validation.IsDNS1123Label(values[0])) != 0 {
+		return ""
+	}
+	return values[0]
 }
 
 func identityFromUser(source authenticationv1.UserInfo) Identity {

@@ -96,6 +96,10 @@ func (db *ClickHouse) ListRuntime(ctx context.Context, query RuntimeQuery) ([]ru
 		return nil, err
 	}
 
+	return decodeProcessEvents(payloads)
+}
+
+func decodeProcessEvents(payloads []string) ([]runtimeevent.ProcessEvent, error) {
 	records := make([]runtimeevent.ProcessEvent, 0, len(payloads))
 	for _, payload := range payloads {
 		var record runtimeevent.ProcessEvent

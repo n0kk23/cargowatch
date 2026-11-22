@@ -16,6 +16,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/modules/clickhouse"
 
 	"cargowatch/internal/eventstore"
+	"cargowatch/internal/execmatch"
 	"cargowatch/internal/runtimeevent"
 )
 
@@ -82,6 +83,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = reader.Close() })
 
+	config.ExecMatcher = execmatch.New(reader)
 	handler = New(reader, reader, config)
 	path := "/v1/events?" + url.Values{
 		"actor":      {"O'Neil"},
@@ -103,6 +105,9 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 
 	t.Run("Tetragon lifecycle", func(t *testing.T) {
 		verifyTetragonRoundTrip(t, handler, config.ClusterID)
+	})
+	t.Run("exec correlation", func(t *testing.T) {
+		verifyExecCorrelation(t, handler, config.ClusterID)
 	})
 }
 
