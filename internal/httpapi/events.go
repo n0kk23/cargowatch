@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -16,14 +15,9 @@ import (
 )
 
 type EventStore interface {
-	Insert(context.Context, []audit.Record) error
-	List(context.Context, eventstore.Query) ([]audit.Record, error)
+	Insert(context.Context, []audit.AccessEvent) error
+	List(context.Context, eventstore.Query) ([]audit.AccessEvent, error)
 	Check(context.Context) error
-}
-
-type page struct {
-	Items      []audit.Record `json:"items"`
-	NextCursor string         `json:"next_cursor,omitempty"`
 }
 
 type AuthMiddleware interface {
@@ -36,7 +30,7 @@ type Config struct {
 	Auth      AuthMiddleware
 }
 
-func New(events EventStore, config Config) http.Handler {
+func New(events EventStore, runtime RuntimeStore, config Config) http.Handler {
 	router := chi.NewRouter()
 	router.Use(middleware.GetHead)
 	router.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -54,14 +48,20 @@ func New(events EventStore, config Config) http.Handler {
 	})
 	var list http.Handler = listEvents(events)
 	var ingest http.Handler = ingestAudit(events, config.ClusterID)
+	var runtimeList http.Handler = listRuntimeEvents(runtime)
+	var runtimeIngest http.Handler = ingestRuntime(runtime, config.ClusterID)
 	if config.Auth != nil {
 		list = config.Auth.ProtectRead(list)
 		ingest = config.Auth.ProtectIngest(ingest)
+		runtimeList = config.Auth.ProtectRead(runtimeList)
+		runtimeIngest = config.Auth.ProtectIngest(runtimeIngest)
 	}
 
 	router.Route("/v1", func(v1 chi.Router) {
 		v1.Method(http.MethodGet, "/events", list)
 		v1.Method(http.MethodPost, "/ingest/kubernetes-audit", ingest)
+		v1.Method(http.MethodGet, "/runtime/events", runtimeList)
+		v1.Method(http.MethodPost, "/ingest/tetragon", runtimeIngest)
 	})
 
 	return router
@@ -70,15 +70,11 @@ func New(events EventStore, config Config) http.Handler {
 func listEvents(events EventStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		params := r.URL.Query()
-		limit := 100
-		if raw := params.Get("limit"); raw != "" {
-			value, err := strconv.Atoi(raw)
-			if err != nil || value < 1 || value > 500 {
-				writeError(w, http.StatusBadRequest, "limit must be an integer between 1 and 500")
-				return
-			}
-			limit = value
+		limit, ok := pageLimit(w, params.Get("limit"))
+		if !ok {
+			return
 		}
+
 		var after *eventstore.Key
 		if raw := params.Get("cursor"); raw != "" {
 			data, err := base64.RawURLEncoding.DecodeString(raw)
@@ -99,29 +95,9 @@ func listEvents(events EventStore) http.HandlerFunc {
 			After:     after,
 			Limit:     limit + 1,
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-		defer cancel()
-
-		records, err := events.List(ctx, query)
-		if err != nil {
-			writeError(w, http.StatusServiceUnavailable, "event store unavailable")
-			return
-		}
-		if records == nil {
-			records = []audit.Record{}
-		}
-
-		result := page{Items: records}
-		if len(records) > limit {
-			result.Items = records[:limit]
-			data, err := json.Marshal(eventstore.KeyOf(result.Items[limit-1]))
-			if err != nil {
-				writeError(w, http.StatusInternalServerError, "could not encode cursor")
-				return
-			}
-			result.NextCursor = base64.RawURLEncoding.EncodeToString(data)
-		}
-		writeJSON(w, http.StatusOK, result)
+		writeEventPage(w, r.Context(), limit, func(ctx context.Context) ([]audit.AccessEvent, error) {
+			return events.List(ctx, query)
+		}, eventstore.KeyOf)
 	}
 }
 

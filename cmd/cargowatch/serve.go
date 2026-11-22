@@ -42,12 +42,12 @@ func serve(args []string, diagnostics io.Writer) error {
 
 	server := http.Server{
 		Addr:              *listen,
-		Handler:           httpapi.New(db, config),
+		Handler:           httpapi.New(db, db, config),
 		ReadHeaderTimeout: 5 * time.Second,
 		WriteTimeout:      15 * time.Second,
 		IdleTimeout:       30 * time.Second,
 	}
-	_, _ = fmt.Fprintf(diagnostics, "Serving audit events on %s\n", *listen)
+	_, _ = fmt.Fprintf(diagnostics, "Serving CargoWatch on %s\n", *listen)
 	return runServer(&server)
 }
 

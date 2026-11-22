@@ -1,7 +1,9 @@
 version: "2"
 sql:
   - engine: "clickhouse"
-    schema: "internal/eventstore/schema.sql"
+    schema:
+      - "internal/eventstore/schema.sql"
+      - "internal/eventstore/runtime_schema.sql"
     queries: "internal/eventstore/queries.sql"
     gen:
       go:

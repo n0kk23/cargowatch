@@ -16,7 +16,7 @@ type Resource struct {
 	Name        string `json:"name,omitempty"`
 }
 
-type Record struct {
+type AccessEvent struct {
 	ClusterID    string    `json:"cluster_id"`
 	AuditID      string    `json:"audit_id"`
 	Stage        string    `json:"stage"`

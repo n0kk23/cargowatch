@@ -9,7 +9,7 @@ type Key struct {
 	Stage       string `json:"s"`
 }
 
-func KeyOf(record audit.Record) Key {
+func KeyOf(record audit.AccessEvent) Key {
 	return Key{
 		RequestedUS: record.RequestedAt.UnixMicro(),
 		ClusterID:   record.ClusterID,

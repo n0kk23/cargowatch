@@ -8,7 +8,7 @@ import (
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
 )
 
-func recordFromEvent(source auditv1.Event, clusterID string) Record {
+func recordFromEvent(source auditv1.Event, clusterID string) AccessEvent {
 	var impersonated *Identity
 	if source.ImpersonatedUser != nil {
 		identity := identityFromUser(*source.ImpersonatedUser)
@@ -29,7 +29,7 @@ func recordFromEvent(source auditv1.Event, clusterID string) Record {
 		code = int(source.ResponseStatus.Code)
 	}
 
-	return Record{
+	return AccessEvent{
 		ClusterID:    clusterID,
 		AuditID:      string(source.AuditID),
 		Stage:        string(source.Stage),

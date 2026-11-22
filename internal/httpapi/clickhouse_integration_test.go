@@ -4,6 +4,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/modules/clickhouse"
 
 	"cargowatch/internal/eventstore"
+	"cargowatch/internal/runtimeevent"
 )
 
 func TestClickHouseAuditRoundTrip(t *testing.T) {
@@ -61,7 +63,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		{"auditID":"a","stage":"ResponseComplete","user":{"username":"O'Neil"},
 		"objectRef":{"resource":"pods","namespace":"demo"},"verb":"get","responseStatus":{"code":200},
 		"requestReceivedTimestamp":"2026-11-21T15:01:00.123456Z","stageTimestamp":"2026-11-21T15:01:01.654321Z"}]}`
-	handler := New(db, config)
+	handler := New(db, db, config)
 	for range 2 {
 		request := httptest.NewRequest(http.MethodPost, "/v1/ingest/kubernetes-audit", strings.NewReader(list))
 		response := httptest.NewRecorder()
@@ -80,7 +82,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = reader.Close() })
 
-	handler = New(reader, config)
+	handler = New(reader, reader, config)
 	path := "/v1/events?" + url.Values{
 		"actor":      {"O'Neil"},
 		"cluster_id": {config.ClusterID},
@@ -97,5 +99,56 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	second := getPage(t, handler, path+"&cursor="+first.NextCursor)
 	if len(second.Items) != 1 || second.Items[0].AuditID != "a" || second.NextCursor != "" {
 		t.Fatalf("unexpected second page: %+v", second)
+	}
+
+	t.Run("Tetragon lifecycle", func(t *testing.T) {
+		verifyTetragonRoundTrip(t, handler, config.ClusterID)
+	})
+}
+
+func verifyTetragonRoundTrip(t *testing.T, handler http.Handler, clusterID string) {
+	t.Helper()
+	const payload = `{"node_name":"node-a","time":"2026-11-21T15:01:00.123456789Z","process_exec":{"process":{"exec_id":"exec-1","binary":"/bin/sh","arguments":"discard-me","pod":{"name":"demo","namespace":"default","container":{"name":"app","id":"containerd://one"}}}}}
+{"node_name":"node-a","time":"2026-11-21T15:02:00.123456789Z","process_exit":{"status":7,"process":{"exec_id":"exec-1","binary":"/bin/sh","pod":{"name":"demo","namespace":"default","container":{"name":"app","id":"containerd://one"}}}}}`
+	for range 2 {
+		request := httptest.NewRequest(http.MethodPost, "/v1/ingest/tetragon", strings.NewReader(payload))
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusNoContent {
+			t.Fatalf("ingest status = %d, body = %q", response.Code, response.Body)
+		}
+	}
+
+	path := "/v1/runtime/events?" + url.Values{
+		"cluster_id": {clusterID},
+		"namespace":  {"default"},
+		"pod":        {"demo"},
+		"container":  {"app"},
+		"exec_id":    {"exec-1"},
+		"limit":      {"1"},
+	}.Encode()
+	read := func(path string) eventPage[runtimeevent.ProcessEvent] {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "discard-me") {
+			t.Fatalf("list status = %d, body = %q", response.Code, response.Body)
+		}
+		var page eventPage[runtimeevent.ProcessEvent]
+		if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+
+	first := read(path)
+	if len(first.Items) != 1 || first.Items[0].Type != "process_exit" || first.Items[0].ExitStatus == nil ||
+		*first.Items[0].ExitStatus != 7 || first.NextCursor == "" {
+		t.Fatalf("unexpected exit page: %+v", first)
+	}
+
+	second := read(path + "&cursor=" + first.NextCursor)
+	if len(second.Items) != 1 || second.Items[0].Type != "process_exec" || second.Items[0].ContainerID != "containerd://one" ||
+		second.NextCursor != "" {
+		t.Fatalf("unexpected exec page: %+v", second)
 	}
 }

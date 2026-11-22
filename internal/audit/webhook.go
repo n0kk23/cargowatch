@@ -12,7 +12,7 @@ import (
 
 const maxWebhookEvents = 1000
 
-func ReadWebhook(input io.Reader, clusterID string) ([]Record, error) {
+func ReadWebhook(input io.Reader, clusterID string) ([]AccessEvent, error) {
 	clusterID = strings.TrimSpace(clusterID)
 	if clusterID == "" {
 		return nil, errors.New("cluster ID is required")
@@ -37,7 +37,7 @@ func ReadWebhook(input io.Reader, clusterID string) ([]Record, error) {
 		return nil, fmt.Errorf("batch exceeds %d audit events", maxWebhookEvents)
 	}
 
-	records := make([]Record, 0, len(list.Items))
+	records := make([]AccessEvent, 0, len(list.Items))
 	for i, source := range list.Items {
 		if source.APIVersion != "" && source.APIVersion != list.APIVersion ||
 			source.Kind != "" && source.Kind != "Event" {
