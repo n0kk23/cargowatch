@@ -21,6 +21,17 @@ func (q *Queries) CheckEvents(ctx context.Context) (uint64, error) {
 	return row_count, err
 }
 
+const checkRuntimeEvents = `-- name: CheckRuntimeEvents :one
+SELECT count() AS row_count FROM (SELECT payload FROM cargo_runtime_events LIMIT 0);
+`
+
+func (q *Queries) CheckRuntimeEvents(ctx context.Context) (uint64, error) {
+	row := q.db.QueryRowContext(ctx, checkRuntimeEvents)
+	var row_count uint64
+	err := row.Scan(&row_count)
+	return row_count, err
+}
+
 const listEvents = `-- name: ListEvents :many
 SELECT payload
 FROM cargo_audit_events FINAL
@@ -68,6 +79,83 @@ func (q *Queries) ListEvents(ctx context.Context, arg ListEventsParams) ([]strin
 		sql.Named("cursor_cluster", arg.CursorCluster),
 		sql.Named("cursor_audit_id", arg.CursorAuditID),
 		sql.Named("cursor_stage", arg.CursorStage),
+		sql.Named("page_limit", arg.PageLimit),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var payload string
+		if err := rows.Scan(&payload); err != nil {
+			return nil, err
+		}
+		items = append(items, payload)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRuntimeEvents = `-- name: ListRuntimeEvents :many
+SELECT payload
+FROM cargo_runtime_events FINAL
+WHERE ({filter_cluster:String} = '' OR cluster_id = {filter_cluster:String})
+  AND ({filter_namespace:String} = '' OR namespace = {filter_namespace:String})
+  AND ({filter_pod:String} = '' OR pod = {filter_pod:String})
+  AND ({filter_container:String} = '' OR container = {filter_container:String})
+  AND ({filter_type:String} = '' OR event_type = {filter_type:String})
+  AND ({filter_exec_id:String} = '' OR exec_id = {filter_exec_id:String})
+  AND (
+    {has_cursor:UInt8} = 0
+    OR occurred_us < {cursor_us:Int64}
+    OR (occurred_us = {cursor_us:Int64} AND cluster_id < {cursor_cluster:String})
+    OR (occurred_us = {cursor_us:Int64} AND cluster_id = {cursor_cluster:String}
+        AND node < {cursor_node:String})
+    OR (occurred_us = {cursor_us:Int64} AND cluster_id = {cursor_cluster:String}
+        AND node = {cursor_node:String} AND exec_id < {cursor_exec_id:String})
+    OR (occurred_us = {cursor_us:Int64} AND cluster_id = {cursor_cluster:String}
+        AND node = {cursor_node:String} AND exec_id = {cursor_exec_id:String} AND event_type < {cursor_type:String})
+  )
+ORDER BY occurred_us DESC, cluster_id DESC, node DESC, exec_id DESC, event_type DESC
+LIMIT {page_limit:UInt64};
+`
+
+type ListRuntimeEventsParams struct {
+	FilterCluster   string
+	FilterNamespace string
+	FilterPod       string
+	FilterContainer string
+	FilterType      string
+	FilterExecID    string
+	HasCursor       uint8
+	CursorUs        int64
+	CursorCluster   string
+	CursorNode      string
+	CursorExecID    string
+	CursorType      string
+	PageLimit       uint64
+}
+
+func (q *Queries) ListRuntimeEvents(ctx context.Context, arg ListRuntimeEventsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listRuntimeEvents,
+		sql.Named("filter_cluster", arg.FilterCluster),
+		sql.Named("filter_namespace", arg.FilterNamespace),
+		sql.Named("filter_pod", arg.FilterPod),
+		sql.Named("filter_container", arg.FilterContainer),
+		sql.Named("filter_type", arg.FilterType),
+		sql.Named("filter_exec_id", arg.FilterExecID),
+		sql.Named("has_cursor", arg.HasCursor),
+		sql.Named("cursor_us", arg.CursorUs),
+		sql.Named("cursor_cluster", arg.CursorCluster),
+		sql.Named("cursor_node", arg.CursorNode),
+		sql.Named("cursor_exec_id", arg.CursorExecID),
+		sql.Named("cursor_type", arg.CursorType),
 		sql.Named("page_limit", arg.PageLimit),
 	)
 	if err != nil {

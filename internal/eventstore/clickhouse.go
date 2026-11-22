@@ -44,20 +44,49 @@ func (db *ClickHouse) Close() error {
 }
 
 func (db *ClickHouse) Migrate(ctx context.Context) error {
-	_, err := db.conn.ExecContext(ctx, schema)
-	return err
+	for _, migration := range []string{schema, runtimeSchema} {
+		if _, err := db.conn.ExecContext(ctx, migration); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (db *ClickHouse) Check(ctx context.Context) error {
-	_, err := db.queries.CheckEvents(ctx)
+	if _, err := db.queries.CheckEvents(ctx); err != nil {
+		return err
+	}
+	_, err := db.queries.CheckRuntimeEvents(ctx)
 	return err
 }
 
-func (db *ClickHouse) Insert(ctx context.Context, records []audit.Record) error {
+func (db *ClickHouse) Insert(ctx context.Context, records []audit.AccessEvent) error {
 	if len(records) == 0 {
 		return nil
 	}
 
+	return db.writeBatch(ctx, insertBatch, func(statement *sql.Stmt) error {
+		for _, record := range records {
+			payload, err := json.Marshal(record)
+			if err != nil {
+				return err
+			}
+			namespace := ""
+			if record.Target != nil {
+				namespace = record.Target.Namespace
+			}
+
+			key := KeyOf(record)
+			if _, err := statement.ExecContext(ctx, key.RequestedUS, key.ClusterID, key.AuditID, key.Stage,
+				record.Actor.Username, namespace, record.Outcome, record.Verb, string(payload)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (db *ClickHouse) writeBatch(ctx context.Context, statementSQL string, appendRecords func(*sql.Stmt) error) error {
 	ctx = clickhouse.Context(ctx, clickhouse.WithSettings(clickhouse.Settings{"async_insert": 0}))
 	batch, err := db.conn.BeginTx(ctx, nil)
 	if err != nil {
@@ -65,32 +94,19 @@ func (db *ClickHouse) Insert(ctx context.Context, records []audit.Record) error 
 	}
 	defer func() { _ = batch.Rollback() }()
 
-	statement, err := batch.PrepareContext(ctx, insertBatch)
+	statement, err := batch.PrepareContext(ctx, statementSQL)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = statement.Close() }()
 
-	for _, record := range records {
-		payload, err := json.Marshal(record)
-		if err != nil {
-			return err
-		}
-		namespace := ""
-		if record.Target != nil {
-			namespace = record.Target.Namespace
-		}
-
-		key := KeyOf(record)
-		if _, err := statement.ExecContext(ctx, key.RequestedUS, key.ClusterID, key.AuditID, key.Stage,
-			record.Actor.Username, namespace, record.Outcome, record.Verb, string(payload)); err != nil {
-			return err
-		}
+	if err := appendRecords(statement); err != nil {
+		return err
 	}
 	return batch.Commit()
 }
 
-func (db *ClickHouse) List(ctx context.Context, query Query) ([]audit.Record, error) {
+func (db *ClickHouse) List(ctx context.Context, query Query) ([]audit.AccessEvent, error) {
 	if query.Limit < 1 || query.Limit > 501 {
 		return nil, errors.New("invalid ClickHouse query limit")
 	}
@@ -116,9 +132,9 @@ func (db *ClickHouse) List(ctx context.Context, query Query) ([]audit.Record, er
 		return nil, err
 	}
 
-	records := make([]audit.Record, 0, len(payloads))
+	records := make([]audit.AccessEvent, 0, len(payloads))
 	for _, payload := range payloads {
-		var record audit.Record
+		var record audit.AccessEvent
 		if err := json.Unmarshal([]byte(payload), &record); err != nil {
 			return nil, errors.New("invalid stored audit event")
 		}

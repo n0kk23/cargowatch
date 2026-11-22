@@ -15,3 +15,15 @@ type CargoAuditEvent struct {
 	Verb        string
 	Payload     string
 }
+
+type CargoRuntimeEvent struct {
+	OccurredUs int64
+	ClusterID  string
+	Node       string
+	ExecID     string
+	EventType  string
+	Namespace  string
+	Pod        string
+	Container  string
+	Payload    string
+}

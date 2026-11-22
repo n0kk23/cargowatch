@@ -17,19 +17,19 @@ import (
 var testConfig = Config{ClusterID: "demo"}
 
 type testReader struct {
-	insert func([]audit.Record) error
-	list   func(eventstore.Query) ([]audit.Record, error)
+	insert func([]audit.AccessEvent) error
+	list   func(eventstore.Query) ([]audit.AccessEvent, error)
 	err    error
 }
 
-func (store testReader) List(_ context.Context, query eventstore.Query) ([]audit.Record, error) {
+func (store testReader) List(_ context.Context, query eventstore.Query) ([]audit.AccessEvent, error) {
 	if store.list != nil {
 		return store.list(query)
 	}
 	return nil, store.err
 }
 
-func (store testReader) Insert(_ context.Context, records []audit.Record) error {
+func (store testReader) Insert(_ context.Context, records []audit.AccessEvent) error {
 	if store.insert != nil {
 		return store.insert(records)
 	}
@@ -42,22 +42,22 @@ func (store testReader) Check(context.Context) error {
 
 func TestEventsPagination(t *testing.T) {
 	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
-	newest := audit.Record{AuditID: "new", ClusterID: "demo", Stage: "ResponseComplete", RequestedAt: now}
-	oldest := audit.Record{AuditID: "old", ClusterID: "demo", Stage: "ResponseComplete", RequestedAt: now.Add(-time.Minute)}
+	newest := audit.AccessEvent{AuditID: "new", ClusterID: "demo", Stage: "ResponseComplete", RequestedAt: now}
+	oldest := audit.AccessEvent{AuditID: "old", ClusterID: "demo", Stage: "ResponseComplete", RequestedAt: now.Add(-time.Minute)}
 
-	handler := New(testReader{list: func(query eventstore.Query) ([]audit.Record, error) {
+	handler := New(testReader{list: func(query eventstore.Query) ([]audit.AccessEvent, error) {
 		if query.Limit != 2 || query.Actor != "alice" || query.ClusterID != "demo" ||
 			query.Namespace != "default" || query.Outcome != "accepted" || query.Verb != "get" {
 			t.Fatalf("unexpected query: %+v", query)
 		}
 		if query.After == nil {
-			return []audit.Record{newest, oldest}, nil
+			return []audit.AccessEvent{newest, oldest}, nil
 		}
 		if *query.After != eventstore.KeyOf(newest) {
 			t.Fatalf("unexpected pagination key: %+v", query.After)
 		}
-		return []audit.Record{oldest}, nil
-	}}, testConfig)
+		return []audit.AccessEvent{oldest}, nil
+	}}, testRuntimeStore{}, testConfig)
 
 	const query = "/v1/events?cluster_id=demo&actor=alice&namespace=default&outcome=accepted&verb=get&limit=1"
 	first := getPage(t, handler, query)
@@ -70,7 +70,7 @@ func TestEventsPagination(t *testing.T) {
 		t.Fatalf("unexpected second page: %+v", second)
 	}
 
-	empty := getPage(t, New(testReader{}, testConfig), "/v1/events")
+	empty := getPage(t, New(testReader{}, testRuntimeStore{}, testConfig), "/v1/events")
 	if empty.Items == nil || len(empty.Items) != 0 || empty.NextCursor != "" {
 		t.Fatalf("unexpected empty page: %+v", empty)
 	}
@@ -101,7 +101,7 @@ func TestEventsHTTPRouting(t *testing.T) {
 		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
 			response := httptest.NewRecorder()
 			request := httptest.NewRequest(tt.method, tt.path, nil)
-			New(tt.store, testConfig).ServeHTTP(response, request)
+			New(tt.store, testRuntimeStore{}, testConfig).ServeHTTP(response, request)
 			if response.Code != tt.status {
 				t.Fatalf("status = %d, want %d", response.Code, tt.status)
 			}
@@ -109,7 +109,7 @@ func TestEventsHTTPRouting(t *testing.T) {
 	}
 }
 
-func getPage(t *testing.T, handler http.Handler, path string) page {
+func getPage(t *testing.T, handler http.Handler, path string) eventPage[audit.AccessEvent] {
 	t.Helper()
 	response := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, path, nil)
@@ -118,7 +118,7 @@ func getPage(t *testing.T, handler http.Handler, path string) page {
 		t.Fatalf("status = %d, content type = %q", response.Code, response.Header().Get("Content-Type"))
 	}
 
-	var result page
+	var result eventPage[audit.AccessEvent]
 	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
@@ -147,14 +147,14 @@ func TestAuditWebhook(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			calls := 0
-			handler := New(testReader{insert: func(records []audit.Record) error {
+			handler := New(testReader{insert: func(records []audit.AccessEvent) error {
 				calls++
 				if len(records) != 1 || records[0].ClusterID != testConfig.ClusterID ||
 					records[0].Actor.Username != "alice" || records[0].Outcome != "accepted" {
 					t.Fatalf("unexpected records: %+v", records)
 				}
 				return tt.insertErr
-			}}, testConfig)
+			}}, testRuntimeStore{}, testConfig)
 
 			request := httptest.NewRequest(http.MethodPost, "/v1/ingest/kubernetes-audit", strings.NewReader(tt.body))
 			response := httptest.NewRecorder()
