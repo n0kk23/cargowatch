@@ -28,7 +28,7 @@ func (db *ClickHouse) InsertRuntime(ctx context.Context, records []runtimeevent.
 			}
 
 			key := runtimesvc.KeyOf(record)
-			if _, err := statement.ExecContext(ctx, key.OccurredUS, key.ClusterID, key.Node, key.ExecID, key.Type,
+			if _, err := statement.ExecContext(ctx, key.OccurredUS, key.ClusterID, key.Node, key.ExecID, string(key.Type),
 				record.Namespace, record.Pod, record.Container, string(payload)); err != nil {
 				return err
 			}
@@ -47,7 +47,7 @@ func (db *ClickHouse) ListRuntime(ctx context.Context, query runtimesvc.Query) (
 		FilterNamespace: query.Namespace,
 		FilterPod:       query.Pod,
 		FilterContainer: query.Container,
-		FilterType:      query.Type,
+		FilterType:      string(query.Type),
 		FilterExecID:    query.ExecID,
 		PageLimit:       uint64(query.Limit),
 	}
@@ -57,7 +57,7 @@ func (db *ClickHouse) ListRuntime(ctx context.Context, query runtimesvc.Query) (
 		params.CursorCluster = key.ClusterID
 		params.CursorNode = key.Node
 		params.CursorExecID = key.ExecID
-		params.CursorType = key.Type
+		params.CursorType = string(key.Type)
 	}
 
 	payloads, err := db.queries.ListRuntimeEvents(ctx, params)

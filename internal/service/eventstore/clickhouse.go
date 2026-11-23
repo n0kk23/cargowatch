@@ -73,8 +73,8 @@ func (db *ClickHouse) Insert(ctx context.Context, records []audit.AccessEvent) e
 			}
 
 			key := auditsvc.KeyOf(record)
-			if _, err := statement.ExecContext(ctx, key.RequestedUS, key.ClusterID, key.AuditID, key.Stage,
-				record.Actor.Username, namespace, record.Outcome, record.Verb, string(payload)); err != nil {
+			if _, err := statement.ExecContext(ctx, key.RequestedUS, key.ClusterID, key.AuditID, string(key.Stage),
+				record.Actor.Username, namespace, string(record.Outcome), record.Verb, string(payload)); err != nil {
 				return err
 			}
 		}
@@ -111,7 +111,7 @@ func (db *ClickHouse) List(ctx context.Context, query auditsvc.Query) ([]audit.A
 		FilterCluster:   query.ClusterID,
 		FilterActor:     query.Actor,
 		FilterNamespace: query.Namespace,
-		FilterOutcome:   query.Outcome,
+		FilterOutcome:   string(query.Outcome),
 		FilterVerb:      query.Verb,
 		PageLimit:       uint64(query.Limit),
 	}
@@ -120,7 +120,7 @@ func (db *ClickHouse) List(ctx context.Context, query auditsvc.Query) ([]audit.A
 		params.CursorUs = key.RequestedUS
 		params.CursorCluster = key.ClusterID
 		params.CursorAuditID = key.AuditID
-		params.CursorStage = key.Stage
+		params.CursorStage = string(key.Stage)
 	}
 
 	payloads, err := db.queries.ListEvents(ctx, params)

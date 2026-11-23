@@ -1,6 +1,10 @@
 package audit
 
-import "time"
+import (
+	"time"
+
+	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
+)
 
 type Identity struct {
 	Username string   `json:"username,omitempty"`
@@ -17,20 +21,42 @@ type Resource struct {
 	UID         string `json:"uid,omitempty"`
 }
 
+type Outcome string
+
+const (
+	OutcomeUnspecified     Outcome = ""
+	OutcomeAccepted        Outcome = "accepted"
+	OutcomeRedirected      Outcome = "redirected"
+	OutcomeUnauthenticated Outcome = "unauthenticated"
+	OutcomeForbidden       Outcome = "forbidden"
+	OutcomeRequestError    Outcome = "request_error"
+	OutcomeServerError     Outcome = "server_error"
+	OutcomeUnknown         Outcome = "unknown"
+)
+
+type ClientHint string
+
+const (
+	ClientHintUnspecified ClientHint = ""
+	ClientHintKubectl     ClientHint = "kubectl"
+	ClientHintDashboard   ClientHint = "dashboard"
+	ClientHintUnknown     ClientHint = "unknown"
+)
+
 type AccessEvent struct {
-	ClusterID     string    `json:"cluster_id"`
-	AuditID       string    `json:"audit_id"`
-	Stage         string    `json:"stage"`
-	RequestedAt   time.Time `json:"requested_at"`
-	ObservedAt    time.Time `json:"observed_at"`
-	Actor         Identity  `json:"actor"`
-	Impersonated  *Identity `json:"impersonated,omitempty"`
-	SourceIPs     []string  `json:"source_ips,omitempty"`
-	UserAgent     string    `json:"user_agent,omitempty"`
-	ClientHint    string    `json:"client_hint"`
-	Verb          string    `json:"verb"`
-	Target        *Resource `json:"target,omitempty"`
-	ExecContainer string    `json:"exec_container,omitempty"`
-	StatusCode    int       `json:"status_code,omitempty"`
-	Outcome       string    `json:"outcome"`
+	ClusterID     string        `json:"clusterId"`
+	AuditID       string        `json:"auditId"`
+	Stage         auditv1.Stage `json:"stage"`
+	RequestedAt   time.Time     `json:"requestedAt"`
+	ObservedAt    time.Time     `json:"observedAt"`
+	Actor         Identity      `json:"actor"`
+	Impersonated  *Identity     `json:"impersonated,omitempty"`
+	SourceIPs     []string      `json:"sourceIps,omitempty"`
+	UserAgent     string        `json:"userAgent,omitempty"`
+	ClientHint    ClientHint    `json:"clientHint"`
+	Verb          string        `json:"verb"`
+	Target        *Resource     `json:"target,omitempty"`
+	ExecContainer string        `json:"execContainer,omitempty"`
+	StatusCode    int           `json:"statusCode,omitempty"`
+	Outcome       Outcome       `json:"outcome"`
 }

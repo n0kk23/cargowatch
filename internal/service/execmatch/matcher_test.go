@@ -5,6 +5,9 @@ import (
 	"testing"
 	"time"
 
+	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
+	"sigs.k8s.io/randfill"
+
 	"cargowatch/internal/audit"
 	"cargowatch/internal/runtimeevent"
 )
@@ -34,16 +37,25 @@ func (store *matchStore) HasCompetingExec(_ context.Context, _ string, search Se
 func TestFindMarksCompetingRequestsAmbiguous(t *testing.T) {
 	requestTime := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 	processTime := requestTime.Add(time.Second)
+	filler := randfill.NewWithSeed(1)
+	var access audit.AccessEvent
+	var candidate runtimeevent.ProcessEvent
+	filler.Fill(&access)
+	filler.Fill(&candidate)
+
+	access.RequestedAt = requestTime
+	access.ObservedAt = requestTime.Add(2 * time.Second)
+	access.Stage = auditv1.StageResponseComplete
+	access.Outcome = audit.OutcomeAccepted
+	access.Verb = "create"
+	access.Target = &audit.Resource{Resource: "pods", Subresource: "exec", Namespace: "demo", Name: "app", UID: "pod-id"}
+	access.ExecContainer = ""
+	candidate.OccurredAt = processTime
+	candidate.Container = "app"
+	candidate.PodUID = "pod-id"
 	store := &matchStore{
-		access: audit.AccessEvent{
-			RequestedAt: requestTime,
-			ObservedAt:  requestTime.Add(2 * time.Second),
-			Stage:       "ResponseComplete",
-			Outcome:     "accepted",
-			Verb:        "create",
-			Target:      &audit.Resource{Resource: "pods", Subresource: "exec", Namespace: "demo", Name: "app", UID: "pod-id"},
-		},
-		candidates: []runtimeevent.ProcessEvent{{OccurredAt: processTime, Container: "app", PodUID: "pod-id"}},
+		access:     access,
+		candidates: []runtimeevent.ProcessEvent{candidate},
 		competing:  true,
 	}
 
@@ -51,7 +63,7 @@ func TestFindMarksCompetingRequestsAmbiguous(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.State != "ambiguous" || result.Reason != "overlapping_exec_requests" || len(result.Candidates) != 1 {
+	if result.State != StateAmbiguous || result.Reason != ReasonOverlappingExecRequests || len(result.Candidates) != 1 {
 		t.Fatalf("unexpected result: %+v", result)
 	}
 

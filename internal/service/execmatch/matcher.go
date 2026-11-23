@@ -5,6 +5,8 @@ import (
 	"errors"
 	"time"
 
+	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
+
 	"cargowatch/internal/audit"
 	"cargowatch/internal/runtimeevent"
 )
@@ -42,15 +44,6 @@ func New(store Store) *Matcher {
 	return &Matcher{store: store}
 }
 
-type Result struct {
-	ClusterID  string                      `json:"cluster_id"`
-	AuditID    string                      `json:"audit_id"`
-	State      string                      `json:"state"`
-	Reason     string                      `json:"reason"`
-	Candidates []runtimeevent.ProcessEvent `json:"candidates"`
-	Truncated  bool                        `json:"truncated,omitempty"`
-}
-
 func (m *Matcher) Find(ctx context.Context, clusterID, auditID string) (Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -63,11 +56,11 @@ func (m *Matcher) Find(ctx context.Context, clusterID, auditID string) (Result, 
 	result := Result{ClusterID: clusterID, AuditID: auditID, Candidates: []runtimeevent.ProcessEvent{}}
 	target := event.Target
 	if target == nil || target.Group != "" || target.Resource != "pods" || target.Subresource != "exec" ||
-		event.Outcome != "accepted" ||
+		event.Outcome != audit.OutcomeAccepted ||
 		(event.Verb != "get" && event.Verb != "create") ||
 		target.Namespace == "" || target.Name == "" {
-		result.State = "not_applicable"
-		result.Reason = "not_successful_pod_exec"
+		result.State = StateNotApplicable
+		result.Reason = ReasonNotSuccessfulPodExec
 		return result, nil
 	}
 
@@ -82,7 +75,7 @@ func (m *Matcher) Find(ctx context.Context, clusterID, auditID string) (Result, 
 		Limit:     candidateLimit + 1,
 	}
 	observedThrough := event.ObservedAt.Add(clockSkew)
-	if event.Stage == "ResponseComplete" && !event.ObservedAt.Before(event.RequestedAt) &&
+	if event.Stage == auditv1.StageResponseComplete && !event.ObservedAt.Before(event.RequestedAt) &&
 		observedThrough.Before(search.Through) {
 		search.Through = observedThrough
 	}
@@ -93,14 +86,14 @@ func (m *Matcher) Find(ctx context.Context, clusterID, auditID string) (Result, 
 	}
 	switch len(candidates) {
 	case 0:
-		result.State = "no_match"
-		result.Reason = "no_process_in_window"
+		result.State = StateNoMatch
+		result.Reason = ReasonNoProcessInWindow
 		return result, nil
 	case 1:
 		result.Candidates = candidates
 	default:
-		result.State = "ambiguous"
-		result.Reason = "multiple_processes_in_window"
+		result.State = StateAmbiguous
+		result.Reason = ReasonMultipleProcessesInWindow
 		result.Truncated = len(candidates) > candidateLimit
 		result.Candidates = candidates[:min(len(candidates), candidateLimit)]
 		return result, nil
@@ -121,12 +114,12 @@ func (m *Matcher) Find(ctx context.Context, clusterID, auditID string) (Result, 
 		return Result{}, err
 	}
 	if competing {
-		result.State = "ambiguous"
-		result.Reason = "overlapping_exec_requests"
+		result.State = StateAmbiguous
+		result.Reason = ReasonOverlappingExecRequests
 		return result, nil
 	}
 
-	result.State = "possible"
-	result.Reason = "single_process_in_window"
+	result.State = StatePossible
+	result.Reason = ReasonSingleProcessInWindow
 	return result, nil
 }

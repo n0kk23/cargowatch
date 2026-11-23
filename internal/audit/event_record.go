@@ -35,7 +35,7 @@ func recordFromEvent(source auditv1.Event, clusterID string) AccessEvent {
 	return AccessEvent{
 		ClusterID:     clusterID,
 		AuditID:       string(source.AuditID),
-		Stage:         string(source.Stage),
+		Stage:         source.Stage,
 		RequestedAt:   source.RequestReceivedTimestamp.Time,
 		ObservedAt:    source.StageTimestamp.Time,
 		Actor:         identityFromUser(source.User),
@@ -75,33 +75,33 @@ func identityFromUser(source authenticationv1.UserInfo) Identity {
 	return Identity{Username: source.Username, UID: source.UID, Groups: source.Groups}
 }
 
-func clientHint(userAgent string) string {
+func clientHint(userAgent string) ClientHint {
 	agent := strings.ToLower(userAgent)
 	switch {
 	case strings.HasPrefix(agent, "kubectl/"):
-		return "kubectl"
+		return ClientHintKubectl
 	case strings.HasPrefix(agent, "kubernetes-dashboard/"):
-		return "dashboard"
+		return ClientHintDashboard
 	default:
-		return "unknown"
+		return ClientHintUnknown
 	}
 }
 
-func outcome(stage auditv1.Stage, code int) string {
+func outcome(stage auditv1.Stage, code int) Outcome {
 	switch {
 	case stage == auditv1.StagePanic || code >= http.StatusInternalServerError:
-		return "server_error"
+		return OutcomeServerError
 	case code == http.StatusUnauthorized:
-		return "unauthenticated"
+		return OutcomeUnauthenticated
 	case code == http.StatusForbidden:
-		return "forbidden"
+		return OutcomeForbidden
 	case code >= http.StatusBadRequest:
-		return "request_error"
+		return OutcomeRequestError
 	case code == http.StatusSwitchingProtocols || code >= http.StatusOK && code < http.StatusMultipleChoices:
-		return "accepted"
+		return OutcomeAccepted
 	case code >= http.StatusMultipleChoices:
-		return "redirected"
+		return OutcomeRedirected
 	default:
-		return "unknown"
+		return OutcomeUnknown
 	}
 }
