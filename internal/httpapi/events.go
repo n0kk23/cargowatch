@@ -12,6 +12,7 @@ import (
 
 	"cargowatch/internal/audit"
 	"cargowatch/internal/eventstore"
+	"cargowatch/internal/execmatch"
 )
 
 type EventStore interface {
@@ -26,8 +27,9 @@ type AuthMiddleware interface {
 }
 
 type Config struct {
-	ClusterID string
-	Auth      AuthMiddleware
+	ClusterID   string
+	Auth        AuthMiddleware
+	ExecMatcher *execmatch.Matcher
 }
 
 func New(events EventStore, runtime RuntimeStore, config Config) http.Handler {
@@ -62,6 +64,13 @@ func New(events EventStore, runtime RuntimeStore, config Config) http.Handler {
 		v1.Method(http.MethodPost, "/ingest/kubernetes-audit", ingest)
 		v1.Method(http.MethodGet, "/runtime/events", runtimeList)
 		v1.Method(http.MethodPost, "/ingest/tetragon", runtimeIngest)
+		if config.ExecMatcher != nil {
+			var correlate http.Handler = matchExec(config.ExecMatcher)
+			if config.Auth != nil {
+				correlate = config.Auth.ProtectRead(correlate)
+			}
+			v1.Method(http.MethodGet, "/events/{audit_id}/runtime", correlate)
+		}
 	})
 
 	return router

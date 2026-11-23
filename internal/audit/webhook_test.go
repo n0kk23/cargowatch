@@ -64,3 +64,28 @@ func TestReadWebhookRejectsInvalidStageOrMetadata(t *testing.T) {
 		}
 	}
 }
+
+func TestReadWebhookKeepsOnlyContainerFromExecQuery(t *testing.T) {
+	const input = `{"apiVersion":"audit.k8s.io/v1","kind":"EventList","items":[{
+		"auditID":"exec","stage":"ResponseComplete","verb":"create",
+		"requestReceivedTimestamp":"2026-12-03T15:01:00.123456Z","stageTimestamp":"2026-12-03T15:01:02.123456Z",
+		"requestURI":"/api/v1/namespaces/demo/pods/app/exec?container=worker&command=discard-me&stdout=true",
+		"objectRef":{"resource":"pods","subresource":"exec","name":"app","namespace":"demo","uid":"pod-uid"},
+		"responseStatus":{"code":101}}]}`
+
+	events, err := ReadWebhook(strings.NewReader(input), "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].ExecContainer != "worker" || events[0].Target == nil || events[0].Target.UID != "pod-uid" {
+		t.Fatalf("unexpected audit events: %+v", events)
+	}
+
+	data, err := json.Marshal(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "discard-me") {
+		t.Fatal("exec command leaked into stored metadata")
+	}
+}

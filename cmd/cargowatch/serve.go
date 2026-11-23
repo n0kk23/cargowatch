@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"cargowatch/internal/eventstore"
+	"cargowatch/internal/execmatch"
 	"cargowatch/internal/httpapi"
 )
 
@@ -39,6 +40,7 @@ func serve(args []string, diagnostics io.Writer) error {
 		return err
 	}
 	defer func() { _ = db.Close() }()
+	config.ExecMatcher = execmatch.New(db)
 
 	server := http.Server{
 		Addr:              *listen,
