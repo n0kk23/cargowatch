@@ -12,9 +12,6 @@ import (
 	"cargowatch/internal/service/runtimesvc"
 )
 
-//go:embed runtime_schema.sql
-var runtimeSchema string
-
 //go:embed runtime_insert.sql
 var runtimeInsert string
 

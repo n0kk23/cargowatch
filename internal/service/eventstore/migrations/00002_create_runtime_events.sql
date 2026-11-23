@@ -1,3 +1,5 @@
+-- +goose NO TRANSACTION
+-- +goose Up
 CREATE TABLE IF NOT EXISTS cargo_runtime_events
 (
     occurred_us Int64,
@@ -12,4 +14,4 @@ CREATE TABLE IF NOT EXISTS cargo_runtime_events
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(fromUnixTimestamp64Micro(occurred_us, 'UTC'))
-ORDER BY (occurred_us, cluster_id, node, exec_id, event_type)
+ORDER BY (occurred_us, cluster_id, node, exec_id, event_type);

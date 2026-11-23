@@ -4,19 +4,35 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
+
+	authv1 "k8s.io/api/authentication/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
+
+	"cargowatch/internal/testpayload"
 )
 
 func TestReadWebhookNormalizesOnlyAuditMetadata(t *testing.T) {
-	const input = `{"apiVersion":"audit.k8s.io/v1","kind":"EventList","items":[
-		{"auditID":"a","stage":"RequestReceived",
-		"requestReceivedTimestamp":"2026-11-21T15:01:00.123456Z","stageTimestamp":"2026-11-21T15:01:00.123456Z"},
-		{"auditID":"a","stage":"ResponseComplete",
-		"requestReceivedTimestamp":"2026-11-21T15:01:00.123456Z","stageTimestamp":"2026-11-21T15:01:01.654321Z",
-		"user":{"username":"alice","extra":{"sensitive":["discard-me"]}},
-		"impersonatedUser":{"username":"bob"},"sourceIPs":["192.0.2.7"],"userAgent":"kubectl/v1.35.0",
-		"verb":"get","objectRef":{"resource":"secrets","namespace":"demo","name":"example"},
-		"responseStatus":{"code":403,"message":"discard-me"},
-		"requestURI":"/api/v1?token=discard-me","responseObject":{"data":"discard-me"}}]}`
+	at := metav1.NewMicroTime(time.Date(2026, 11, 21, 15, 1, 0, 123456000, time.UTC))
+	response, err := json.Marshal(map[string]string{"data": "discard-me"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := testpayload.Audit(t,
+		auditv1.Event{AuditID: "a", Stage: auditv1.StageRequestReceived, RequestReceivedTimestamp: at, StageTimestamp: at},
+		auditv1.Event{
+			AuditID: "a", Stage: auditv1.StageResponseComplete, RequestReceivedTimestamp: at,
+			StageTimestamp:   metav1.NewMicroTime(time.Date(2026, 11, 21, 15, 1, 1, 654321000, time.UTC)),
+			User:             authv1.UserInfo{Username: "alice", Extra: map[string]authv1.ExtraValue{"sensitive": {"discard-me"}}},
+			ImpersonatedUser: &authv1.UserInfo{Username: "bob"},
+			SourceIPs:        []string{"192.0.2.7"}, UserAgent: "kubectl/v1.35.0", Verb: "get",
+			ObjectRef:      &auditv1.ObjectReference{Resource: "secrets", Namespace: "demo", Name: "example"},
+			ResponseStatus: &metav1.Status{Code: 403, Message: "discard-me"},
+			RequestURI:     "/api/v1?token=discard-me", ResponseObject: &runtime.Unknown{Raw: response},
+		},
+	)
 
 	records, err := ReadWebhook(strings.NewReader(input), "demo")
 	if err != nil {
@@ -45,20 +61,22 @@ func TestReadWebhookNormalizesOnlyAuditMetadata(t *testing.T) {
 }
 
 func TestReadWebhookRejectsMixedEventTypes(t *testing.T) {
-	const input = `{"apiVersion":"audit.k8s.io/v1","kind":"EventList","items":[{"apiVersion":"v1","kind":"Pod"}]}`
+	input := testpayload.Audit(t, auditv1.Event{
+		APIVersion: "v1",
+		Kind:       "Pod",
+	})
 	if records, err := ReadWebhook(strings.NewReader(input), "demo"); err == nil || records != nil {
 		t.Fatalf("expected the entire invalid batch to be rejected, got %v, %v", records, err)
 	}
 }
 
 func TestReadWebhookRejectsInvalidStageOrMetadata(t *testing.T) {
-	const metadata = `"auditID":"a","requestReceivedTimestamp":"2026-11-21T15:01:00.123456Z",
-		"stageTimestamp":"2026-11-21T15:01:01.654321Z"`
-	for _, item := range []string{
-		`{"stage":"Unknown",` + metadata + `}`,
-		`{"stage":"ResponseComplete","auditID":"missing-timestamps"}`,
+	at := metav1.NewMicroTime(time.Date(2026, 11, 21, 15, 1, 0, 123456000, time.UTC))
+	for _, event := range []auditv1.Event{
+		{AuditID: "a", Stage: "Unknown", RequestReceivedTimestamp: at, StageTimestamp: at},
+		{AuditID: "missing-timestamps", Stage: auditv1.StageResponseComplete},
 	} {
-		input := `{"apiVersion":"audit.k8s.io/v1","kind":"EventList","items":[` + item + `]}`
+		input := testpayload.Audit(t, event)
 		if records, err := ReadWebhook(strings.NewReader(input), "demo"); err == nil || records != nil {
 			t.Fatalf("expected invalid event to be rejected, got %v, %v", records, err)
 		}
@@ -66,12 +84,15 @@ func TestReadWebhookRejectsInvalidStageOrMetadata(t *testing.T) {
 }
 
 func TestReadWebhookKeepsOnlyContainerFromExecQuery(t *testing.T) {
-	const input = `{"apiVersion":"audit.k8s.io/v1","kind":"EventList","items":[{
-		"auditID":"exec","stage":"ResponseComplete","verb":"create",
-		"requestReceivedTimestamp":"2026-12-03T15:01:00.123456Z","stageTimestamp":"2026-12-03T15:01:02.123456Z",
-		"requestURI":"/api/v1/namespaces/demo/pods/app/exec?container=worker&command=discard-me&stdout=true",
-		"objectRef":{"resource":"pods","subresource":"exec","name":"app","namespace":"demo","uid":"pod-uid"},
-		"responseStatus":{"code":101}}]}`
+	at := time.Date(2026, 12, 3, 15, 1, 0, 123456000, time.UTC)
+	input := testpayload.Audit(t, auditv1.Event{
+		AuditID: "exec", Stage: auditv1.StageResponseComplete, Verb: "create",
+		RequestReceivedTimestamp: metav1.NewMicroTime(at),
+		StageTimestamp:           metav1.NewMicroTime(at.Add(2 * time.Second)),
+		RequestURI:               "/api/v1/namespaces/demo/pods/app/exec?container=worker&command=discard-me&stdout=true",
+		ObjectRef:                &auditv1.ObjectReference{Resource: "pods", Subresource: "exec", Name: "app", Namespace: "demo", UID: "pod-uid"},
+		ResponseStatus:           &metav1.Status{Code: 101},
+	})
 
 	events, err := ReadWebhook(strings.NewReader(input), "demo")
 	if err != nil {

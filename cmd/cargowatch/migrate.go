@@ -22,13 +22,7 @@ func migrate(args []string, diagnostics io.Writer) error {
 		return errors.New("usage: cargowatch migrate")
 	}
 
-	db, err := eventstore.Open(os.Getenv("CARGOWATCH_CLICKHOUSE_DSN"))
-	if err != nil {
-		return err
-	}
-	defer func() { _ = db.Close() }()
-
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return db.Migrate(ctx)
+	return eventstore.Migrate(ctx, os.Getenv("CARGOWATCH_CLICKHOUSE_DSN"))
 }

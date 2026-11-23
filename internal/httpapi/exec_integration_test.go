@@ -4,14 +4,20 @@ package httpapi
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/cilium/tetragon/api/v1/tetragon"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
 
 	"cargowatch/internal/service/execmatch"
+	"cargowatch/internal/testpayload"
 )
 
 func verifyExecCorrelation(t *testing.T, handler http.Handler, clusterID string) {
@@ -38,16 +44,31 @@ func verifyExecCorrelation(t *testing.T, handler http.Handler, clusterID string)
 		return result
 	}
 
-	const auditPayload = `{"apiVersion":"audit.k8s.io/v1","kind":"EventList","items":[{
-		"auditID":%q,"stage":"ResponseComplete","verb":"create",
-		"requestReceivedTimestamp":"2026-12-03T15:00:00.000000Z","stageTimestamp":"2026-12-03T15:00:04.000000Z",
-		"requestURI":"/api/v1/namespaces/demo/pods/exec-test/exec?container=worker&command=discard-me",
-		"objectRef":{"resource":"pods","subresource":"exec","namespace":"demo","name":"exec-test","uid":"pod-uid"},
-		"responseStatus":{"code":%d}}]}`
-	const runtimePayload = `{"node_name":"worker-a","time":%q,"process_exec":{"process":{"exec_id":%q,"binary":"/bin/date","pod":{"name":"exec-test","uid":%q,"namespace":"demo","container":{"name":%q}}}}}`
+	requested := time.Date(2026, 12, 3, 15, 0, 0, 0, time.UTC)
+	sendAudit := func(id types.UID, status int32) {
+		t.Helper()
+		payload := testpayload.Audit(t, auditv1.Event{
+			AuditID: id, Stage: auditv1.StageResponseComplete, Verb: "create",
+			RequestReceivedTimestamp: metav1.NewMicroTime(requested),
+			StageTimestamp:           metav1.NewMicroTime(requested.Add(4 * time.Second)),
+			RequestURI:               "/api/v1/namespaces/demo/pods/exec-test/exec?container=worker&command=discard-me",
+			ObjectRef:                &auditv1.ObjectReference{Resource: "pods", Subresource: "exec", Namespace: "demo", Name: "exec-test", UID: "pod-uid"},
+			ResponseStatus:           &metav1.Status{Code: status},
+		})
+		send("/v1/ingest/kubernetes-audit", payload)
+	}
+	process := func(at time.Time, id, podUID, container string) *tetragon.GetEventsResponse {
+		return testpayload.ProcessExec("worker-a", at, &tetragon.Process{
+			ExecId: id, Binary: "/bin/date",
+			Pod: &tetragon.Pod{
+				Name: "exec-test", Uid: podUID, Namespace: "demo",
+				Container: &tetragon.Container{Name: container},
+			},
+		})
+	}
 
-	send("/v1/ingest/kubernetes-audit", fmt.Sprintf(auditPayload, "first-exec", 101))
-	send("/v1/ingest/kubernetes-audit", fmt.Sprintf(auditPayload, "forbidden-exec", 403))
+	sendAudit("first-exec", http.StatusSwitchingProtocols)
+	sendAudit("forbidden-exec", http.StatusForbidden)
 	if result := read("first-exec"); result.State != "no_match" || len(result.Candidates) != 0 {
 		t.Fatalf("unexpected no-match result: %+v", result)
 	}
@@ -55,23 +76,23 @@ func verifyExecCorrelation(t *testing.T, handler http.Handler, clusterID string)
 		t.Fatalf("unexpected denied result: %+v", result)
 	}
 
-	at := "2026-12-03T15:00:01Z"
-	send("/v1/ingest/tetragon", strings.Join([]string{
-		fmt.Sprintf(runtimePayload, at, "match", "pod-uid", "worker"),
-		fmt.Sprintf(runtimePayload, at, "other-container", "pod-uid", "sidecar"),
-		fmt.Sprintf(runtimePayload, at, "replaced-pod", "old-uid", "worker"),
-		fmt.Sprintf(runtimePayload, "2026-12-03T15:00:06Z", "after-response", "pod-uid", "worker"),
-	}, "\n"))
+	at := requested.Add(time.Second)
+	send("/v1/ingest/tetragon", testpayload.Tetragon(t,
+		process(at, "match", "pod-uid", "worker"),
+		process(at, "other-container", "pod-uid", "sidecar"),
+		process(at, "replaced-pod", "old-uid", "worker"),
+		process(requested.Add(6*time.Second), "after-response", "pod-uid", "worker"),
+	))
 	if result := read("first-exec"); result.State != "possible" || len(result.Candidates) != 1 || result.Candidates[0].ExecID != "match" {
 		t.Fatalf("unexpected single match: %+v", result)
 	}
 
-	send("/v1/ingest/kubernetes-audit", fmt.Sprintf(auditPayload, "parallel-exec", 101))
+	sendAudit("parallel-exec", http.StatusSwitchingProtocols)
 	if result := read("first-exec"); result.State != "ambiguous" || result.Reason != "overlapping_exec_requests" || len(result.Candidates) != 1 {
 		t.Fatalf("unexpected overlapping request result: %+v", result)
 	}
 
-	send("/v1/ingest/tetragon", fmt.Sprintf(runtimePayload, at, "second-process", "pod-uid", "worker"))
+	send("/v1/ingest/tetragon", testpayload.Tetragon(t, process(at, "second-process", "pod-uid", "worker")))
 	if result := read("first-exec"); result.State != "ambiguous" || result.Reason != "multiple_processes_in_window" || len(result.Candidates) != 2 {
 		t.Fatalf("unexpected multiple match result: %+v", result)
 	}
