@@ -1,4 +1,4 @@
-package eventstore
+package auditsvc
 
 import "cargowatch/internal/audit"
 

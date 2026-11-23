@@ -7,8 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 
-	"cargowatch/internal/eventstore/queries"
 	"cargowatch/internal/runtimeevent"
+	"cargowatch/internal/service/eventstore/queries"
+	"cargowatch/internal/service/runtimesvc"
 )
 
 //go:embed runtime_schema.sql
@@ -16,35 +17,6 @@ var runtimeSchema string
 
 //go:embed runtime_insert.sql
 var runtimeInsert string
-
-type RuntimeKey struct {
-	OccurredUS int64  `json:"t"`
-	ClusterID  string `json:"c"`
-	Node       string `json:"n"`
-	ExecID     string `json:"e"`
-	Type       string `json:"k"`
-}
-
-func RuntimeKeyOf(record runtimeevent.ProcessEvent) RuntimeKey {
-	return RuntimeKey{
-		OccurredUS: record.OccurredAt.UnixMicro(),
-		ClusterID:  record.ClusterID,
-		Node:       record.Node,
-		ExecID:     record.ExecID,
-		Type:       record.Type,
-	}
-}
-
-type RuntimeQuery struct {
-	ClusterID string
-	Namespace string
-	Pod       string
-	Container string
-	Type      string
-	ExecID    string
-	After     *RuntimeKey
-	Limit     int
-}
 
 func (db *ClickHouse) InsertRuntime(ctx context.Context, records []runtimeevent.ProcessEvent) error {
 	if len(records) == 0 {
@@ -58,7 +30,7 @@ func (db *ClickHouse) InsertRuntime(ctx context.Context, records []runtimeevent.
 				return err
 			}
 
-			key := RuntimeKeyOf(record)
+			key := runtimesvc.KeyOf(record)
 			if _, err := statement.ExecContext(ctx, key.OccurredUS, key.ClusterID, key.Node, key.ExecID, key.Type,
 				record.Namespace, record.Pod, record.Container, string(payload)); err != nil {
 				return err
@@ -68,7 +40,7 @@ func (db *ClickHouse) InsertRuntime(ctx context.Context, records []runtimeevent.
 	})
 }
 
-func (db *ClickHouse) ListRuntime(ctx context.Context, query RuntimeQuery) ([]runtimeevent.ProcessEvent, error) {
+func (db *ClickHouse) ListRuntime(ctx context.Context, query runtimesvc.Query) ([]runtimeevent.ProcessEvent, error) {
 	if query.Limit < 1 || query.Limit > 501 {
 		return nil, errors.New("invalid ClickHouse query limit")
 	}

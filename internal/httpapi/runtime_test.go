@@ -8,8 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"cargowatch/internal/eventstore"
+	"cargowatch/internal/httpapi/httpx"
 	"cargowatch/internal/runtimeevent"
+	"cargowatch/internal/service/runtimesvc"
 )
 
 type testRuntimeStore struct {
@@ -23,7 +24,7 @@ func (store testRuntimeStore) InsertRuntime(_ context.Context, records []runtime
 	return nil
 }
 
-func (testRuntimeStore) ListRuntime(context.Context, eventstore.RuntimeQuery) ([]runtimeevent.ProcessEvent, error) {
+func (testRuntimeStore) ListRuntime(context.Context, runtimesvc.Query) ([]runtimeevent.ProcessEvent, error) {
 	return nil, nil
 }
 
@@ -40,7 +41,7 @@ func TestRuntimeWebhook(t *testing.T) {
 		{"success", payload, nil, http.StatusNoContent, 1},
 		{"storage unavailable", payload, errors.New("offline"), http.StatusServiceUnavailable, 1},
 		{"invalid second event", payload + "\n{", nil, http.StatusBadRequest, 0},
-		{"oversize empty input", strings.Repeat(" ", maxWebhookBytes+1), nil, http.StatusRequestEntityTooLarge, 0},
+		{"oversize empty input", strings.Repeat(" ", httpx.MaxWebhookBytes+1), nil, http.StatusRequestEntityTooLarge, 0},
 	}
 
 	for _, tt := range tests {
@@ -48,14 +49,14 @@ func TestRuntimeWebhook(t *testing.T) {
 			calls := 0
 			store := testRuntimeStore{insert: func(records []runtimeevent.ProcessEvent) error {
 				calls++
-				if len(records) != 1 || records[0].ClusterID != testConfig.ClusterID || records[0].ExecID != "one" ||
+				if len(records) != 1 || records[0].ClusterID != testClusterID || records[0].ExecID != "one" ||
 					records[0].UID == nil || *records[0].UID != 0 {
 					t.Fatalf("unexpected records: %+v", records)
 				}
 				return tt.failure
 			}}
 
-			handler := New(testReader{}, store, testConfig)
+			handler := newTestHandler(testReader{}, store)
 			request := httptest.NewRequest(http.MethodPost, "/v1/ingest/tetragon", strings.NewReader(tt.payload))
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, request)

@@ -15,9 +15,12 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/clickhouse"
 
-	"cargowatch/internal/eventstore"
-	"cargowatch/internal/execmatch"
+	"cargowatch/internal/httpapi/httpx"
 	"cargowatch/internal/runtimeevent"
+	"cargowatch/internal/service/auditsvc"
+	"cargowatch/internal/service/eventstore"
+	"cargowatch/internal/service/execmatch"
+	"cargowatch/internal/service/runtimesvc"
 )
 
 func TestClickHouseAuditRoundTrip(t *testing.T) {
@@ -55,8 +58,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	config := testConfig
-	config.ClusterID += "-" + time.Now().UTC().Format("20060102150405.000000000")
+	clusterID := testClusterID + "-" + time.Now().UTC().Format("20060102150405.000000000")
 	const list = `{"apiVersion":"audit.k8s.io/v1","kind":"EventList","items":[
 		{"auditID":"b","stage":"ResponseComplete","user":{"username":"O'Neil"},
 		"objectRef":{"resource":"pods","namespace":"demo"},"verb":"get","responseStatus":{"code":200},
@@ -64,7 +66,11 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		{"auditID":"a","stage":"ResponseComplete","user":{"username":"O'Neil"},
 		"objectRef":{"resource":"pods","namespace":"demo"},"verb":"get","responseStatus":{"code":200},
 		"requestReceivedTimestamp":"2026-11-21T15:01:00.123456Z","stageTimestamp":"2026-11-21T15:01:01.654321Z"}]}`
-	handler := New(db, db, config)
+	handler := New(Config{
+		Audit:      auditsvc.New(db, clusterID),
+		Runtime:    runtimesvc.New(db, clusterID),
+		CheckReady: db.Check,
+	})
 	for range 2 {
 		request := httptest.NewRequest(http.MethodPost, "/v1/ingest/kubernetes-audit", strings.NewReader(list))
 		response := httptest.NewRecorder()
@@ -83,11 +89,15 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = reader.Close() })
 
-	config.ExecMatcher = execmatch.New(reader)
-	handler = New(reader, reader, config)
+	handler = New(Config{
+		Audit:       auditsvc.New(reader, clusterID),
+		Runtime:     runtimesvc.New(reader, clusterID),
+		ExecMatcher: execmatch.New(reader),
+		CheckReady:  reader.Check,
+	})
 	path := "/v1/events?" + url.Values{
 		"actor":      {"O'Neil"},
-		"cluster_id": {config.ClusterID},
+		"cluster_id": {clusterID},
 		"namespace":  {"demo"},
 		"outcome":    {"accepted"},
 		"limit":      {"1"},
@@ -104,10 +114,10 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	}
 
 	t.Run("Tetragon lifecycle", func(t *testing.T) {
-		verifyTetragonRoundTrip(t, handler, config.ClusterID)
+		verifyTetragonRoundTrip(t, handler, clusterID)
 	})
 	t.Run("exec correlation", func(t *testing.T) {
-		verifyExecCorrelation(t, handler, config.ClusterID)
+		verifyExecCorrelation(t, handler, clusterID)
 	})
 }
 
@@ -132,13 +142,13 @@ func verifyTetragonRoundTrip(t *testing.T, handler http.Handler, clusterID strin
 		"exec_id":    {"exec-1"},
 		"limit":      {"1"},
 	}.Encode()
-	read := func(path string) eventPage[runtimeevent.ProcessEvent] {
+	read := func(path string) httpx.EventPage[runtimeevent.ProcessEvent] {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 		if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "discard-me") {
 			t.Fatalf("list status = %d, body = %q", response.Code, response.Body)
 		}
-		var page eventPage[runtimeevent.ProcessEvent]
+		var page httpx.EventPage[runtimeevent.ProcessEvent]
 		if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil {
 			t.Fatal(err)
 		}

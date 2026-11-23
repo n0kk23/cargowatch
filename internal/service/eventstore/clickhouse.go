@@ -10,10 +10,11 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2"
 
 	"cargowatch/internal/audit"
-	"cargowatch/internal/eventstore/queries"
+	"cargowatch/internal/service/auditsvc"
+	"cargowatch/internal/service/eventstore/queries"
 )
 
-//go:generate go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.2-0.20261009151430-8a2671373bf8 generate -f ../../sqlc.yaml
+//go:generate go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.2-0.20261009151430-8a2671373bf8 generate -f ../../../sqlc.yaml
 
 //go:embed schema.sql
 var schema string
@@ -76,7 +77,7 @@ func (db *ClickHouse) Insert(ctx context.Context, records []audit.AccessEvent) e
 				namespace = record.Target.Namespace
 			}
 
-			key := KeyOf(record)
+			key := auditsvc.KeyOf(record)
 			if _, err := statement.ExecContext(ctx, key.RequestedUS, key.ClusterID, key.AuditID, key.Stage,
 				record.Actor.Username, namespace, record.Outcome, record.Verb, string(payload)); err != nil {
 				return err
@@ -106,7 +107,7 @@ func (db *ClickHouse) writeBatch(ctx context.Context, statementSQL string, appen
 	return batch.Commit()
 }
 
-func (db *ClickHouse) List(ctx context.Context, query Query) ([]audit.AccessEvent, error) {
+func (db *ClickHouse) List(ctx context.Context, query auditsvc.Query) ([]audit.AccessEvent, error) {
 	if query.Limit < 1 || query.Limit > 501 {
 		return nil, errors.New("invalid ClickHouse query limit")
 	}
