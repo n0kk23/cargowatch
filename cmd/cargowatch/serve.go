@@ -13,9 +13,11 @@ import (
 	"syscall"
 	"time"
 
-	"cargowatch/internal/eventstore"
-	"cargowatch/internal/execmatch"
 	"cargowatch/internal/httpapi"
+	"cargowatch/internal/service/auditsvc"
+	"cargowatch/internal/service/eventstore"
+	"cargowatch/internal/service/execmatch"
+	"cargowatch/internal/service/runtimesvc"
 )
 
 func serve(args []string, diagnostics io.Writer) error {
@@ -30,8 +32,8 @@ func serve(args []string, diagnostics io.Writer) error {
 		return errors.New("usage: cargowatch [-listen ADDRESS]")
 	}
 
-	config := httpapi.Config{ClusterID: strings.TrimSpace(os.Getenv("CARGOWATCH_AUDIT_CLUSTER_ID"))}
-	if config.ClusterID == "" {
+	clusterID := strings.TrimSpace(os.Getenv("CARGOWATCH_AUDIT_CLUSTER_ID"))
+	if clusterID == "" {
 		return errors.New("CARGOWATCH_AUDIT_CLUSTER_ID is required")
 	}
 
@@ -40,11 +42,16 @@ func serve(args []string, diagnostics io.Writer) error {
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	config.ExecMatcher = execmatch.New(db)
+	handler := httpapi.New(httpapi.Config{
+		Audit:       auditsvc.New(db, clusterID),
+		Runtime:     runtimesvc.New(db, clusterID),
+		ExecMatcher: execmatch.New(db),
+		CheckReady:  db.Check,
+	})
 
 	server := http.Server{
 		Addr:              *listen,
-		Handler:           httpapi.New(db, db, config),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		WriteTimeout:      15 * time.Second,
 		IdleTimeout:       30 * time.Second,

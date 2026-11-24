@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"cargowatch/internal/execmatch"
+	"cargowatch/internal/service/execmatch"
 )
 
 func verifyExecCorrelation(t *testing.T, handler http.Handler, clusterID string) {

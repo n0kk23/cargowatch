@@ -2,13 +2,13 @@ version: "2"
 sql:
   - engine: "clickhouse"
     schema:
-      - "internal/eventstore/schema.sql"
-      - "internal/eventstore/runtime_schema.sql"
-    queries: "internal/eventstore/queries.sql"
+      - "internal/service/eventstore/schema.sql"
+      - "internal/service/eventstore/runtime_schema.sql"
+    queries: "internal/service/eventstore/sql"
     gen:
       go:
         package: "queries"
-        out: "internal/eventstore/queries"
+        out: "internal/service/eventstore/queries"
         sql_package: "database/sql"
         emit_empty_slices: true
         query_parameter_limit: 0

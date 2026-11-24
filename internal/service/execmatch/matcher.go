@@ -12,7 +12,7 @@ import (
 const (
 	startWindow    = 10 * time.Second
 	clockSkew      = time.Second
-	CandidateLimit = 10
+	candidateLimit = 10
 )
 
 var ErrEventNotFound = errors.New("audit event not found")
@@ -25,6 +25,7 @@ type Search struct {
 	Container string
 	From      time.Time
 	Through   time.Time
+	Limit     uint64
 }
 
 type Store interface {
@@ -51,6 +52,9 @@ type Result struct {
 }
 
 func (m *Matcher) Find(ctx context.Context, clusterID, auditID string) (Result, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
 	event, err := m.store.FindAccessEvent(ctx, clusterID, auditID)
 	if err != nil {
 		return Result{}, err
@@ -75,6 +79,7 @@ func (m *Matcher) Find(ctx context.Context, clusterID, auditID string) (Result, 
 		Container: event.ExecContainer,
 		From:      event.RequestedAt.Add(-clockSkew),
 		Through:   event.RequestedAt.Add(startWindow),
+		Limit:     candidateLimit + 1,
 	}
 	observedThrough := event.ObservedAt.Add(clockSkew)
 	if event.Stage == "ResponseComplete" && !event.ObservedAt.Before(event.RequestedAt) &&
@@ -96,8 +101,8 @@ func (m *Matcher) Find(ctx context.Context, clusterID, auditID string) (Result, 
 	default:
 		result.State = "ambiguous"
 		result.Reason = "multiple_processes_in_window"
-		result.Truncated = len(candidates) > CandidateLimit
-		result.Candidates = candidates[:min(len(candidates), CandidateLimit)]
+		result.Truncated = len(candidates) > candidateLimit
+		result.Candidates = candidates[:min(len(candidates), candidateLimit)]
 		return result, nil
 	}
 

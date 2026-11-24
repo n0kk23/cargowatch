@@ -7,9 +7,9 @@ import (
 	"errors"
 
 	"cargowatch/internal/audit"
-	"cargowatch/internal/eventstore/queries"
-	"cargowatch/internal/execmatch"
 	"cargowatch/internal/runtimeevent"
+	"cargowatch/internal/service/eventstore/queries"
+	"cargowatch/internal/service/execmatch"
 )
 
 func (db *ClickHouse) FindAccessEvent(ctx context.Context, clusterID, auditID string) (audit.AccessEvent, error) {
@@ -40,7 +40,7 @@ func (db *ClickHouse) FindExecProcesses(ctx context.Context, search execmatch.Se
 		ArgContainer: search.Container,
 		ArgFrom:      search.From.UnixMicro(),
 		ArgThrough:   search.Through.UnixMicro(),
-		ArgLimit:     execmatch.CandidateLimit + 1,
+		ArgLimit:     search.Limit,
 	})
 	if err != nil {
 		return nil, err
