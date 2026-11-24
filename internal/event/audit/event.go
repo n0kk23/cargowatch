@@ -34,14 +34,6 @@ const (
 	OutcomeUnknown         Outcome = "unknown"
 )
 
-type ClientHint string
-
-const (
-	ClientHintKubectl   ClientHint = "kubectl"
-	ClientHintDashboard ClientHint = "dashboard"
-	ClientHintUnknown   ClientHint = "unknown"
-)
-
 type Event struct {
 	ClusterID     string        `json:"clusterId"`
 	AuditID       string        `json:"auditId"`
@@ -52,7 +44,7 @@ type Event struct {
 	Impersonated  *Identity     `json:"impersonated,omitempty"`
 	SourceIPs     []string      `json:"sourceIps,omitempty"`
 	UserAgent     string        `json:"userAgent,omitempty"`
-	ClientHint    ClientHint    `json:"clientHint"`
+	ClientHint    string        `json:"clientHint"`
 	Verb          string        `json:"verb"`
 	Target        *Resource     `json:"target,omitempty"`
 	ExecContainer string        `json:"execContainer,omitempty"`

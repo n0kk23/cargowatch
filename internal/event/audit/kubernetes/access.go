@@ -77,15 +77,17 @@ func identityFromUser(source authenticationv1.UserInfo) audit.Identity {
 	return audit.Identity{Username: source.Username, UID: source.UID, Groups: source.Groups}
 }
 
-func clientHint(userAgent string) audit.ClientHint {
+func clientHint(userAgent string) string {
 	agent := strings.ToLower(userAgent)
 	switch {
 	case strings.HasPrefix(agent, "kubectl/"):
-		return audit.ClientHintKubectl
+		return "kubectl"
 	case strings.HasPrefix(agent, "kubernetes-dashboard/"):
-		return audit.ClientHintDashboard
+		return "dashboard"
+	case userAgent == "":
+		return "unknown"
 	default:
-		return audit.ClientHintUnknown
+		return userAgent
 	}
 }
 

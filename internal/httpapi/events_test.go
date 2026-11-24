@@ -65,7 +65,7 @@ func TestEventsPagination(t *testing.T) {
 	newest.ClusterID, oldest.ClusterID = testClusterID, testClusterID
 	newest.Stage, oldest.Stage = auditv1.StageResponseComplete, auditv1.StageResponseComplete
 	newest.Outcome, oldest.Outcome = audit.OutcomeAccepted, audit.OutcomeAccepted
-	newest.ClientHint, oldest.ClientHint = audit.ClientHintKubectl, audit.ClientHintUnknown
+	newest.ClientHint, oldest.ClientHint = "kubectl", "unknown"
 	newest.RequestedAt, oldest.RequestedAt = now, now.Add(-time.Minute)
 
 	handler := newTestHandler(testReader{list: func(query audit.Query) ([]audit.Event, error) {
