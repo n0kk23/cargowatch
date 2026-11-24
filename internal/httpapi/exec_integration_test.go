@@ -17,7 +17,7 @@ import (
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
 	"sigs.k8s.io/randfill"
 
-	"cargowatch/internal/service/execmatch"
+	"cargowatch/internal/event/exec"
 	"cargowatch/internal/testpayload"
 )
 
@@ -30,7 +30,7 @@ func verifyExecCorrelation(t *testing.T, handler http.Handler, clusterID string)
 			t.Fatalf("ingest %s: status = %d, body = %q", path, response.Code, response.Body)
 		}
 	}
-	read := func(id string) execmatch.Result {
+	read := func(id string) exec.Result {
 		response := httptest.NewRecorder()
 		path := "/v1/events/" + id + "/runtime?cluster_id=" + url.QueryEscape(clusterID)
 		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
@@ -38,7 +38,7 @@ func verifyExecCorrelation(t *testing.T, handler http.Handler, clusterID string)
 			t.Fatalf("match status = %d, body = %q", response.Code, response.Body)
 		}
 
-		var result execmatch.Result
+		var result exec.Result
 		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 			t.Fatal(err)
 		}
@@ -52,14 +52,22 @@ func verifyExecCorrelation(t *testing.T, handler http.Handler, clusterID string)
 		event := testpayload.NewAuditEvent(filler, id, requested, requested.Add(4*time.Second))
 		event.Verb = "create"
 		event.RequestURI = "/api/v1/namespaces/demo/pods/exec-test/exec?container=worker&command=discard-me"
-		event.ObjectRef = &auditv1.ObjectReference{Resource: "pods", Subresource: "exec", Namespace: "demo", Name: "exec-test", UID: "pod-uid"}
+		event.ObjectRef = &auditv1.ObjectReference{
+			Resource:    "pods",
+			Subresource: "exec",
+			Namespace:   "demo",
+			Name:        "exec-test",
+			UID:         "pod-uid",
+		}
 		event.ResponseStatus = &metav1.Status{Code: status}
 		payload := testpayload.Audit(t, event)
 		send("/v1/ingest/kubernetes-audit", payload)
 	}
 	process := func(at time.Time, id, podUID, container string) *tetragon.GetEventsResponse {
 		pod := &tetragon.Pod{
-			Name: "exec-test", Uid: podUID, Namespace: "demo",
+			Name:      "exec-test",
+			Uid:       podUID,
+			Namespace: "demo",
 			Container: &tetragon.Container{Name: container},
 		}
 		process := testpayload.NewProcess(filler, id, pod)
@@ -68,10 +76,10 @@ func verifyExecCorrelation(t *testing.T, handler http.Handler, clusterID string)
 
 	sendAudit("first-exec", http.StatusSwitchingProtocols)
 	sendAudit("forbidden-exec", http.StatusForbidden)
-	if result := read("first-exec"); result.State != execmatch.StateNoMatch || len(result.Candidates) != 0 {
+	if result := read("first-exec"); result.State != exec.StateNoMatch || len(result.Candidates) != 0 {
 		t.Fatalf("unexpected no-match result: %+v", result)
 	}
-	if result := read("forbidden-exec"); result.State != execmatch.StateNotApplicable || len(result.Candidates) != 0 {
+	if result := read("forbidden-exec"); result.State != exec.StateNotApplicable || len(result.Candidates) != 0 {
 		t.Fatalf("unexpected denied result: %+v", result)
 	}
 
@@ -82,17 +90,17 @@ func verifyExecCorrelation(t *testing.T, handler http.Handler, clusterID string)
 		process(at, "replaced-pod", "old-uid", "worker"),
 		process(requested.Add(6*time.Second), "after-response", "pod-uid", "worker"),
 	))
-	if result := read("first-exec"); result.State != execmatch.StatePossible || len(result.Candidates) != 1 || result.Candidates[0].ExecID != "match" {
+	if result := read("first-exec"); result.State != exec.StatePossible || len(result.Candidates) != 1 || result.Candidates[0].ExecID != "match" {
 		t.Fatalf("unexpected single match: %+v", result)
 	}
 
 	sendAudit("parallel-exec", http.StatusSwitchingProtocols)
-	if result := read("first-exec"); result.State != execmatch.StateAmbiguous || result.Reason != execmatch.ReasonOverlappingExecRequests || len(result.Candidates) != 1 {
+	if result := read("first-exec"); result.State != exec.StateAmbiguous || result.Reason != exec.ReasonOverlappingExecRequests || len(result.Candidates) != 1 {
 		t.Fatalf("unexpected overlapping request result: %+v", result)
 	}
 
 	send("/v1/ingest/tetragon", testpayload.Tetragon(t, process(at, "second-process", "pod-uid", "worker")))
-	if result := read("first-exec"); result.State != execmatch.StateAmbiguous || result.Reason != execmatch.ReasonMultipleProcessesInWindow || len(result.Candidates) != 2 {
+	if result := read("first-exec"); result.State != exec.StateAmbiguous || result.Reason != exec.ReasonMultipleProcessesInWindow || len(result.Candidates) != 2 {
 		t.Fatalf("unexpected multiple match result: %+v", result)
 	}
 }

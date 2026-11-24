@@ -14,37 +14,37 @@ import (
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
 	"sigs.k8s.io/randfill"
 
-	"cargowatch/internal/audit"
-	"cargowatch/internal/httpapi/httpx"
-	"cargowatch/internal/service/auditsvc"
-	"cargowatch/internal/service/runtimesvc"
+	"cargowatch/internal/event/audit"
+	auditservice "cargowatch/internal/event/audit/service"
+	processservice "cargowatch/internal/event/process/service"
+	"cargowatch/internal/httpx"
 	"cargowatch/internal/testpayload"
 )
 
 const testClusterID = "demo"
 
-func newTestHandler(auditStore testReader, runtimeStore runtimesvc.Store) http.Handler {
+func newTestHandler(auditStore testReader, runtimeStore processservice.Store) http.Handler {
 	return New(Config{
-		Audit:      auditsvc.New(auditStore, testClusterID),
-		Runtime:    runtimesvc.New(runtimeStore, testClusterID),
+		Audit:      auditservice.New(auditStore, testClusterID),
+		Runtime:    processservice.New(runtimeStore, testClusterID),
 		CheckReady: auditStore.Check,
 	})
 }
 
 type testReader struct {
-	insert func([]audit.AccessEvent) error
-	list   func(auditsvc.Query) ([]audit.AccessEvent, error)
+	insert func([]audit.Event) error
+	list   func(audit.Query) ([]audit.Event, error)
 	err    error
 }
 
-func (store testReader) List(_ context.Context, query auditsvc.Query) ([]audit.AccessEvent, error) {
+func (store testReader) ListAudit(_ context.Context, query audit.Query) ([]audit.Event, error) {
 	if store.list != nil {
 		return store.list(query)
 	}
 	return nil, store.err
 }
 
-func (store testReader) Insert(_ context.Context, records []audit.AccessEvent) error {
+func (store testReader) InsertAudit(_ context.Context, records []audit.Event) error {
 	if store.insert != nil {
 		return store.insert(records)
 	}
@@ -58,7 +58,7 @@ func (store testReader) Check(context.Context) error {
 func TestEventsPagination(t *testing.T) {
 	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 	filler := randfill.NewWithSeed(1)
-	var newest, oldest audit.AccessEvent
+	var newest, oldest audit.Event
 	filler.Fill(&newest)
 	filler.Fill(&oldest)
 	newest.AuditID, oldest.AuditID = "new", "old"
@@ -68,18 +68,18 @@ func TestEventsPagination(t *testing.T) {
 	newest.ClientHint, oldest.ClientHint = audit.ClientHintKubectl, audit.ClientHintUnknown
 	newest.RequestedAt, oldest.RequestedAt = now, now.Add(-time.Minute)
 
-	handler := newTestHandler(testReader{list: func(query auditsvc.Query) ([]audit.AccessEvent, error) {
+	handler := newTestHandler(testReader{list: func(query audit.Query) ([]audit.Event, error) {
 		if query.Limit != 2 || query.Actor != "alice" || query.ClusterID != "demo" ||
 			query.Namespace != "default" || query.Outcome != audit.OutcomeAccepted || query.Verb != "get" {
 			t.Fatalf("unexpected query: %+v", query)
 		}
 		if query.After == nil {
-			return []audit.AccessEvent{newest, oldest}, nil
+			return []audit.Event{newest, oldest}, nil
 		}
-		if *query.After != auditsvc.KeyOf(newest) {
+		if *query.After != audit.KeyOf(newest) {
 			t.Fatalf("unexpected pagination key: %+v", query.After)
 		}
-		return []audit.AccessEvent{oldest}, nil
+		return []audit.Event{oldest}, nil
 	}}, testRuntimeStore{})
 
 	const query = "/v1/events?cluster_id=demo&actor=alice&namespace=default&outcome=accepted&verb=get&limit=1"
@@ -107,19 +107,84 @@ func TestEventsHTTPRouting(t *testing.T) {
 		status int
 		store  testReader
 	}{
-		{http.MethodGet, "/healthz", http.StatusOK, unavailable},
-		{http.MethodGet, "/readyz", http.StatusOK, testReader{}},
-		{http.MethodGet, "/readyz", http.StatusServiceUnavailable, unavailable},
-		{http.MethodGet, "/v1/events", http.StatusServiceUnavailable, unavailable},
-		{http.MethodHead, "/healthz", http.StatusOK, testReader{}},
-		{http.MethodHead, "/v1/events", http.StatusOK, testReader{}},
-		{http.MethodGet, "/v1/missing", http.StatusNotFound, testReader{}},
-		{http.MethodGet, "/v1/events?limit=501", http.StatusBadRequest, testReader{}},
-		{http.MethodGet, "/v1/events?outcome=invalid", http.StatusBadRequest, testReader{}},
-		{http.MethodGet, "/v1/runtime/events?type=invalid", http.StatusBadRequest, testReader{}},
-		{http.MethodGet, "/v1/events?cursor=-1", http.StatusBadRequest, testReader{}},
-		{http.MethodGet, "/v1/events?cursor=abc", http.StatusBadRequest, testReader{}},
-		{http.MethodPost, "/v1/events", http.StatusMethodNotAllowed, testReader{}},
+		{
+			method: http.MethodGet,
+			path:   "/healthz",
+			status: http.StatusOK,
+			store:  unavailable,
+		},
+		{
+			method: http.MethodGet,
+			path:   "/readyz",
+			status: http.StatusOK,
+			store:  testReader{},
+		},
+		{
+			method: http.MethodGet,
+			path:   "/readyz",
+			status: http.StatusServiceUnavailable,
+			store:  unavailable,
+		},
+		{
+			method: http.MethodGet,
+			path:   "/v1/events",
+			status: http.StatusServiceUnavailable,
+			store:  unavailable,
+		},
+		{
+			method: http.MethodHead,
+			path:   "/healthz",
+			status: http.StatusOK,
+			store:  testReader{},
+		},
+		{
+			method: http.MethodHead,
+			path:   "/v1/events",
+			status: http.StatusOK,
+			store:  testReader{},
+		},
+		{
+			method: http.MethodGet,
+			path:   "/v1/missing",
+			status: http.StatusNotFound,
+			store:  testReader{},
+		},
+		{
+			method: http.MethodGet,
+			path:   "/v1/events?limit=501",
+			status: http.StatusBadRequest,
+			store:  testReader{},
+		},
+		{
+			method: http.MethodGet,
+			path:   "/v1/events?outcome=invalid",
+			status: http.StatusBadRequest,
+			store:  testReader{},
+		},
+		{
+			method: http.MethodGet,
+			path:   "/v1/runtime/events?type=invalid",
+			status: http.StatusBadRequest,
+			store:  testReader{},
+		},
+		{
+			method: http.MethodGet,
+			path:   "/v1/events?cursor=-1",
+			status: http.StatusBadRequest,
+			store:  testReader{},
+		},
+		{
+			method: http.MethodGet,
+			path:   "/v1/events?cursor=abc",
+			status: http.StatusBadRequest,
+			store:  testReader{},
+		},
+		{
+			method: http.MethodPost,
+			path:   "/v1/events",
+			status: http.StatusMethodNotAllowed,
+			store:  testReader{},
+		},
 	}
 
 	for _, tt := range tests {
@@ -134,7 +199,7 @@ func TestEventsHTTPRouting(t *testing.T) {
 	}
 }
 
-func getPage(t *testing.T, handler http.Handler, path string) httpx.EventPage[audit.AccessEvent] {
+func getPage(t *testing.T, handler http.Handler, path string) httpx.EventPage[audit.Event] {
 	t.Helper()
 	response := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, path, nil)
@@ -143,7 +208,7 @@ func getPage(t *testing.T, handler http.Handler, path string) httpx.EventPage[au
 		t.Fatalf("status = %d, content type = %q", response.Code, response.Header().Get("Content-Type"))
 	}
 
-	var result httpx.EventPage[audit.AccessEvent]
+	var result httpx.EventPage[audit.Event]
 	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
@@ -173,16 +238,36 @@ func TestAuditWebhook(t *testing.T) {
 		insertErr error
 		want      int
 	}{
-		{"success", payload, nil, http.StatusNoContent},
-		{"storage failure", payload, errors.New("ClickHouse unavailable"), http.StatusServiceUnavailable},
-		{"invalid payload", "invalid", nil, http.StatusBadRequest},
-		{"oversized payload", strings.Repeat(" ", httpx.MaxWebhookBytes+1), nil, http.StatusRequestEntityTooLarge},
+		{
+			name:      "success",
+			body:      payload,
+			insertErr: nil,
+			want:      http.StatusNoContent,
+		},
+		{
+			name:      "storage failure",
+			body:      payload,
+			insertErr: errors.New("ClickHouse unavailable"),
+			want:      http.StatusServiceUnavailable,
+		},
+		{
+			name:      "invalid payload",
+			body:      "invalid",
+			insertErr: nil,
+			want:      http.StatusBadRequest,
+		},
+		{
+			name:      "oversized payload",
+			body:      strings.Repeat(" ", httpx.MaxWebhookBytes+1),
+			insertErr: nil,
+			want:      http.StatusRequestEntityTooLarge,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			calls := 0
-			handler := newTestHandler(testReader{insert: func(records []audit.AccessEvent) error {
+			handler := newTestHandler(testReader{insert: func(records []audit.Event) error {
 				calls++
 				if len(records) != 1 || records[0].ClusterID != testClusterID ||
 					records[0].Actor.Username != "alice" || records[0].Outcome != audit.OutcomeAccepted {

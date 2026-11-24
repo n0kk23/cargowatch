@@ -1,12 +1,16 @@
 version: "2"
 sql:
   - engine: "clickhouse"
-    schema: "internal/service/eventstore/migrations"
-    queries: "internal/service/eventstore/sql"
+    schema: "internal/eventstore/sql/migrations"
+    queries:
+      - "internal/eventstore/sql/01_kubernetes_audit/audit.sql"
+      - "internal/eventstore/sql/02_runtime_events/runtime.sql"
+      - "internal/eventstore/sql/03_exec_correlation/exec_correlation.sql"
+      - "internal/eventstore/sql/04_image_audit/images.sql"
     gen:
       go:
         package: "queries"
-        out: "internal/service/eventstore/queries"
+        out: "internal/eventstore/queries"
         sql_package: "database/sql"
         emit_empty_slices: true
         query_parameter_limit: 0

@@ -8,7 +8,7 @@ import (
 	"os"
 	"time"
 
-	"cargowatch/internal/service/eventstore"
+	"cargowatch/internal/eventstore"
 )
 
 func migrate(args []string, diagnostics io.Writer) error {

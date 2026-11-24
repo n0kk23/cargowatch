@@ -8,13 +8,15 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
-	"cargowatch/internal/httpapi/audit"
-	"cargowatch/internal/httpapi/execcorrelation"
-	"cargowatch/internal/httpapi/httpx"
-	"cargowatch/internal/httpapi/runtime"
-	"cargowatch/internal/service/auditsvc"
-	"cargowatch/internal/service/execmatch"
-	"cargowatch/internal/service/runtimesvc"
+	audithandler "cargowatch/internal/event/audit/handler"
+	auditservice "cargowatch/internal/event/audit/service"
+	exechandler "cargowatch/internal/event/exec/handler"
+	execservice "cargowatch/internal/event/exec/service"
+	imagehandler "cargowatch/internal/event/image/handler"
+	imageservice "cargowatch/internal/event/image/service"
+	processhandler "cargowatch/internal/event/process/handler"
+	processservice "cargowatch/internal/event/process/service"
+	"cargowatch/internal/httpx"
 )
 
 type AuthMiddleware interface {
@@ -23,9 +25,10 @@ type AuthMiddleware interface {
 }
 
 type Config struct {
-	Audit       *auditsvc.Service
-	Runtime     *runtimesvc.Service
-	ExecMatcher *execmatch.Matcher
+	Audit       *auditservice.Service
+	Runtime     *processservice.Service
+	Images      *imageservice.Service
+	ExecMatcher *execservice.Matcher
 	CheckReady  func(context.Context) error
 	Auth        AuthMiddleware
 }
@@ -54,12 +57,16 @@ func New(config Config) http.Handler {
 			ingestRoutes = v1.With(config.Auth.ProtectIngest)
 		}
 
-		readRoutes.Get("/events", audithttp.List(config.Audit))
-		readRoutes.Get("/runtime/events", runtimehttp.List(config.Runtime))
-		ingestRoutes.Post("/ingest/kubernetes-audit", audithttp.Ingest(config.Audit))
-		ingestRoutes.Post("/ingest/tetragon", runtimehttp.Ingest(config.Runtime))
+		readRoutes.Get("/events", audithandler.List(config.Audit))
+		readRoutes.Get("/runtime/events", processhandler.List(config.Runtime))
+		ingestRoutes.Post("/ingest/kubernetes-audit", audithandler.Ingest(config.Audit))
+		ingestRoutes.Post("/ingest/tetragon", processhandler.Ingest(config.Runtime))
+		if config.Images != nil {
+			readRoutes.Get("/images/events", imagehandler.List(config.Images))
+			ingestRoutes.Post("/ingest/image-observations", imagehandler.Ingest(config.Images))
+		}
 		if config.ExecMatcher != nil {
-			readRoutes.Get("/events/{audit_id}/runtime", execcorrelation.Find(config.ExecMatcher))
+			readRoutes.Get("/events/{audit_id}/runtime", exechandler.Find(config.ExecMatcher))
 		}
 	})
 

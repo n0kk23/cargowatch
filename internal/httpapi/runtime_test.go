@@ -13,33 +13,32 @@ import (
 	"google.golang.org/protobuf/types/known/wrapperspb"
 	"sigs.k8s.io/randfill"
 
-	"cargowatch/internal/httpapi/httpx"
-	"cargowatch/internal/runtimeevent"
-	"cargowatch/internal/service/runtimesvc"
+	"cargowatch/internal/event/process"
+	"cargowatch/internal/httpx"
 	"cargowatch/internal/testpayload"
 )
 
 type testRuntimeStore struct {
-	insert func([]runtimeevent.ProcessEvent) error
+	insert func([]process.Event) error
 }
 
-func (store testRuntimeStore) InsertRuntime(_ context.Context, records []runtimeevent.ProcessEvent) error {
+func (store testRuntimeStore) InsertRuntime(_ context.Context, records []process.Event) error {
 	if store.insert != nil {
 		return store.insert(records)
 	}
 	return nil
 }
 
-func (testRuntimeStore) ListRuntime(context.Context, runtimesvc.Query) ([]runtimeevent.ProcessEvent, error) {
+func (testRuntimeStore) ListRuntime(context.Context, process.Query) ([]process.Event, error) {
 	return nil, nil
 }
 
 func TestRuntimeWebhook(t *testing.T) {
 	at := time.Date(2026, 11, 21, 15, 1, 0, 0, time.UTC)
 	filler := randfill.NewWithSeed(1)
-	process := testpayload.NewProcess(filler, "one", &tetragon.Pod{Name: "app", Namespace: "demo"})
-	process.Uid = wrapperspb.UInt32(0)
-	payload := testpayload.Tetragon(t, testpayload.ProcessExec("node-a", at, process))
+	source := testpayload.NewProcess(filler, "one", &tetragon.Pod{Name: "app", Namespace: "demo"})
+	source.Uid = wrapperspb.UInt32(0)
+	payload := testpayload.Tetragon(t, testpayload.ProcessExec("node-a", at, source))
 
 	tests := []struct {
 		name    string
@@ -48,16 +47,40 @@ func TestRuntimeWebhook(t *testing.T) {
 		status  int
 		calls   int
 	}{
-		{"success", payload, nil, http.StatusNoContent, 1},
-		{"storage unavailable", payload, errors.New("offline"), http.StatusServiceUnavailable, 1},
-		{"invalid second event", payload + "\n{", nil, http.StatusBadRequest, 0},
-		{"oversize empty input", strings.Repeat(" ", httpx.MaxWebhookBytes+1), nil, http.StatusRequestEntityTooLarge, 0},
+		{
+			name:    "success",
+			payload: payload,
+			failure: nil,
+			status:  http.StatusNoContent,
+			calls:   1,
+		},
+		{
+			name:    "storage unavailable",
+			payload: payload,
+			failure: errors.New("offline"),
+			status:  http.StatusServiceUnavailable,
+			calls:   1,
+		},
+		{
+			name:    "invalid second event",
+			payload: payload + "\n{",
+			failure: nil,
+			status:  http.StatusBadRequest,
+			calls:   0,
+		},
+		{
+			name:    "oversize empty input",
+			payload: strings.Repeat(" ", httpx.MaxWebhookBytes+1),
+			failure: nil,
+			status:  http.StatusRequestEntityTooLarge,
+			calls:   0,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			calls := 0
-			store := testRuntimeStore{insert: func(records []runtimeevent.ProcessEvent) error {
+			store := testRuntimeStore{insert: func(records []process.Event) error {
 				calls++
 				if len(records) != 1 || records[0].ClusterID != testClusterID || records[0].ExecID != "one" ||
 					records[0].UID == nil || *records[0].UID != 0 {
