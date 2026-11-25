@@ -3,6 +3,8 @@ role: Agent
 env:
   - name: CARGOWATCH_RUNTIME_URL
     value: http://cargowatch:8080
+  - name: CARGOWATCH_CLUSTER_ID
+    value: "" # Set to the registered cluster UUID.
 
 persistence:
   hostPath:
@@ -41,7 +43,7 @@ customConfig:
     cargowatch:
       type: http
       inputs: [process_events]
-      uri: ${CARGOWATCH_RUNTIME_URL}/v1/ingest/tetragon
+      uri: ${CARGOWATCH_RUNTIME_URL}/v1/ingest/${CARGOWATCH_CLUSTER_ID}/tetragon
       method: post
       healthcheck:
         uri: ${CARGOWATCH_RUNTIME_URL}/readyz

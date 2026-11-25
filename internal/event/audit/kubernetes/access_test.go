@@ -81,14 +81,14 @@ func TestOutcome(t *testing.T) {
 }
 
 func TestClientHint(t *testing.T) {
-	for agent, want := range map[string]string{
-		"kubectl/v1.35":           "kubectl",
-		"Kubernetes-Dashboard/v1": "dashboard",
-		"Custom kubectl/v1.35":    "Custom kubectl/v1.35",
-		"":                        "unknown",
+	for _, tc := range []struct{ agent, want string }{
+		{"kubectl/v1.35", "kubectl"},
+		{"Kubernetes-Dashboard/v1", "dashboard"},
+		{"Custom kubectl/v1.35", "Custom kubectl/v1.35"},
+		{"", "unknown"},
 	} {
-		if got := clientHint(agent); got != want {
-			t.Errorf("clientHint(%q) = %q, want %q", agent, got, want)
+		if got := clientHint(tc.agent); got != tc.want {
+			t.Errorf("clientHint(%q) = %q, want %q", tc.agent, got, tc.want)
 		}
 	}
 }

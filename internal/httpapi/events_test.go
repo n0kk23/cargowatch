@@ -25,9 +25,10 @@ const testClusterID = "demo"
 
 func newTestHandler(auditStore testReader, runtimeStore processservice.Store) http.Handler {
 	return New(Config{
-		Audit:      auditservice.New(auditStore, testClusterID),
-		Runtime:    processservice.New(runtimeStore, testClusterID),
-		CheckReady: auditStore.Check,
+		CheckIngestCluster: testIngestCluster,
+		Audit:              auditservice.New(auditStore),
+		Runtime:            processservice.New(runtimeStore),
+		CheckReady:         auditStore.Check,
 	})
 }
 
@@ -276,7 +277,7 @@ func TestAuditWebhook(t *testing.T) {
 				return tt.insertErr
 			}}, testRuntimeStore{})
 
-			request := httptest.NewRequest(http.MethodPost, "/v1/ingest/kubernetes-audit", strings.NewReader(tt.body))
+			request := httptest.NewRequest(http.MethodPost, "/v1/ingest/"+testClusterID+"/kubernetes-audit", strings.NewReader(tt.body))
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, request)
 
@@ -288,4 +289,8 @@ func TestAuditWebhook(t *testing.T) {
 			}
 		})
 	}
+}
+
+func testIngestCluster(_ context.Context, id string) (bool, error) {
+	return id == testClusterID, nil
 }

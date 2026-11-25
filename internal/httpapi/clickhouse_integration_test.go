@@ -105,7 +105,33 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	clusterID := testClusterID + "-" + time.Now().UTC().Format("20060102150405.000000000")
+	config := Config{
+		Audit:       auditservice.New(db),
+		Runtime:     processservice.New(db),
+		Images:      imageservice.New(db),
+		ExecMatcher: execservice.New(db),
+		CheckReady:  db.Check,
+	}
+	handler := New(config)
+	for _, path := range []string{"/healthz", "/readyz", "/v1/events", "/v1/runtime/events", "/v1/images/events"} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != http.StatusOK {
+			t.Fatalf("GET %s: status = %d, body = %q", path, response.Code, response.Body)
+		}
+	}
+	if page := getPage(t, handler, "/v1/events"); len(page.Items) != 0 {
+		t.Fatalf("expected empty audit page, got %+v", page)
+	}
+	for _, path := range []string{"/v1/ingest/" + testClusterID + "/kubernetes-audit", "/v1/ingest/" + testClusterID + "/tetragon", "/v1/ingest/" + testClusterID + "/image-observations"} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, path, nil))
+		if response.Code != http.StatusNotFound {
+			t.Fatalf("POST %s: status = %d, want %d", path, response.Code, http.StatusNotFound)
+		}
+	}
+
+	const clusterID = testClusterID
 	filler := randfill.NewWithSeed(1)
 	requested := time.Date(2026, 11, 21, 15, 1, 0, 123456000, time.UTC)
 	firstEvent := testpayload.NewAuditEvent(filler, "b", requested, requested.Add(530_865*time.Microsecond))
@@ -115,13 +141,10 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	secondEvent := firstEvent
 	secondEvent.AuditID = "a"
 	list := testpayload.Audit(t, firstEvent, secondEvent)
-	handler := New(Config{
-		Audit:      auditservice.New(db, clusterID),
-		Runtime:    processservice.New(db, clusterID),
-		CheckReady: db.Check,
-	})
+	config.CheckIngestCluster = testIngestCluster
+	handler = New(config)
 	for range 2 {
-		request := httptest.NewRequest(http.MethodPost, "/v1/ingest/kubernetes-audit", strings.NewReader(list))
+		request := httptest.NewRequest(http.MethodPost, "/v1/ingest/"+testClusterID+"/kubernetes-audit", strings.NewReader(list))
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
 		if response.Code != http.StatusNoContent {
@@ -146,12 +169,14 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = reader.Close() })
 
+	images := imageservice.New(reader)
 	handler = New(Config{
-		Audit:       auditservice.New(reader, clusterID),
-		Runtime:     processservice.New(reader, clusterID),
-		ExecMatcher: execservice.New(reader),
-		Images:      imageservice.New(reader, clusterID),
-		CheckReady:  reader.Check,
+		CheckIngestCluster: testIngestCluster,
+		Audit:              auditservice.New(reader),
+		Runtime:            processservice.New(reader),
+		ExecMatcher:        execservice.New(reader),
+		Images:             images,
+		CheckReady:         reader.Check,
 	})
 	path := "/v1/events?" + url.Values{
 		"actor":      {"O'Neil"},
@@ -178,7 +203,12 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		verifyExecCorrelation(t, handler, clusterID)
 	})
 	t.Run("image audit", func(t *testing.T) {
-		checkImageAudit(t, handler)
+		checkImageAudit(
+			t,
+			handler,
+			images,
+			clusterID,
+		)
 	})
 }
 
@@ -207,7 +237,7 @@ func verifyTetragonRoundTrip(t *testing.T, handler http.Handler, clusterID strin
 		},
 	)
 	for range 2 {
-		request := httptest.NewRequest(http.MethodPost, "/v1/ingest/tetragon", strings.NewReader(payload))
+		request := httptest.NewRequest(http.MethodPost, "/v1/ingest/"+testClusterID+"/tetragon", strings.NewReader(payload))
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
 		if response.Code != http.StatusNoContent {

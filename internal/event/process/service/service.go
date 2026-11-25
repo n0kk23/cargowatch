@@ -17,16 +17,15 @@ type Store interface {
 }
 
 type Service struct {
-	store     Store
-	clusterID string
+	store Store
 }
 
-func New(store Store, clusterID string) *Service {
-	return &Service{store: store, clusterID: clusterID}
+func New(store Store) *Service {
+	return &Service{store: store}
 }
 
-func (s *Service) Ingest(ctx context.Context, input io.Reader, maxLineBytes int) error {
-	records, err := tetragon.Read(input, s.clusterID, maxLineBytes)
+func (s *Service) Ingest(ctx context.Context, clusterID string, input io.Reader, maxLineBytes int) error {
+	records, err := tetragon.Read(input, clusterID, maxLineBytes)
 	if err != nil {
 		return fmt.Errorf("%w: %w", event.ErrInvalidPayload, err)
 	}
