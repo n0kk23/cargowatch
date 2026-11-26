@@ -16,9 +16,6 @@ import (
 
 //go:generate go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.2-0.20261009151430-8a2671373bf8 generate -f ../../../sqlc.yaml
 
-//go:embed schema.sql
-var schema string
-
 //go:embed insert.sql
 var insertBatch string
 
@@ -28,6 +25,14 @@ type ClickHouse struct {
 }
 
 func Open(dsn string) (*ClickHouse, error) {
+	conn, err := openConnection(dsn)
+	if err != nil {
+		return nil, err
+	}
+	return &ClickHouse{conn: conn, queries: queries.New(conn)}, nil
+}
+
+func openConnection(dsn string) (*sql.DB, error) {
 	if dsn == "" {
 		return nil, errors.New("CARGOWATCH_CLICKHOUSE_DSN is required")
 	}
@@ -36,21 +41,11 @@ func Open(dsn string) (*ClickHouse, error) {
 		return nil, errors.New("invalid CARGOWATCH_CLICKHOUSE_DSN")
 	}
 
-	conn := clickhouse.OpenDB(options)
-	return &ClickHouse{conn: conn, queries: queries.New(conn)}, nil
+	return clickhouse.OpenDB(options), nil
 }
 
 func (db *ClickHouse) Close() error {
 	return db.conn.Close()
-}
-
-func (db *ClickHouse) Migrate(ctx context.Context) error {
-	for _, migration := range []string{schema, runtimeSchema} {
-		if _, err := db.conn.ExecContext(ctx, migration); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (db *ClickHouse) Check(ctx context.Context) error {

@@ -7,10 +7,15 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/cilium/tetragon/api/v1/tetragon"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"cargowatch/internal/httpapi/httpx"
 	"cargowatch/internal/runtimeevent"
 	"cargowatch/internal/service/runtimesvc"
+	"cargowatch/internal/testpayload"
 )
 
 type testRuntimeStore struct {
@@ -29,7 +34,12 @@ func (testRuntimeStore) ListRuntime(context.Context, runtimesvc.Query) ([]runtim
 }
 
 func TestRuntimeWebhook(t *testing.T) {
-	const payload = `{"node_name":"node-a","time":"2026-11-21T15:01:00Z","process_exec":{"process":{"exec_id":"one","uid":0,"pod":{"name":"app","namespace":"demo"}}}}`
+	at := time.Date(2026, 11, 21, 15, 1, 0, 0, time.UTC)
+	payload := testpayload.Tetragon(t, testpayload.ProcessExec("node-a", at, &tetragon.Process{
+		ExecId: "one",
+		Uid:    wrapperspb.UInt32(0),
+		Pod:    &tetragon.Pod{Name: "app", Namespace: "demo"},
+	}))
 
 	tests := []struct {
 		name    string

@@ -10,10 +10,15 @@ import (
 	"testing"
 	"time"
 
+	authv1 "k8s.io/api/authentication/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
+
 	"cargowatch/internal/audit"
 	"cargowatch/internal/httpapi/httpx"
 	"cargowatch/internal/service/auditsvc"
 	"cargowatch/internal/service/runtimesvc"
+	"cargowatch/internal/testpayload"
 )
 
 const testClusterID = "demo"
@@ -136,11 +141,13 @@ func getPage(t *testing.T, handler http.Handler, path string) httpx.EventPage[au
 }
 
 func TestAuditWebhook(t *testing.T) {
-	const payload = `{"apiVersion":"audit.k8s.io/v1","kind":"EventList","items":[{
-		"auditID":"event","stage":"ResponseComplete","user":{"username":"alice"},
-		"requestReceivedTimestamp":"2026-11-21T15:01:00.123456Z",
-		"stageTimestamp":"2026-11-21T15:01:01.654321Z",
-		"verb":"get","responseStatus":{"code":200}}]}`
+	payload := testpayload.Audit(t, auditv1.Event{
+		AuditID: "event", Stage: auditv1.StageResponseComplete, Verb: "get",
+		User:                     authv1.UserInfo{Username: "alice"},
+		RequestReceivedTimestamp: metav1.NewMicroTime(time.Date(2026, 11, 21, 15, 1, 0, 123456000, time.UTC)),
+		StageTimestamp:           metav1.NewMicroTime(time.Date(2026, 11, 21, 15, 1, 1, 654321000, time.UTC)),
+		ResponseStatus:           &metav1.Status{Code: http.StatusOK},
+	})
 
 	tests := []struct {
 		name      string

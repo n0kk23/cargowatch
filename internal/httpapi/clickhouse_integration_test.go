@@ -4,6 +4,7 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,8 +13,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cilium/tetragon/api/v1/tetragon"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/clickhouse"
+	"google.golang.org/protobuf/types/known/timestamppb"
+	authv1 "k8s.io/api/authentication/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
 
 	"cargowatch/internal/httpapi/httpx"
 	"cargowatch/internal/runtimeevent"
@@ -21,6 +27,7 @@ import (
 	"cargowatch/internal/service/eventstore"
 	"cargowatch/internal/service/execmatch"
 	"cargowatch/internal/service/runtimesvc"
+	"cargowatch/internal/testpayload"
 )
 
 func TestClickHouseAuditRoundTrip(t *testing.T) {
@@ -50,22 +57,44 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	for range 2 {
-		if err := db.Migrate(ctx); err != nil {
+		if err := eventstore.Migrate(ctx, dsn); err != nil {
 			t.Fatal(err)
 		}
 	}
+	migrationDB, err := sql.Open("clickhouse", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = migrationDB.Close() })
+	checkMigrationVersions := func() {
+		t.Helper()
+		var versions uint64
+		if err := migrationDB.QueryRowContext(ctx,
+			"SELECT count() FROM goose_db_version WHERE version_id IN (1, 2)",
+		).Scan(&versions); err != nil {
+			t.Fatal(err)
+		}
+		if versions != 2 {
+			t.Fatalf("recorded migration versions = %d, want 2", versions)
+		}
+	}
+	checkMigrationVersions()
 	if err := db.Check(ctx); err != nil {
 		t.Fatal(err)
 	}
 
 	clusterID := testClusterID + "-" + time.Now().UTC().Format("20060102150405.000000000")
-	const list = `{"apiVersion":"audit.k8s.io/v1","kind":"EventList","items":[
-		{"auditID":"b","stage":"ResponseComplete","user":{"username":"O'Neil"},
-		"objectRef":{"resource":"pods","namespace":"demo"},"verb":"get","responseStatus":{"code":200},
-		"requestReceivedTimestamp":"2026-11-21T15:01:00.123456Z","stageTimestamp":"2026-11-21T15:01:01.654321Z"},
-		{"auditID":"a","stage":"ResponseComplete","user":{"username":"O'Neil"},
-		"objectRef":{"resource":"pods","namespace":"demo"},"verb":"get","responseStatus":{"code":200},
-		"requestReceivedTimestamp":"2026-11-21T15:01:00.123456Z","stageTimestamp":"2026-11-21T15:01:01.654321Z"}]}`
+	firstEvent := auditv1.Event{
+		AuditID: "b", Stage: auditv1.StageResponseComplete, Verb: "get",
+		User:                     authv1.UserInfo{Username: "O'Neil"},
+		ObjectRef:                &auditv1.ObjectReference{Resource: "pods", Namespace: "demo"},
+		ResponseStatus:           &metav1.Status{Code: http.StatusOK},
+		RequestReceivedTimestamp: metav1.NewMicroTime(time.Date(2026, 11, 21, 15, 1, 0, 123456000, time.UTC)),
+		StageTimestamp:           metav1.NewMicroTime(time.Date(2026, 11, 21, 15, 1, 1, 654321000, time.UTC)),
+	}
+	secondEvent := firstEvent
+	secondEvent.AuditID = "a"
+	list := testpayload.Audit(t, firstEvent, secondEvent)
 	handler := New(Config{
 		Audit:      auditsvc.New(db, clusterID),
 		Runtime:    runtimesvc.New(db, clusterID),
@@ -79,6 +108,14 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 			t.Fatalf("ingest status = %d, body = %q", response.Code, response.Body)
 		}
 	}
+	// Recreate the state of an existing installation with event data and no Goose metadata.
+	if _, err := migrationDB.ExecContext(ctx, "DROP TABLE goose_db_version"); err != nil {
+		t.Fatal(err)
+	}
+	if err := eventstore.Migrate(ctx, dsn); err != nil {
+		t.Fatal(err)
+	}
+	checkMigrationVersions()
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -123,8 +160,22 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 
 func verifyTetragonRoundTrip(t *testing.T, handler http.Handler, clusterID string) {
 	t.Helper()
-	const payload = `{"node_name":"node-a","time":"2026-11-21T15:01:00.123456789Z","process_exec":{"process":{"exec_id":"exec-1","binary":"/bin/sh","arguments":"discard-me","pod":{"name":"demo","namespace":"default","container":{"name":"app","id":"containerd://one"}}}}}
-{"node_name":"node-a","time":"2026-11-21T15:02:00.123456789Z","process_exit":{"status":7,"process":{"exec_id":"exec-1","binary":"/bin/sh","pod":{"name":"demo","namespace":"default","container":{"name":"app","id":"containerd://one"}}}}}`
+	at := time.Date(2026, 11, 21, 15, 1, 0, 123456789, time.UTC)
+	pod := &tetragon.Pod{
+		Name: "demo", Namespace: "default",
+		Container: &tetragon.Container{Name: "app", Id: "containerd://one"},
+	}
+	payload := testpayload.Tetragon(t,
+		testpayload.ProcessExec("node-a", at, &tetragon.Process{ExecId: "exec-1", Binary: "/bin/sh", Arguments: "discard-me", Pod: pod}),
+		&tetragon.GetEventsResponse{
+			NodeName: "node-a",
+			Time:     timestamppb.New(at.Add(time.Minute)),
+			Event: &tetragon.GetEventsResponse_ProcessExit{ProcessExit: &tetragon.ProcessExit{
+				Status:  7,
+				Process: &tetragon.Process{ExecId: "exec-1", Binary: "/bin/sh", Pod: pod},
+			}},
+		},
+	)
 	for range 2 {
 		request := httptest.NewRequest(http.MethodPost, "/v1/ingest/tetragon", strings.NewReader(payload))
 		response := httptest.NewRecorder()
