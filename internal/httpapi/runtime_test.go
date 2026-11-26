@@ -22,7 +22,7 @@ type testRuntimeStore struct {
 	insert func([]process.Event) error
 }
 
-func (store testRuntimeStore) InsertRuntime(_ context.Context, records []process.Event) error {
+func (store testRuntimeStore) InsertRuntime(_ context.Context, _ string, records []process.Event) error {
 	if store.insert != nil {
 		return store.insert(records)
 	}

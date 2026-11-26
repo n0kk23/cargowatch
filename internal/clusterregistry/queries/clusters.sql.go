@@ -11,49 +11,15 @@ import (
 	"github.com/google/uuid"
 )
 
-const isClusterEnabled = `-- name: IsClusterEnabled :one
-SELECT EXISTS (SELECT 1 FROM kubernetes_clusters WHERE id = $1 AND enabled)
-`
-
-func (q *Queries) IsClusterEnabled(ctx context.Context, id uuid.UUID) (bool, error) {
-	row := q.db.QueryRowContext(ctx, isClusterEnabled, id)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const listImageClusters = `-- name: ListImageClusters :many
-SELECT id::text AS id, organization_id::text AS organization_id, kubeconfig_path
+const findEnabledClusterOrganization = `-- name: FindEnabledClusterOrganization :one
+SELECT organization_id::text AS organization_id
 FROM kubernetes_clusters
-WHERE enabled AND kubeconfig_path <> ''
-ORDER BY id
+WHERE id = $1 AND enabled
 `
 
-type ListImageClustersRow struct {
-	ID             string
-	OrganizationID string
-	KubeconfigPath string
-}
-
-func (q *Queries) ListImageClusters(ctx context.Context) ([]ListImageClustersRow, error) {
-	rows, err := q.db.QueryContext(ctx, listImageClusters)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListImageClustersRow{}
-	for rows.Next() {
-		var i ListImageClustersRow
-		if err := rows.Scan(&i.ID, &i.OrganizationID, &i.KubeconfigPath); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+func (q *Queries) FindEnabledClusterOrganization(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRowContext(ctx, findEnabledClusterOrganization, id)
+	var organization_id string
+	err := row.Scan(&organization_id)
+	return organization_id, err
 }

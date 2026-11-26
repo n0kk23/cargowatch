@@ -14,8 +14,9 @@ const countCompetingExec = `-- name: CountCompetingExec :one
 SELECT count() AS match_count
 FROM (
     SELECT audit_id
-    FROM cargo_audit_events FINAL
-    WHERE cluster_id = {arg_cluster:String}
+    FROM cargowatch_audit_events FINAL
+    WHERE organization_id = {organization_id:String}
+      AND cluster_id = {arg_cluster:String}
       AND namespace = {arg_namespace:String}
       AND audit_id != {arg_audit_id:String}
       AND outcome = 'accepted'
@@ -35,18 +36,20 @@ FROM (
 `
 
 type CountCompetingExecParams struct {
-	ArgCluster   string
-	ArgNamespace string
-	ArgAuditID   string
-	ArgPod       string
-	ArgPodUid    string
-	ArgContainer string
-	ArgFrom      int64
-	ArgThrough   int64
+	OrganizationID string
+	ArgCluster     string
+	ArgNamespace   string
+	ArgAuditID     string
+	ArgPod         string
+	ArgPodUid      string
+	ArgContainer   string
+	ArgFrom        int64
+	ArgThrough     int64
 }
 
 func (q *Queries) CountCompetingExec(ctx context.Context, arg CountCompetingExecParams) (uint64, error) {
 	row := q.db.QueryRowContext(ctx, countCompetingExec,
+		sql.Named("organization_id", arg.OrganizationID),
 		sql.Named("arg_cluster", arg.ArgCluster),
 		sql.Named("arg_namespace", arg.ArgNamespace),
 		sql.Named("arg_audit_id", arg.ArgAuditID),
@@ -63,20 +66,22 @@ func (q *Queries) CountCompetingExec(ctx context.Context, arg CountCompetingExec
 
 const findAccessEvent = `-- name: FindAccessEvent :one
 SELECT payload
-FROM cargo_audit_events FINAL
-WHERE cluster_id = {arg_cluster:String}
+FROM cargowatch_audit_events FINAL
+WHERE organization_id = {organization_id:String}
+  AND cluster_id = {arg_cluster:String}
   AND audit_id = {arg_audit_id:String}
 ORDER BY requested_us DESC, stage ASC
 LIMIT 1;
 `
 
 type FindAccessEventParams struct {
-	ArgCluster string
-	ArgAuditID string
+	OrganizationID string
+	ArgCluster     string
+	ArgAuditID     string
 }
 
 func (q *Queries) FindAccessEvent(ctx context.Context, arg FindAccessEventParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, findAccessEvent, sql.Named("arg_cluster", arg.ArgCluster), sql.Named("arg_audit_id", arg.ArgAuditID))
+	row := q.db.QueryRowContext(ctx, findAccessEvent, sql.Named("organization_id", arg.OrganizationID), sql.Named("arg_cluster", arg.ArgCluster), sql.Named("arg_audit_id", arg.ArgAuditID))
 	var payload string
 	err := row.Scan(&payload)
 	return payload, err
@@ -84,8 +89,9 @@ func (q *Queries) FindAccessEvent(ctx context.Context, arg FindAccessEventParams
 
 const findExecProcesses = `-- name: FindExecProcesses :many
 SELECT payload
-FROM cargo_runtime_events FINAL
-WHERE cluster_id = {arg_cluster:String}
+FROM cargowatch_runtime_events FINAL
+WHERE organization_id = {organization_id:String}
+  AND cluster_id = {arg_cluster:String}
   AND namespace = {arg_namespace:String}
   AND pod = {arg_pod:String}
   AND ({arg_pod_uid:String} = '' OR JSONExtractString(payload, 'podUid') = {arg_pod_uid:String})
@@ -98,18 +104,20 @@ LIMIT {arg_limit:UInt64};
 `
 
 type FindExecProcessesParams struct {
-	ArgCluster   string
-	ArgNamespace string
-	ArgPod       string
-	ArgPodUid    string
-	ArgContainer string
-	ArgFrom      int64
-	ArgThrough   int64
-	ArgLimit     uint64
+	OrganizationID string
+	ArgCluster     string
+	ArgNamespace   string
+	ArgPod         string
+	ArgPodUid      string
+	ArgContainer   string
+	ArgFrom        int64
+	ArgThrough     int64
+	ArgLimit       uint64
 }
 
 func (q *Queries) FindExecProcesses(ctx context.Context, arg FindExecProcessesParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, findExecProcesses,
+		sql.Named("organization_id", arg.OrganizationID),
 		sql.Named("arg_cluster", arg.ArgCluster),
 		sql.Named("arg_namespace", arg.ArgNamespace),
 		sql.Named("arg_pod", arg.ArgPod),

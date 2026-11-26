@@ -39,13 +39,14 @@ func List(svc *service.Service) http.HandlerFunc {
 		}
 
 		page, err := svc.List(r.Context(), image.Query{
-			ClusterID: params.Get("cluster_id"),
-			Node:      params.Get("node"),
-			PodUID:    params.Get("pod_uid"),
-			ImageID:   params.Get("image_id"),
-			Kind:      filter,
-			After:     after,
-			Limit:     limit,
+			OrganizationID: r.PathValue("organization_id"),
+			ClusterID:      params.Get("cluster_id"),
+			Node:           params.Get("node"),
+			PodUID:         params.Get("pod_uid"),
+			ImageID:        params.Get("image_id"),
+			Kind:           filter,
+			After:          after,
+			Limit:          limit,
 		})
 		if err != nil {
 			httpx.WriteError(w, http.StatusServiceUnavailable, "event store unavailable")

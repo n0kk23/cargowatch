@@ -1,15 +1,17 @@
 -- name: FindAccessEvent :one
 SELECT payload
-FROM cargo_audit_events FINAL
-WHERE cluster_id = {arg_cluster:String}
+FROM cargowatch_audit_events FINAL
+WHERE organization_id = {organization_id:String}
+  AND cluster_id = {arg_cluster:String}
   AND audit_id = {arg_audit_id:String}
 ORDER BY requested_us DESC, stage ASC
 LIMIT 1;
 
 -- name: FindExecProcesses :many
 SELECT payload
-FROM cargo_runtime_events FINAL
-WHERE cluster_id = {arg_cluster:String}
+FROM cargowatch_runtime_events FINAL
+WHERE organization_id = {organization_id:String}
+  AND cluster_id = {arg_cluster:String}
   AND namespace = {arg_namespace:String}
   AND pod = {arg_pod:String}
   AND ({arg_pod_uid:String} = '' OR JSONExtractString(payload, 'podUid') = {arg_pod_uid:String})
@@ -24,8 +26,9 @@ LIMIT {arg_limit:UInt64};
 SELECT count() AS match_count
 FROM (
     SELECT audit_id
-    FROM cargo_audit_events FINAL
-    WHERE cluster_id = {arg_cluster:String}
+    FROM cargowatch_audit_events FINAL
+    WHERE organization_id = {organization_id:String}
+      AND cluster_id = {arg_cluster:String}
       AND namespace = {arg_namespace:String}
       AND audit_id != {arg_audit_id:String}
       AND outcome = 'accepted'

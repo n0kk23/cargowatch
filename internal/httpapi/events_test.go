@@ -21,14 +21,18 @@ import (
 	"cargowatch/internal/testpayload"
 )
 
-const testClusterID = "demo"
+const (
+	testClusterID        = "demo"
+	testOrganizationID   = "00000000-0000-0000-0000-000000000011"
+	testOrganizationPath = "/v1/organizations/" + testOrganizationID
+)
 
 func newTestHandler(auditStore testReader, runtimeStore processservice.Store) http.Handler {
 	return New(Config{
-		CheckIngestCluster: testIngestCluster,
-		Audit:              auditservice.New(auditStore),
-		Runtime:            processservice.New(runtimeStore),
-		CheckReady:         auditStore.Check,
+		FindClusterOrganization: testIngestCluster,
+		Audit:                   auditservice.New(auditStore),
+		Runtime:                 processservice.New(runtimeStore),
+		CheckReady:              auditStore.Check,
 	})
 }
 
@@ -45,7 +49,7 @@ func (store testReader) ListAudit(_ context.Context, query audit.Query) ([]audit
 	return nil, store.err
 }
 
-func (store testReader) InsertAudit(_ context.Context, records []audit.Event) error {
+func (store testReader) InsertAudit(_ context.Context, _ string, records []audit.Event) error {
 	if store.insert != nil {
 		return store.insert(records)
 	}
@@ -83,7 +87,7 @@ func TestEventsPagination(t *testing.T) {
 		return []audit.Event{oldest}, nil
 	}}, testRuntimeStore{})
 
-	const query = "/v1/events?cluster_id=demo&actor=alice&namespace=default&outcome=accepted&verb=get&limit=1"
+	const query = testOrganizationPath + "/events?cluster_id=demo&actor=alice&namespace=default&outcome=accepted&verb=get&limit=1"
 	first := getPage(t, handler, query)
 	if len(first.Items) != 1 || first.Items[0].AuditID != "new" || first.NextCursor == "" {
 		t.Fatalf("unexpected first page: %+v", first)
@@ -94,7 +98,7 @@ func TestEventsPagination(t *testing.T) {
 		t.Fatalf("unexpected second page: %+v", second)
 	}
 
-	empty := getPage(t, newTestHandler(testReader{}, testRuntimeStore{}), "/v1/events")
+	empty := getPage(t, newTestHandler(testReader{}, testRuntimeStore{}), testOrganizationPath+"/events")
 	if empty.Items == nil || len(empty.Items) != 0 || empty.NextCursor != "" {
 		t.Fatalf("unexpected empty page: %+v", empty)
 	}
@@ -128,7 +132,7 @@ func TestEventsHTTPRouting(t *testing.T) {
 		},
 		{
 			method: http.MethodGet,
-			path:   "/v1/events",
+			path:   testOrganizationPath + "/events",
 			status: http.StatusServiceUnavailable,
 			store:  unavailable,
 		},
@@ -140,7 +144,7 @@ func TestEventsHTTPRouting(t *testing.T) {
 		},
 		{
 			method: http.MethodHead,
-			path:   "/v1/events",
+			path:   testOrganizationPath + "/events",
 			status: http.StatusOK,
 			store:  testReader{},
 		},
@@ -152,37 +156,37 @@ func TestEventsHTTPRouting(t *testing.T) {
 		},
 		{
 			method: http.MethodGet,
-			path:   "/v1/events?limit=501",
+			path:   testOrganizationPath + "/events?limit=501",
 			status: http.StatusBadRequest,
 			store:  testReader{},
 		},
 		{
 			method: http.MethodGet,
-			path:   "/v1/events?outcome=invalid",
+			path:   testOrganizationPath + "/events?outcome=invalid",
 			status: http.StatusBadRequest,
 			store:  testReader{},
 		},
 		{
 			method: http.MethodGet,
-			path:   "/v1/runtime/events?type=invalid",
+			path:   testOrganizationPath + "/runtime/events?type=invalid",
 			status: http.StatusBadRequest,
 			store:  testReader{},
 		},
 		{
 			method: http.MethodGet,
-			path:   "/v1/events?cursor=-1",
+			path:   testOrganizationPath + "/events?cursor=-1",
 			status: http.StatusBadRequest,
 			store:  testReader{},
 		},
 		{
 			method: http.MethodGet,
-			path:   "/v1/events?cursor=abc",
+			path:   testOrganizationPath + "/events?cursor=abc",
 			status: http.StatusBadRequest,
 			store:  testReader{},
 		},
 		{
 			method: http.MethodPost,
-			path:   "/v1/events",
+			path:   testOrganizationPath + "/events",
 			status: http.StatusMethodNotAllowed,
 			store:  testReader{},
 		},
@@ -291,6 +295,9 @@ func TestAuditWebhook(t *testing.T) {
 	}
 }
 
-func testIngestCluster(_ context.Context, id string) (bool, error) {
-	return id == testClusterID, nil
+func testIngestCluster(_ context.Context, id string) (string, error) {
+	if id == testClusterID {
+		return testOrganizationID, nil
+	}
+	return "", nil
 }

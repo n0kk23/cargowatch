@@ -40,13 +40,14 @@ func List(svc *service.Service) http.HandlerFunc {
 		}
 
 		query := audit.Query{
-			ClusterID: params.Get("cluster_id"),
-			Actor:     params.Get("actor"),
-			Namespace: params.Get("namespace"),
-			Outcome:   filter,
-			Verb:      params.Get("verb"),
-			After:     after,
-			Limit:     limit,
+			OrganizationID: r.PathValue("organization_id"),
+			ClusterID:      params.Get("cluster_id"),
+			Actor:          params.Get("actor"),
+			Namespace:      params.Get("namespace"),
+			Outcome:        filter,
+			Verb:           params.Get("verb"),
+			After:          after,
+			Limit:          limit,
 		}
 		page, err := svc.List(r.Context(), query)
 		if err != nil {

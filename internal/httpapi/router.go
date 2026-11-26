@@ -7,7 +7,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/google/uuid"
 
+	"cargowatch/internal/event"
 	audithandler "cargowatch/internal/event/audit/handler"
 	auditservice "cargowatch/internal/event/audit/service"
 	exechandler "cargowatch/internal/event/exec/handler"
@@ -25,13 +27,13 @@ type AuthMiddleware interface {
 }
 
 type Config struct {
-	Audit              *auditservice.Service
-	Runtime            *processservice.Service
-	Images             *imageservice.Service
-	ExecMatcher        *execservice.Matcher
-	CheckReady         func(context.Context) error
-	Auth               AuthMiddleware
-	CheckIngestCluster func(context.Context, string) (bool, error)
+	Audit                   *auditservice.Service
+	Runtime                 *processservice.Service
+	Images                  *imageservice.Service
+	ExecMatcher             *execservice.Matcher
+	CheckReady              func(context.Context) error
+	Auth                    AuthMiddleware
+	FindClusterOrganization func(context.Context, string) (string, error)
 }
 
 func New(config Config) http.Handler {
@@ -52,30 +54,30 @@ func New(config Config) http.Handler {
 	})
 
 	router.Route("/v1", func(v1 chi.Router) {
-		readRoutes, ingestRoutes := v1, v1
+		readRoutes, ingestRoutes := v1.With(requireOrganization), v1
 		if config.Auth != nil {
-			readRoutes = v1.With(config.Auth.ProtectRead)
+			readRoutes = readRoutes.With(config.Auth.ProtectRead)
 			ingestRoutes = v1.With(config.Auth.ProtectIngest)
 		}
 
-		readRoutes.Get("/events", audithandler.List(config.Audit))
-		readRoutes.Get("/runtime/events", processhandler.List(config.Runtime))
+		readRoutes.Get("/organizations/{organization_id}/events", audithandler.List(config.Audit))
+		readRoutes.Get("/organizations/{organization_id}/runtime/events", processhandler.List(config.Runtime))
 		if config.Images != nil {
-			readRoutes.Get("/images/events", imagehandler.List(config.Images))
+			readRoutes.Get("/organizations/{organization_id}/images/events", imagehandler.List(config.Images))
 		}
 		if config.ExecMatcher != nil {
-			readRoutes.Get("/events/{audit_id}/runtime", exechandler.Find(config.ExecMatcher))
+			readRoutes.Get("/organizations/{organization_id}/events/{audit_id}/runtime", exechandler.Find(config.ExecMatcher))
 		}
-		if config.CheckIngestCluster != nil {
-			ingestRoutes.Post("/ingest/{cluster_id}/kubernetes-audit", ingest(config.CheckIngestCluster, func(clusterID string) http.HandlerFunc {
-				return audithandler.Ingest(config.Audit, clusterID)
+		if config.FindClusterOrganization != nil {
+			ingestRoutes.Post("/ingest/{cluster_id}/kubernetes-audit", ingest(config.FindClusterOrganization, func(cluster event.Cluster) http.HandlerFunc {
+				return audithandler.Ingest(config.Audit, cluster)
 			}))
-			ingestRoutes.Post("/ingest/{cluster_id}/tetragon", ingest(config.CheckIngestCluster, func(clusterID string) http.HandlerFunc {
-				return processhandler.Ingest(config.Runtime, clusterID)
+			ingestRoutes.Post("/ingest/{cluster_id}/tetragon", ingest(config.FindClusterOrganization, func(cluster event.Cluster) http.HandlerFunc {
+				return processhandler.Ingest(config.Runtime, cluster)
 			}))
 			if config.Images != nil {
-				ingestRoutes.Post("/ingest/{cluster_id}/image-observations", ingest(config.CheckIngestCluster, func(clusterID string) http.HandlerFunc {
-					return imagehandler.Ingest(config.Images, clusterID)
+				ingestRoutes.Post("/ingest/{cluster_id}/image-observations", ingest(config.FindClusterOrganization, func(cluster event.Cluster) http.HandlerFunc {
+					return imagehandler.Ingest(config.Images, cluster)
 				}))
 			}
 		}
@@ -84,21 +86,34 @@ func New(config Config) http.Handler {
 	return router
 }
 
-func ingest(check func(context.Context, string) (bool, error), handler func(string) http.HandlerFunc) http.HandlerFunc {
+func ingest(check func(context.Context, string) (string, error), handler func(event.Cluster) http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		clusterID := chi.URLParam(r, "cluster_id")
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		enabled, err := check(ctx, clusterID)
+		organizationID, err := check(ctx, clusterID)
 		cancel()
 		if err != nil {
 			httpx.WriteError(w, http.StatusServiceUnavailable, "cluster registry unavailable")
 			return
 		}
-		if !enabled {
+		if organizationID == "" {
 			httpx.WriteError(w, http.StatusNotFound, "cluster not found")
 			return
 		}
 
-		handler(clusterID)(w, r)
+		handler(event.Cluster{OrganizationID: organizationID, ClusterID: clusterID})(w, r)
 	}
+}
+
+func requireOrganization(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw := chi.URLParam(r, "organization_id")
+		id, err := uuid.Parse(raw)
+		if err != nil || id == uuid.Nil || id.String() != raw {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid organization ID")
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
 }

@@ -37,14 +37,15 @@ func List(svc *service.Service) http.HandlerFunc {
 		}
 
 		query := process.Query{
-			ClusterID: params.Get("cluster_id"),
-			Namespace: params.Get("namespace"),
-			Pod:       params.Get("pod"),
-			Container: params.Get("container"),
-			Type:      filter,
-			ExecID:    params.Get("exec_id"),
-			After:     after,
-			Limit:     limit,
+			OrganizationID: r.PathValue("organization_id"),
+			ClusterID:      params.Get("cluster_id"),
+			Namespace:      params.Get("namespace"),
+			Pod:            params.Get("pod"),
+			Container:      params.Get("container"),
+			Type:           filter,
+			ExecID:         params.Get("exec_id"),
+			After:          after,
+			Limit:          limit,
 		}
 		page, err := svc.List(r.Context(), query)
 		if err != nil {

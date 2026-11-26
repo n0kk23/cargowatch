@@ -1,7 +1,8 @@
 -- name: ListImageEvents :many
 SELECT payload
-FROM cargo_image_events FINAL
-WHERE ({filter_cluster:String} = '' OR cluster_id = {filter_cluster:String})
+FROM cargowatch_image_events FINAL
+WHERE organization_id = {organization_id:String}
+  AND ({filter_cluster:String} = '' OR cluster_id = {filter_cluster:String})
   AND ({filter_node:String} = '' OR node = {filter_node:String})
   AND ({filter_pod_uid:String} = '' OR pod_uid = {filter_pod_uid:String})
   AND ({filter_image_id:String} = '' OR image_id = {filter_image_id:String})
@@ -21,4 +22,4 @@ ORDER BY occurred_us DESC, cluster_id DESC, node DESC, source DESC, event_id DES
 LIMIT {page_limit:UInt64};
 
 -- name: CheckImageEvents :one
-SELECT count() AS row_count FROM (SELECT payload FROM cargo_image_events LIMIT 0);
+SELECT count() AS row_count FROM (SELECT organization_id FROM cargowatch_image_events LIMIT 0);

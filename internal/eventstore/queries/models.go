@@ -39,3 +39,42 @@ type CargoRuntimeEvent struct {
 	Container  string
 	Payload    string
 }
+
+type CargowatchAuditEvent struct {
+	OrganizationID string
+	RequestedUs    int64
+	ClusterID      string
+	AuditID        string
+	Stage          string
+	Actor          string
+	Namespace      string
+	Outcome        string
+	Verb           string
+	Payload        string
+}
+
+type CargowatchImageEvent struct {
+	OrganizationID string
+	OccurredUs     int64
+	ClusterID      string
+	Node           string
+	Source         string
+	EventID        string
+	PodUid         string
+	ImageID        string
+	EventKind      string
+	Payload        string
+}
+
+type CargowatchRuntimeEvent struct {
+	OrganizationID string
+	OccurredUs     int64
+	ClusterID      string
+	Node           string
+	ExecID         string
+	EventType      string
+	Namespace      string
+	Pod            string
+	Container      string
+	Payload        string
+}

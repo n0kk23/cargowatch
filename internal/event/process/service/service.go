@@ -12,7 +12,7 @@ import (
 )
 
 type Store interface {
-	InsertRuntime(context.Context, []process.Event) error
+	InsertRuntime(context.Context, string, []process.Event) error
 	ListRuntime(context.Context, process.Query) ([]process.Event, error)
 }
 
@@ -24,15 +24,15 @@ func New(store Store) *Service {
 	return &Service{store: store}
 }
 
-func (s *Service) Ingest(ctx context.Context, clusterID string, input io.Reader, maxLineBytes int) error {
-	records, err := tetragon.Read(input, clusterID, maxLineBytes)
+func (s *Service) Ingest(ctx context.Context, cluster event.Cluster, input io.Reader, maxLineBytes int) error {
+	records, err := tetragon.Read(input, cluster.ClusterID, maxLineBytes)
 	if err != nil {
 		return fmt.Errorf("%w: %w", event.ErrInvalidPayload, err)
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	return s.store.InsertRuntime(ctx, records)
+	return s.store.InsertRuntime(ctx, cluster.OrganizationID, records)
 }
 
 func (s *Service) List(ctx context.Context, query process.Query) (event.Page[process.Event, process.Key], error) {

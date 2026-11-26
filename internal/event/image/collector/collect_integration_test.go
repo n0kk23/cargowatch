@@ -14,6 +14,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
+	eventmodel "cargowatch/internal/event"
 	"cargowatch/internal/event/image"
 	"cargowatch/internal/event/image/observation"
 	imageservice "cargowatch/internal/event/image/service"
@@ -64,7 +65,8 @@ func TestCollectImagesFromKubernetes(t *testing.T) {
 		if len(input.Pod.Spec.Containers[0].Env) != 0 {
 			t.Error("pod snapshot includes environment variables")
 		}
-		return images.IngestObservation(ctx, "cluster", input)
+		scope := eventmodel.Cluster{OrganizationID: "organization", ClusterID: "cluster"}
+		return images.IngestObservation(ctx, scope, input)
 	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -117,7 +119,7 @@ type collectStore struct {
 	failed   bool
 }
 
-func (s *collectStore) InsertImages(ctx context.Context, records []image.Event) error {
+func (s *collectStore) InsertImages(ctx context.Context, _ string, records []image.Event) error {
 	if !s.failed {
 		s.failed = true
 		return errors.New("temporary write failure")
