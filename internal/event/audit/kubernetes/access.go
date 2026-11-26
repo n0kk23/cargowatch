@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"strings"
 
-	authenticationv1 "k8s.io/api/authentication/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
 
@@ -14,9 +13,8 @@ import (
 
 func accessEvent(source auditv1.Event, clusterID string) audit.Event {
 	var impersonated *audit.Identity
-	if source.ImpersonatedUser != nil {
-		identity := identityFromUser(*source.ImpersonatedUser)
-		impersonated = &identity
+	if user := source.ImpersonatedUser; user != nil {
+		impersonated = &audit.Identity{Username: user.Username, UID: user.UID, Groups: user.Groups}
 	}
 	var target *audit.Resource
 	if ref := source.ObjectRef; ref != nil {
@@ -40,7 +38,7 @@ func accessEvent(source auditv1.Event, clusterID string) audit.Event {
 		Stage:         source.Stage,
 		RequestedAt:   source.RequestReceivedTimestamp.Time,
 		ObservedAt:    source.StageTimestamp.Time,
-		Actor:         identityFromUser(source.User),
+		Actor:         audit.Identity{Username: source.User.Username, UID: source.User.UID, Groups: source.User.Groups},
 		Impersonated:  impersonated,
 		SourceIPs:     source.SourceIPs,
 		UserAgent:     source.UserAgent,
@@ -71,10 +69,6 @@ func execContainer(target *audit.Resource, requestURI string) string {
 		return ""
 	}
 	return values[0]
-}
-
-func identityFromUser(source authenticationv1.UserInfo) audit.Identity {
-	return audit.Identity{Username: source.Username, UID: source.UID, Groups: source.Groups}
 }
 
 func clientHint(userAgent string) string {
