@@ -35,12 +35,7 @@ func (m *Matcher) Find(ctx context.Context, organizationID, clusterID, auditID s
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	event, err := m.store.FindAccessEvent(
-		ctx,
-		organizationID,
-		clusterID,
-		auditID,
-	)
+	event, err := m.store.FindAccessEvent(ctx, organizationID, clusterID, auditID)
 	if err != nil {
 		return exec.Result{}, err
 	}

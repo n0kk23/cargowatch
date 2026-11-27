@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
 	"sync"
 	"time"
 
 	"go.uber.org/zap"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
 	coreinformers "k8s.io/client-go/informers/core/v1"
@@ -31,12 +31,7 @@ func Run(
 	queue := workqueue.NewTypedRateLimitingQueue(workqueue.NewTypedItemExponentialFailureRateLimiter[*observation.Input](time.Second, time.Minute))
 	defer queue.ShutDown()
 
-	pods := coreinformers.NewTypedPodInformer(
-		client,
-		corev1.NamespaceAll,
-		0,
-		nil,
-	)
+	pods := coreinformers.NewTypedPodInformer(client, corev1.NamespaceAll, 0, nil)
 	events := coreinformers.NewTypedFilteredEventInformer(
 		client,
 		corev1.NamespaceAll,
@@ -71,7 +66,7 @@ func Run(
 		UpdateFunc: func(previous, current *corev1.Pod) {
 			oldPod, newPod := *previous, *current
 			oldPod.ResourceVersion, newPod.ResourceVersion = "", ""
-			if !reflect.DeepEqual(oldPod, newPod) {
+			if !equality.Semantic.DeepEqualWithNilDifferentFromEmpty(oldPod, newPod) {
 				addPod(current)
 			}
 		},
@@ -89,7 +84,7 @@ func Run(
 		UpdateFunc: func(previous, current *corev1.Event) {
 			oldEvidence, oldOK := observation.PullEvidence(previous)
 			newEvidence, newOK := observation.PullEvidence(current)
-			if newOK && (!oldOK || !reflect.DeepEqual(oldEvidence, newEvidence)) {
+			if newOK && (!oldOK || !equality.Semantic.DeepEqualWithNilDifferentFromEmpty(oldEvidence, newEvidence)) {
 				queue.Add(&observation.Input{Events: []corev1.Event{newEvidence}})
 			}
 		},
@@ -112,14 +107,7 @@ func Run(
 		if shutdown {
 			return nil
 		}
-		process(
-			ctx,
-			queue,
-			input,
-			podLister,
-			ingest,
-			logger,
-		)
+		process(ctx, queue, input, podLister, ingest, logger)
 	}
 	return nil
 }

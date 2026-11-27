@@ -203,12 +203,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		verifyExecCorrelation(t, handler, clusterID)
 	})
 	t.Run("image audit", func(t *testing.T) {
-		checkImageAudit(
-			t,
-			handler,
-			images,
-			clusterID,
-		)
+		checkImageAudit(t, handler, images, clusterID)
 	})
 	t.Run("organization scopes", func(t *testing.T) {
 		const otherOrganization = "00000000-0000-0000-0000-000000000012"

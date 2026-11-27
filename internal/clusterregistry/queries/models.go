@@ -5,6 +5,8 @@
 package queries
 
 import (
+	"time"
+
 	"github.com/google/uuid"
 )
 
@@ -12,9 +14,15 @@ type KubernetesCluster struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID
 	KubeconfigPath string
-	Enabled        bool
+	IsEnabled      bool
+	Version        int64
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 type Organization struct {
-	ID uuid.UUID
+	ID        uuid.UUID
+	Version   int64
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }

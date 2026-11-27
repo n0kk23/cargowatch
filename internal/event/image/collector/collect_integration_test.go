@@ -94,12 +94,7 @@ func TestCollectImagesFromKubernetes(t *testing.T) {
 		case err := <-done:
 			t.Fatalf("collector stopped before delivering observations: %v", err)
 		case <-ctx.Done():
-			t.Fatalf(
-				"observed kinds %v, want %q and %q",
-				kinds,
-				image.Used,
-				image.Pulled,
-			)
+			t.Fatalf("observed kinds %v, want %q and %q", kinds, image.Used, image.Pulled)
 		}
 	}
 
