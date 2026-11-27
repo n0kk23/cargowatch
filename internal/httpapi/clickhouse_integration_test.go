@@ -17,9 +17,9 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/clickhouse"
 	"google.golang.org/protobuf/types/known/timestamppb"
-	authv1 "k8s.io/api/authentication/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
+	"sigs.k8s.io/randfill"
 
 	"cargowatch/internal/httpapi/httpx"
 	"cargowatch/internal/runtimeevent"
@@ -84,14 +84,12 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	}
 
 	clusterID := testClusterID + "-" + time.Now().UTC().Format("20060102150405.000000000")
-	firstEvent := auditv1.Event{
-		AuditID: "b", Stage: auditv1.StageResponseComplete, Verb: "get",
-		User:                     authv1.UserInfo{Username: "O'Neil"},
-		ObjectRef:                &auditv1.ObjectReference{Resource: "pods", Namespace: "demo"},
-		ResponseStatus:           &metav1.Status{Code: http.StatusOK},
-		RequestReceivedTimestamp: metav1.NewMicroTime(time.Date(2026, 11, 21, 15, 1, 0, 123456000, time.UTC)),
-		StageTimestamp:           metav1.NewMicroTime(time.Date(2026, 11, 21, 15, 1, 1, 654321000, time.UTC)),
-	}
+	filler := randfill.NewWithSeed(1)
+	requested := time.Date(2026, 11, 21, 15, 1, 0, 123456000, time.UTC)
+	firstEvent := testpayload.NewAuditEvent(filler, "b", requested, requested.Add(530_865*time.Microsecond))
+	firstEvent.User.Username = "O'Neil"
+	firstEvent.ObjectRef = &auditv1.ObjectReference{Resource: "pods", Namespace: "demo"}
+	firstEvent.ResponseStatus = &metav1.Status{Code: http.StatusOK}
 	secondEvent := firstEvent
 	secondEvent.AuditID = "a"
 	list := testpayload.Audit(t, firstEvent, secondEvent)
@@ -165,14 +163,20 @@ func verifyTetragonRoundTrip(t *testing.T, handler http.Handler, clusterID strin
 		Name: "demo", Namespace: "default",
 		Container: &tetragon.Container{Name: "app", Id: "containerd://one"},
 	}
+	filler := randfill.NewWithSeed(1)
+	exec := testpayload.NewProcess(filler, "exec-1", pod)
+	exec.Binary = "/bin/sh"
+	exec.Arguments = "discard-me"
+	exit := testpayload.NewProcess(filler, "exec-1", pod)
+	exit.Binary = exec.Binary
 	payload := testpayload.Tetragon(t,
-		testpayload.ProcessExec("node-a", at, &tetragon.Process{ExecId: "exec-1", Binary: "/bin/sh", Arguments: "discard-me", Pod: pod}),
+		testpayload.ProcessExec("node-a", at, exec),
 		&tetragon.GetEventsResponse{
 			NodeName: "node-a",
 			Time:     timestamppb.New(at.Add(time.Minute)),
 			Event: &tetragon.GetEventsResponse_ProcessExit{ProcessExit: &tetragon.ProcessExit{
 				Status:  7,
-				Process: &tetragon.Process{ExecId: "exec-1", Binary: "/bin/sh", Pod: pod},
+				Process: exit,
 			}},
 		},
 	)
@@ -207,13 +211,13 @@ func verifyTetragonRoundTrip(t *testing.T, handler http.Handler, clusterID strin
 	}
 
 	first := read(path)
-	if len(first.Items) != 1 || first.Items[0].Type != "process_exit" || first.Items[0].ExitStatus == nil ||
+	if len(first.Items) != 1 || first.Items[0].Type != runtimeevent.ProcessExit || first.Items[0].ExitStatus == nil ||
 		*first.Items[0].ExitStatus != 7 || first.NextCursor == "" {
 		t.Fatalf("unexpected exit page: %+v", first)
 	}
 
 	second := read(path + "&cursor=" + first.NextCursor)
-	if len(second.Items) != 1 || second.Items[0].Type != "process_exec" || second.Items[0].ContainerID != "containerd://one" ||
+	if len(second.Items) != 1 || second.Items[0].Type != runtimeevent.ProcessExec || second.Items[0].ContainerID != "containerd://one" ||
 		second.NextCursor != "" {
 		t.Fatalf("unexpected exec page: %+v", second)
 	}

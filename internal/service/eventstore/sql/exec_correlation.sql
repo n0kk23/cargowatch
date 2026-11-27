@@ -12,7 +12,7 @@ FROM cargo_runtime_events FINAL
 WHERE cluster_id = {arg_cluster:String}
   AND namespace = {arg_namespace:String}
   AND pod = {arg_pod:String}
-  AND ({arg_pod_uid:String} = '' OR JSONExtractString(payload, 'pod_uid') = {arg_pod_uid:String})
+  AND ({arg_pod_uid:String} = '' OR JSONExtractString(payload, 'podUid') = {arg_pod_uid:String})
   AND ({arg_container:String} = '' OR container = {arg_container:String})
   AND event_type = 'process_exec'
   AND occurred_us >= {arg_from:Int64}
@@ -36,8 +36,8 @@ FROM (
       AND JSONExtractString(payload, 'target', 'name') = {arg_pod:String}
       AND ({arg_pod_uid:String} = '' OR JSONExtractString(payload, 'target', 'uid') = ''
            OR JSONExtractString(payload, 'target', 'uid') = {arg_pod_uid:String})
-      AND ({arg_container:String} = '' OR JSONExtractString(payload, 'exec_container') = ''
-           OR JSONExtractString(payload, 'exec_container') = {arg_container:String})
+      AND ({arg_container:String} = '' OR JSONExtractString(payload, 'execContainer') = ''
+           OR JSONExtractString(payload, 'execContainer') = {arg_container:String})
       AND requested_us >= {arg_from:Int64}
       AND requested_us <= {arg_through:Int64}
     LIMIT 1

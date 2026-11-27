@@ -3,11 +3,11 @@ package runtimesvc
 import "cargowatch/internal/runtimeevent"
 
 type Key struct {
-	OccurredUS int64  `json:"t"`
-	ClusterID  string `json:"c"`
-	Node       string `json:"n"`
-	ExecID     string `json:"e"`
-	Type       string `json:"k"`
+	OccurredUS int64                    `json:"t"`
+	ClusterID  string                   `json:"c"`
+	Node       string                   `json:"n"`
+	ExecID     string                   `json:"e"`
+	Type       runtimeevent.ProcessType `json:"k"`
 }
 
 func KeyOf(record runtimeevent.ProcessEvent) Key {
@@ -25,7 +25,7 @@ type Query struct {
 	Namespace string
 	Pod       string
 	Container string
-	Type      string
+	Type      runtimeevent.ProcessType
 	ExecID    string
 	After     *Key
 	Limit     int

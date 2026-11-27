@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"cargowatch/internal/audit"
 	"cargowatch/internal/httpapi/httpx"
 	"cargowatch/internal/service/auditsvc"
 )
@@ -14,6 +15,16 @@ func List(svc *auditsvc.Service) http.HandlerFunc {
 		params := r.URL.Query()
 		limit, ok := httpx.PageLimit(w, params.Get("limit"))
 		if !ok {
+			return
+		}
+
+		filter := audit.Outcome(params.Get("outcome"))
+		switch filter {
+		case audit.OutcomeUnspecified, audit.OutcomeAccepted, audit.OutcomeRedirected,
+			audit.OutcomeUnauthenticated, audit.OutcomeForbidden, audit.OutcomeRequestError,
+			audit.OutcomeServerError, audit.OutcomeUnknown:
+		default:
+			httpx.WriteError(w, http.StatusBadRequest, "invalid outcome filter")
 			return
 		}
 
@@ -32,7 +43,7 @@ func List(svc *auditsvc.Service) http.HandlerFunc {
 			ClusterID: params.Get("cluster_id"),
 			Actor:     params.Get("actor"),
 			Namespace: params.Get("namespace"),
-			Outcome:   params.Get("outcome"),
+			Outcome:   filter,
 			Verb:      params.Get("verb"),
 			After:     after,
 			Limit:     limit,

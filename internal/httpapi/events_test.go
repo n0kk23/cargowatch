@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	authv1 "k8s.io/api/authentication/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
+	"sigs.k8s.io/randfill"
 
 	"cargowatch/internal/audit"
 	"cargowatch/internal/httpapi/httpx"
@@ -57,12 +57,20 @@ func (store testReader) Check(context.Context) error {
 
 func TestEventsPagination(t *testing.T) {
 	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
-	newest := audit.AccessEvent{AuditID: "new", ClusterID: "demo", Stage: "ResponseComplete", RequestedAt: now}
-	oldest := audit.AccessEvent{AuditID: "old", ClusterID: "demo", Stage: "ResponseComplete", RequestedAt: now.Add(-time.Minute)}
+	filler := randfill.NewWithSeed(1)
+	var newest, oldest audit.AccessEvent
+	filler.Fill(&newest)
+	filler.Fill(&oldest)
+	newest.AuditID, oldest.AuditID = "new", "old"
+	newest.ClusterID, oldest.ClusterID = testClusterID, testClusterID
+	newest.Stage, oldest.Stage = auditv1.StageResponseComplete, auditv1.StageResponseComplete
+	newest.Outcome, oldest.Outcome = audit.OutcomeAccepted, audit.OutcomeAccepted
+	newest.ClientHint, oldest.ClientHint = audit.ClientHintKubectl, audit.ClientHintUnknown
+	newest.RequestedAt, oldest.RequestedAt = now, now.Add(-time.Minute)
 
 	handler := newTestHandler(testReader{list: func(query auditsvc.Query) ([]audit.AccessEvent, error) {
 		if query.Limit != 2 || query.Actor != "alice" || query.ClusterID != "demo" ||
-			query.Namespace != "default" || query.Outcome != "accepted" || query.Verb != "get" {
+			query.Namespace != "default" || query.Outcome != audit.OutcomeAccepted || query.Verb != "get" {
 			t.Fatalf("unexpected query: %+v", query)
 		}
 		if query.After == nil {
@@ -107,6 +115,8 @@ func TestEventsHTTPRouting(t *testing.T) {
 		{http.MethodHead, "/v1/events", http.StatusOK, testReader{}},
 		{http.MethodGet, "/v1/missing", http.StatusNotFound, testReader{}},
 		{http.MethodGet, "/v1/events?limit=501", http.StatusBadRequest, testReader{}},
+		{http.MethodGet, "/v1/events?outcome=invalid", http.StatusBadRequest, testReader{}},
+		{http.MethodGet, "/v1/runtime/events?type=invalid", http.StatusBadRequest, testReader{}},
 		{http.MethodGet, "/v1/events?cursor=-1", http.StatusBadRequest, testReader{}},
 		{http.MethodGet, "/v1/events?cursor=abc", http.StatusBadRequest, testReader{}},
 		{http.MethodPost, "/v1/events", http.StatusMethodNotAllowed, testReader{}},
@@ -137,17 +147,25 @@ func getPage(t *testing.T, handler http.Handler, path string) httpx.EventPage[au
 	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
+
+	body := response.Body.String()
+	if len(result.Items) > 0 && !strings.Contains(body, `"auditId":`) {
+		t.Fatalf("auditId is missing from response: %s", body)
+	}
+	if result.NextCursor != "" && !strings.Contains(body, `"nextCursor":`) {
+		t.Fatalf("nextCursor is missing from response: %s", body)
+	}
+
 	return result
 }
 
 func TestAuditWebhook(t *testing.T) {
-	payload := testpayload.Audit(t, auditv1.Event{
-		AuditID: "event", Stage: auditv1.StageResponseComplete, Verb: "get",
-		User:                     authv1.UserInfo{Username: "alice"},
-		RequestReceivedTimestamp: metav1.NewMicroTime(time.Date(2026, 11, 21, 15, 1, 0, 123456000, time.UTC)),
-		StageTimestamp:           metav1.NewMicroTime(time.Date(2026, 11, 21, 15, 1, 1, 654321000, time.UTC)),
-		ResponseStatus:           &metav1.Status{Code: http.StatusOK},
-	})
+	filler := randfill.NewWithSeed(1)
+	requested := time.Date(2026, 11, 21, 15, 1, 0, 123456000, time.UTC)
+	event := testpayload.NewAuditEvent(filler, "event", requested, requested.Add(530_865*time.Microsecond))
+	event.User.Username = "alice"
+	event.ResponseStatus = &metav1.Status{Code: http.StatusOK}
+	payload := testpayload.Audit(t, event)
 
 	tests := []struct {
 		name      string
@@ -167,7 +185,7 @@ func TestAuditWebhook(t *testing.T) {
 			handler := newTestHandler(testReader{insert: func(records []audit.AccessEvent) error {
 				calls++
 				if len(records) != 1 || records[0].ClusterID != testClusterID ||
-					records[0].Actor.Username != "alice" || records[0].Outcome != "accepted" {
+					records[0].Actor.Username != "alice" || records[0].Outcome != audit.OutcomeAccepted {
 					t.Fatalf("unexpected records: %+v", records)
 				}
 				return tt.insertErr

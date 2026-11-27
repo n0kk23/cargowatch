@@ -11,7 +11,7 @@ import (
 
 type EventPage[T any] struct {
 	Items      []T    `json:"items"`
-	NextCursor string `json:"next_cursor,omitempty"`
+	NextCursor string `json:"nextCursor,omitempty"`
 }
 
 func PageLimit(w http.ResponseWriter, raw string) (int, bool) {

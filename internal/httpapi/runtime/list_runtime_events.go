@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"cargowatch/internal/httpapi/httpx"
+	"cargowatch/internal/runtimeevent"
 	"cargowatch/internal/service/runtimesvc"
 )
 
@@ -17,12 +18,18 @@ func List(svc *runtimesvc.Service) http.HandlerFunc {
 			return
 		}
 
+		filter := runtimeevent.ProcessType(params.Get("type"))
+		if filter != runtimeevent.ProcessTypeUnspecified && !filter.Valid() {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid type filter")
+			return
+		}
+
 		var after *runtimesvc.Key
 		if raw := params.Get("cursor"); raw != "" {
 			data, err := base64.RawURLEncoding.DecodeString(raw)
 			var key runtimesvc.Key
 			if err != nil || json.Unmarshal(data, &key) != nil || key.ClusterID == "" ||
-				key.Node == "" || key.ExecID == "" || key.Type == "" {
+				key.Node == "" || key.ExecID == "" || !key.Type.Valid() {
 				httpx.WriteError(w, http.StatusBadRequest, "invalid cursor")
 				return
 			}
@@ -34,7 +41,7 @@ func List(svc *runtimesvc.Service) http.HandlerFunc {
 			Namespace: params.Get("namespace"),
 			Pod:       params.Get("pod"),
 			Container: params.Get("container"),
-			Type:      params.Get("type"),
+			Type:      filter,
 			ExecID:    params.Get("exec_id"),
 			After:     after,
 			Limit:     limit,

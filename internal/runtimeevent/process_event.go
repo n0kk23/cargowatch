@@ -2,31 +2,38 @@ package runtimeevent
 
 import "time"
 
+type ProcessType string
+
 const (
-	ProcessExec = "process_exec"
-	ProcessExit = "process_exit"
+	ProcessTypeUnspecified ProcessType = ""
+	ProcessExec            ProcessType = "process_exec"
+	ProcessExit            ProcessType = "process_exit"
 )
 
+func (value ProcessType) Valid() bool {
+	return value == ProcessExec || value == ProcessExit
+}
+
 type ProcessEvent struct {
-	ClusterID  string    `json:"cluster_id"`
-	Node       string    `json:"node"`
-	OccurredAt time.Time `json:"occurred_at"`
-	Type       string    `json:"type"`
+	ClusterID  string      `json:"clusterId"`
+	Node       string      `json:"node"`
+	OccurredAt time.Time   `json:"occurredAt"`
+	Type       ProcessType `json:"type"`
 
 	Namespace      string `json:"namespace"`
 	Pod            string `json:"pod"`
-	PodUID         string `json:"pod_uid,omitempty"`
+	PodUID         string `json:"podUid,omitempty"`
 	Container      string `json:"container,omitempty"`
-	ContainerID    string `json:"container_id,omitempty"`
-	ContainerImage string `json:"container_image,omitempty"`
+	ContainerID    string `json:"containerId,omitempty"`
+	ContainerImage string `json:"containerImage,omitempty"`
 
-	ExecID       string     `json:"exec_id"`
-	ParentExecID string     `json:"parent_exec_id,omitempty"`
+	ExecID       string     `json:"execId"`
+	ParentExecID string     `json:"parentExecId,omitempty"`
 	PID          *uint32    `json:"pid,omitempty"`
 	UID          *uint32    `json:"uid,omitempty"`
 	Binary       string     `json:"binary,omitempty"`
-	StartedAt    *time.Time `json:"started_at,omitempty"`
+	StartedAt    *time.Time `json:"startedAt,omitempty"`
 
-	ExitStatus *uint32 `json:"exit_status,omitempty"`
-	ExitSignal string  `json:"exit_signal,omitempty"`
+	ExitStatus *uint32 `json:"exitStatus,omitempty"`
+	ExitSignal string  `json:"exitSignal,omitempty"`
 }

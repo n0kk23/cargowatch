@@ -9,35 +9,37 @@ import (
 	"github.com/cilium/tetragon/api/v1/tetragon"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
+	"sigs.k8s.io/randfill"
 
 	"cargowatch/internal/testpayload"
 )
 
 func TestReadTetragonSelectsContainerProcesses(t *testing.T) {
 	at := time.Date(2026, 11, 21, 15, 1, 0, 0, time.UTC)
+	filler := randfill.NewWithSeed(1)
+	host := testpayload.NewProcess(filler, "host", nil)
+	pod := &tetragon.Pod{
+		Namespace: "demo", Name: "app", Uid: "pod-uid",
+		Container: &tetragon.Container{
+			Id: "containerd://one", Name: "service",
+			Image: &tetragon.Image{Name: "app:1"},
+		},
+	}
+	child := testpayload.NewProcess(filler, "child", pod)
+	child.ParentExecId = "parent"
+	child.Pid = wrapperspb.UInt32(42)
+	child.Uid = wrapperspb.UInt32(0)
+	child.Binary = "/bin/sh"
+	child.Arguments = "discard-me"
+	child.StartTime = timestamppb.New(at)
 	payload := testpayload.Tetragon(t,
-		testpayload.ProcessExec("worker", at, &tetragon.Process{ExecId: "host"}),
+		testpayload.ProcessExec("worker", at, host),
 		&tetragon.GetEventsResponse{
 			NodeName: "worker",
 			Time:     timestamppb.New(at),
 			Event:    &tetragon.GetEventsResponse_ProcessKprobe{ProcessKprobe: &tetragon.ProcessKprobe{}},
 		},
-		testpayload.ProcessExec("worker", at.Add(123456789*time.Nanosecond), &tetragon.Process{
-			ExecId:       "child",
-			ParentExecId: "parent",
-			Pid:          wrapperspb.UInt32(42),
-			Uid:          wrapperspb.UInt32(0),
-			Binary:       "/bin/sh",
-			Arguments:    "discard-me",
-			StartTime:    timestamppb.New(at),
-			Pod: &tetragon.Pod{
-				Namespace: "demo", Name: "app", Uid: "pod-uid",
-				Container: &tetragon.Container{
-					Id: "containerd://one", Name: "service",
-					Image: &tetragon.Image{Name: "app:1"},
-				},
-			},
-		}),
+		testpayload.ProcessExec("worker", at.Add(123456789*time.Nanosecond), child),
 	)
 
 	records, err := ReadTetragon(strings.NewReader(payload), "demo-cluster", 4096)
