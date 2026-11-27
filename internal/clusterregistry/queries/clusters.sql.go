@@ -11,6 +11,37 @@ import (
 	"github.com/google/uuid"
 )
 
+const createCluster = `-- name: CreateCluster :execrows
+INSERT INTO kubernetes_clusters (id, organization_id) VALUES ($1, $2)
+ON CONFLICT (id) DO NOTHING
+`
+
+type CreateClusterParams struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+}
+
+func (q *Queries) CreateCluster(ctx context.Context, arg CreateClusterParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, createCluster, arg.ID, arg.OrganizationID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const createOrganization = `-- name: CreateOrganization :execrows
+INSERT INTO organizations (id) VALUES ($1)
+ON CONFLICT (id) DO NOTHING
+`
+
+func (q *Queries) CreateOrganization(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.ExecContext(ctx, createOrganization, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const findEnabledClusterOrganization = `-- name: FindEnabledClusterOrganization :one
 SELECT organization_id::text AS organization_id
 FROM kubernetes_clusters
