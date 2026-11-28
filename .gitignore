@@ -5,4 +5,3 @@
 /.cargowatch-git/
 /bin/
 /coverage.out
-/.env
