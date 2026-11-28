@@ -10,6 +10,12 @@ import (
 	"github.com/google/uuid"
 )
 
+type IngestAgent struct {
+	ID        uuid.UUID
+	ClusterID uuid.UUID
+	IsEnabled bool
+}
+
 type KubernetesCluster struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID

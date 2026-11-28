@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 
 	"cargowatch/internal/clusterregistry"
 	auditservice "cargowatch/internal/event/audit/service"
@@ -20,6 +21,8 @@ import (
 	processservice "cargowatch/internal/event/process/service"
 	"cargowatch/internal/eventstore"
 	"cargowatch/internal/httpapi"
+	"cargowatch/internal/ingest"
+	"cargowatch/internal/ingest/nats"
 )
 
 func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
@@ -50,8 +53,9 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	var registry *clusterregistry.Postgres
 	if dsn := os.Getenv("CARGOWATCH_POSTGRES_DSN"); dsn != "" {
-		registry, err := clusterregistry.Open(dsn)
+		registry, err = clusterregistry.Open(dsn)
 		if err != nil {
 			return err
 		}
@@ -68,8 +72,35 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		WriteTimeout:      15 * time.Second,
 		IdleTimeout:       30 * time.Second,
 	}
+	group, groupCtx := errgroup.WithContext(ctx)
+	if brokerURL := os.Getenv("CARGOWATCH_BROKER_URL"); brokerURL != "" {
+		const grpcAddress = ":9090"
+		if registry == nil {
+			return errors.New("CARGOWATCH_BROKER_URL requires CARGOWATCH_POSTGRES_DSN")
+		}
+
+		broker, err := nats.Open(groupCtx, brokerURL, os.Getenv("CARGOWATCH_BROKER_CREDENTIALS"))
+		if err != nil {
+			return err
+		}
+		defer broker.Close()
+
+		transport, err := ingest.Open(groupCtx, ingest.Config{
+			Address:         grpcAddress,
+			CertificatePath: os.Getenv("CARGOWATCH_GRPC_CERT"),
+			KeyPath:         os.Getenv("CARGOWATCH_GRPC_KEY"),
+			ClientCAPath:    os.Getenv("CARGOWATCH_GRPC_CLIENT_CA"),
+		}, registry, broker, logger)
+		if err != nil {
+			return err
+		}
+		logger.Info("Starting CargoWatch gRPC ingest", zap.String("address", grpcAddress))
+		group.Go(func() error { return transport.Run(groupCtx) })
+	}
+
 	logger.Info("Starting CargoWatch HTTP server", zap.String("address", *listen))
-	return runServer(ctx, &server)
+	group.Go(func() error { return runServer(groupCtx, &server) })
+	return group.Wait()
 }
 
 func runServer(ctx context.Context, server *http.Server) error {

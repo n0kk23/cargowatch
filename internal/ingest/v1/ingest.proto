@@ -1,0 +1,38 @@
+syntax = "proto3";
+
+package cargowatch.ingest.v1;
+
+option go_package = "cargowatch/internal/ingest/v1;ingestv1";
+
+service Ingest {
+  // A batch can be retried unchanged with the same ID after reconnecting.
+  rpc Stream(stream Batch) returns (stream Receipt);
+}
+
+enum Source {
+  SOURCE_UNSPECIFIED = 0;
+  SOURCE_KUBERNETES_AUDIT = 1;
+  SOURCE_TETRAGON = 2;
+  SOURCE_CILIUM_HUBBLE = 3;
+}
+
+message Batch {
+  // Canonical UUID, unique within the cluster for the lifetime of the batch.
+  string id = 1;
+  Source source = 2;
+  // Source-native bytes. The receiver treats the contents as opaque.
+  bytes payload = 3;
+}
+
+message Receipt {
+  string id = 1;
+  bool duplicate = 2;
+}
+
+// Published only by the backend. Routing identifiers come from the registry
+// and the authenticated certificate rather than from batch fields.
+message AcceptedBatch {
+  string organization_id = 1;
+  string cluster_id = 2;
+  Batch batch = 3;
+}

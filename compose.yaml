@@ -35,6 +35,16 @@ services:
       timeout: 3s
       retries: 10
 
+  broker:
+    image: docker.io/library/nats:2.12-alpine
+    profiles: [registry]
+    command: ["-js", "-sd", "/data"]
+    ports:
+      - "127.0.0.1:4222:4222"
+    volumes:
+      - broker-data:/data
+
 volumes:
   clickhouse-data:
   postgres-data:
+  broker-data:

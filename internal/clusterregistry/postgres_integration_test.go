@@ -4,6 +4,7 @@ package clusterregistry_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -132,6 +133,28 @@ func TestPostgresClusterOrganizations(t *testing.T) {
 		t.Fatalf("unexpected cluster metadata: %+v", cluster)
 	}
 	secondCluster := cluster.ID.String()
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	firstAgent := uuid.MustParse("00000000-0000-0000-0000-000000000101")
+	secondAgent := uuid.MustParse("00000000-0000-0000-0000-000000000102")
+	if _, err := db.ExecContext(ctx, `INSERT INTO ingest_agents (id, cluster_id) VALUES ($1, $2), ($3, $4)`,
+		firstAgent, initialCluster.ID, secondAgent, cluster.ID); err != nil {
+		t.Fatal(err)
+	}
+	checkAgent := func(id, wantOrganization, wantCluster uuid.UUID) {
+		t.Helper()
+		gotOrganization, gotCluster, err := registry.FindEnabledAgentScope(ctx, id)
+		if err != nil || gotOrganization != wantOrganization || gotCluster != wantCluster {
+			t.Fatalf("agent %s: got (%s, %s, %v), want (%s, %s)", id, gotOrganization, gotCluster, err, wantOrganization, wantCluster)
+		}
+	}
+	checkAgent(firstAgent, firstOrganization.ID, initialCluster.ID)
+	checkAgent(secondAgent, organization.ID, cluster.ID)
+	checkAgent(uuid.Nil, uuid.Nil, uuid.Nil)
 
 	protected := httpapi.New(httpapi.Config{Registry: registry, RegistryAuth: denyRegistry{}})
 	for _, path := range []string{organizationsPath, secondClusterPath} {
@@ -189,6 +212,8 @@ func TestPostgresClusterOrganizations(t *testing.T) {
 	request(http.MethodPost, ingestPath, payload, http.StatusNoContent)
 	request(http.MethodPatch, firstClusterPath, `{"isEnabled":false,"version":1}`, http.StatusNoContent)
 	request(http.MethodPatch, firstClusterPath, `{"isEnabled":true,"version":1}`, http.StatusConflict)
+	checkAgent(firstAgent, uuid.Nil, uuid.Nil)
+	checkAgent(secondAgent, organization.ID, cluster.ID)
 	checkOrganization(firstCluster, "")
 	checkOrganization(secondCluster, secondOrg)
 	disabled := checkList(firstClustersPath, firstOrg, firstCluster, false, 2)
@@ -208,6 +233,11 @@ func TestPostgresClusterOrganizations(t *testing.T) {
 	}
 
 	request(http.MethodPatch, firstClusterPath, `{"isEnabled":true,"version":2}`, http.StatusNoContent)
+	checkAgent(firstAgent, firstOrganization.ID, initialCluster.ID)
+	if _, err := db.ExecContext(ctx, `UPDATE ingest_agents SET is_enabled = false WHERE id = $1`, firstAgent); err != nil {
+		t.Fatal(err)
+	}
+	checkAgent(firstAgent, uuid.Nil, uuid.Nil)
 	checkList(firstClustersPath, firstOrg, firstCluster, true, 3)
 	request(http.MethodPost, ingestPath, payload, http.StatusNoContent)
 
