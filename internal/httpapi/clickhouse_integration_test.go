@@ -9,11 +9,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/cilium/tetragon/api/v1/tetragon"
+	"github.com/pressly/goose/v3"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/clickhouse"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -21,12 +23,13 @@ import (
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
 	"sigs.k8s.io/randfill"
 
-	"cargowatch/internal/httpapi/httpx"
-	"cargowatch/internal/runtimeevent"
-	"cargowatch/internal/service/auditsvc"
-	"cargowatch/internal/service/eventstore"
-	"cargowatch/internal/service/execmatch"
-	"cargowatch/internal/service/runtimesvc"
+	auditservice "cargowatch/internal/event/audit/service"
+	execservice "cargowatch/internal/event/exec/service"
+	imageservice "cargowatch/internal/event/image/service"
+	"cargowatch/internal/event/process"
+	processservice "cargowatch/internal/event/process/service"
+	"cargowatch/internal/eventstore"
+	"cargowatch/internal/httpx"
 	"cargowatch/internal/testpayload"
 )
 
@@ -56,6 +59,25 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
+	previous, err := sql.Open("clickhouse", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = previous.Close() })
+	provider, err := goose.NewProvider(goose.DialectClickHouse, previous, os.DirFS("../eventstore/sql/migrations"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Check(ctx); err == nil {
+		t.Fatal("unexpected readiness before the image migration")
+	}
+
 	for range 2 {
 		if err := eventstore.Migrate(ctx, dsn); err != nil {
 			t.Fatal(err)
@@ -70,12 +92,12 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		t.Helper()
 		var versions uint64
 		if err := migrationDB.QueryRowContext(ctx,
-			"SELECT count() FROM goose_db_version WHERE version_id IN (1, 2)",
+			"SELECT count() FROM goose_db_version WHERE version_id IN (1, 2, 3)",
 		).Scan(&versions); err != nil {
 			t.Fatal(err)
 		}
-		if versions != 2 {
-			t.Fatalf("recorded migration versions = %d, want 2", versions)
+		if versions != 3 {
+			t.Fatalf("recorded migration versions = %d, want 3", versions)
 		}
 	}
 	checkMigrationVersions()
@@ -94,8 +116,8 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	secondEvent.AuditID = "a"
 	list := testpayload.Audit(t, firstEvent, secondEvent)
 	handler := New(Config{
-		Audit:      auditsvc.New(db, clusterID),
-		Runtime:    runtimesvc.New(db, clusterID),
+		Audit:      auditservice.New(db, clusterID),
+		Runtime:    processservice.New(db, clusterID),
 		CheckReady: db.Check,
 	})
 	for range 2 {
@@ -125,9 +147,10 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	t.Cleanup(func() { _ = reader.Close() })
 
 	handler = New(Config{
-		Audit:       auditsvc.New(reader, clusterID),
-		Runtime:     runtimesvc.New(reader, clusterID),
-		ExecMatcher: execmatch.New(reader),
+		Audit:       auditservice.New(reader, clusterID),
+		Runtime:     processservice.New(reader, clusterID),
+		ExecMatcher: execservice.New(reader),
+		Images:      imageservice.New(reader, clusterID),
 		CheckReady:  reader.Check,
 	})
 	path := "/v1/events?" + url.Values{
@@ -153,6 +176,9 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	})
 	t.Run("exec correlation", func(t *testing.T) {
 		verifyExecCorrelation(t, handler, clusterID)
+	})
+	t.Run("image audit", func(t *testing.T) {
+		checkImageAudit(t, handler)
 	})
 }
 
@@ -197,13 +223,13 @@ func verifyTetragonRoundTrip(t *testing.T, handler http.Handler, clusterID strin
 		"exec_id":    {"exec-1"},
 		"limit":      {"1"},
 	}.Encode()
-	read := func(path string) httpx.EventPage[runtimeevent.ProcessEvent] {
+	read := func(path string) httpx.EventPage[process.Event] {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 		if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "discard-me") {
 			t.Fatalf("list status = %d, body = %q", response.Code, response.Body)
 		}
-		var page httpx.EventPage[runtimeevent.ProcessEvent]
+		var page httpx.EventPage[process.Event]
 		if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil {
 			t.Fatal(err)
 		}
@@ -211,13 +237,13 @@ func verifyTetragonRoundTrip(t *testing.T, handler http.Handler, clusterID strin
 	}
 
 	first := read(path)
-	if len(first.Items) != 1 || first.Items[0].Type != runtimeevent.ProcessExit || first.Items[0].ExitStatus == nil ||
+	if len(first.Items) != 1 || first.Items[0].Type != process.Exit || first.Items[0].ExitStatus == nil ||
 		*first.Items[0].ExitStatus != 7 || first.NextCursor == "" {
 		t.Fatalf("unexpected exit page: %+v", first)
 	}
 
 	second := read(path + "&cursor=" + first.NextCursor)
-	if len(second.Items) != 1 || second.Items[0].Type != runtimeevent.ProcessExec || second.Items[0].ContainerID != "containerd://one" ||
+	if len(second.Items) != 1 || second.Items[0].Type != process.Exec || second.Items[0].ContainerID != "containerd://one" ||
 		second.NextCursor != "" {
 		t.Fatalf("unexpected exec page: %+v", second)
 	}

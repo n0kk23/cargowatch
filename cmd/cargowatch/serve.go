@@ -13,11 +13,12 @@ import (
 	"syscall"
 	"time"
 
+	auditservice "cargowatch/internal/event/audit/service"
+	execservice "cargowatch/internal/event/exec/service"
+	imageservice "cargowatch/internal/event/image/service"
+	processservice "cargowatch/internal/event/process/service"
+	"cargowatch/internal/eventstore"
 	"cargowatch/internal/httpapi"
-	"cargowatch/internal/service/auditsvc"
-	"cargowatch/internal/service/eventstore"
-	"cargowatch/internal/service/execmatch"
-	"cargowatch/internal/service/runtimesvc"
 )
 
 func serve(args []string, diagnostics io.Writer) error {
@@ -43,9 +44,10 @@ func serve(args []string, diagnostics io.Writer) error {
 	}
 	defer func() { _ = db.Close() }()
 	handler := httpapi.New(httpapi.Config{
-		Audit:       auditsvc.New(db, clusterID),
-		Runtime:     runtimesvc.New(db, clusterID),
-		ExecMatcher: execmatch.New(db),
+		Audit:       auditservice.New(db, clusterID),
+		Runtime:     processservice.New(db, clusterID),
+		Images:      imageservice.New(db, clusterID),
+		ExecMatcher: execservice.New(db),
 		CheckReady:  db.Check,
 	})
 

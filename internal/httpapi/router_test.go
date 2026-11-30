@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"cargowatch/internal/service/execmatch"
+	execservice "cargowatch/internal/event/exec/service"
 )
 
 type testAuthMiddleware struct{}
@@ -24,7 +24,7 @@ func (testAuthMiddleware) ProtectIngest(http.Handler) http.Handler {
 
 func TestAuthMiddlewareRoutes(t *testing.T) {
 	handler := New(Config{
-		ExecMatcher: execmatch.New(nil),
+		ExecMatcher: execservice.New(nil),
 		CheckReady:  testReader{}.Check,
 		Auth:        testAuthMiddleware{},
 	})

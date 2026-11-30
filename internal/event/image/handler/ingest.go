@@ -1,0 +1,28 @@
+package handler
+
+import (
+	"errors"
+	"net/http"
+
+	"cargowatch/internal/event"
+	"cargowatch/internal/event/image/service"
+	"cargowatch/internal/httpx"
+)
+
+func Ingest(svc *service.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		err := svc.Ingest(r.Context(), http.MaxBytesReader(w, r.Body, httpx.MaxWebhookBytes))
+		switch {
+		case err == nil:
+			w.WriteHeader(http.StatusNoContent)
+		case errors.Is(err, event.ErrInvalidPayload):
+			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+				httpx.WriteError(w, http.StatusRequestEntityTooLarge, "image observation is too large")
+				return
+			}
+			httpx.WriteError(w, http.StatusBadRequest, "invalid image observation")
+		default:
+			httpx.WriteError(w, http.StatusServiceUnavailable, "event store unavailable")
+		}
+	}
+}
