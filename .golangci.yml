@@ -1,0 +1,18 @@
+version: "2"
+
+run:
+  build-tags:
+    - integration
+
+linters:
+  default: standard
+  enable:
+    - errcheck
+    - modernize
+  settings:
+    modernize:
+      disable:
+        # Go 1.27 rejects the suggested type elision for embedded struct fields.
+        - embedlit
+  exclusions:
+    generated: strict
