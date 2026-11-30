@@ -50,7 +50,7 @@ func TestReadWebhookNormalizesOnlyAuditMetadata(t *testing.T) {
 		record.Impersonated == nil || record.Impersonated.Username != "bob" ||
 		record.Target == nil || record.Target.Resource != "secrets" || record.Verb != "get" ||
 		len(record.SourceIPs) != 1 || record.SourceIPs[0] != "192.0.2.7" ||
-		record.ClientHint != audit.ClientHintKubectl || record.StatusCode != 403 || record.Outcome != audit.OutcomeForbidden {
+		record.ClientHint != "kubectl" || record.StatusCode != 403 || record.Outcome != audit.OutcomeForbidden {
 		t.Errorf("unexpected audit record: %+v", record)
 	}
 
