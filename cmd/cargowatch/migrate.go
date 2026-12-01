@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"cargowatch/internal/clusterregistry"
 	"cargowatch/internal/eventstore"
 )
 
@@ -24,5 +25,11 @@ func migrate(args []string, diagnostics io.Writer) error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return eventstore.Migrate(ctx, os.Getenv("CARGOWATCH_CLICKHOUSE_DSN"))
+	if err := eventstore.Migrate(ctx, os.Getenv("CARGOWATCH_CLICKHOUSE_DSN")); err != nil {
+		return err
+	}
+	if dsn := os.Getenv("CARGOWATCH_POSTGRES_DSN"); dsn != "" {
+		return clusterregistry.Migrate(ctx, dsn)
+	}
+	return nil
 }

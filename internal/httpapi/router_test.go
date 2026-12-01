@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -24,9 +26,10 @@ func (testAuthMiddleware) ProtectIngest(http.Handler) http.Handler {
 
 func TestAuthMiddlewareRoutes(t *testing.T) {
 	handler := New(Config{
-		ExecMatcher: execservice.New(nil),
-		CheckReady:  testReader{}.Check,
-		Auth:        testAuthMiddleware{},
+		CheckIngestCluster: testIngestCluster,
+		ExecMatcher:        execservice.New(nil),
+		CheckReady:         testReader{}.Check,
+		Auth:               testAuthMiddleware{},
 	})
 	tests := []struct {
 		method string
@@ -37,8 +40,8 @@ func TestAuthMiddlewareRoutes(t *testing.T) {
 		{http.MethodHead, "/v1/events", http.StatusUnauthorized},
 		{http.MethodGet, "/v1/runtime/events", http.StatusUnauthorized},
 		{http.MethodGet, "/v1/events/request/runtime", http.StatusUnauthorized},
-		{http.MethodPost, "/v1/ingest/kubernetes-audit", http.StatusForbidden},
-		{http.MethodPost, "/v1/ingest/tetragon", http.StatusForbidden},
+		{http.MethodPost, "/v1/ingest/" + testClusterID + "/kubernetes-audit", http.StatusForbidden},
+		{http.MethodPost, "/v1/ingest/" + testClusterID + "/tetragon", http.StatusForbidden},
 		{http.MethodGet, "/healthz", http.StatusOK},
 		{http.MethodGet, "/readyz", http.StatusOK},
 	}
@@ -50,5 +53,27 @@ func TestAuthMiddlewareRoutes(t *testing.T) {
 				t.Fatalf("status = %d, want %d", response.Code, tt.want)
 			}
 		})
+	}
+}
+
+func TestIngestRequiresEnabledCluster(t *testing.T) {
+	handler := New(Config{CheckIngestCluster: func(_ context.Context, id string) (bool, error) {
+		if id == "unavailable" {
+			return false, errors.New("database unavailable")
+		}
+		return false, nil
+	}})
+	for _, tc := range []struct {
+		clusterID string
+		status    int
+	}{
+		{"unknown", http.StatusNotFound},
+		{"unavailable", http.StatusServiceUnavailable},
+	} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/ingest/"+tc.clusterID+"/kubernetes-audit", nil))
+		if response.Code != tc.status {
+			t.Errorf("cluster %s: status = %d, want %d", tc.clusterID, response.Code, tc.status)
+		}
 	}
 }

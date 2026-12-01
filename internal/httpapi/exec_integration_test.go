@@ -61,7 +61,7 @@ func verifyExecCorrelation(t *testing.T, handler http.Handler, clusterID string)
 		}
 		event.ResponseStatus = &metav1.Status{Code: status}
 		payload := testpayload.Audit(t, event)
-		send("/v1/ingest/kubernetes-audit", payload)
+		send("/v1/ingest/"+testClusterID+"/kubernetes-audit", payload)
 	}
 	process := func(at time.Time, id, podUID, container string) *tetragon.GetEventsResponse {
 		pod := &tetragon.Pod{
@@ -84,7 +84,7 @@ func verifyExecCorrelation(t *testing.T, handler http.Handler, clusterID string)
 	}
 
 	at := requested.Add(time.Second)
-	send("/v1/ingest/tetragon", testpayload.Tetragon(t,
+	send("/v1/ingest/"+testClusterID+"/tetragon", testpayload.Tetragon(t,
 		process(at, "match", "pod-uid", "worker"),
 		process(at, "other-container", "pod-uid", "sidecar"),
 		process(at, "replaced-pod", "old-uid", "worker"),
@@ -99,7 +99,7 @@ func verifyExecCorrelation(t *testing.T, handler http.Handler, clusterID string)
 		t.Fatalf("unexpected overlapping request result: %+v", result)
 	}
 
-	send("/v1/ingest/tetragon", testpayload.Tetragon(t, process(at, "second-process", "pod-uid", "worker")))
+	send("/v1/ingest/"+testClusterID+"/tetragon", testpayload.Tetragon(t, process(at, "second-process", "pod-uid", "worker")))
 	if result := read("first-exec"); result.State != exec.StateAmbiguous || result.Reason != exec.ReasonMultipleProcessesInWindow || len(result.Candidates) != 2 {
 		t.Fatalf("unexpected multiple match result: %+v", result)
 	}

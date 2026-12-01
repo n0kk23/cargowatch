@@ -16,17 +16,22 @@ import (
 
 	"cargowatch/internal/event/image"
 	"cargowatch/internal/event/image/observation"
+	imageservice "cargowatch/internal/event/image/service"
 	"cargowatch/internal/httpx"
 )
 
-func checkImageAudit(t *testing.T, handler http.Handler) {
+func checkImageAudit(
+	t *testing.T,
+	handler http.Handler,
+	images *imageservice.Service,
+	clusterID string,
+) {
 	t.Helper()
 
 	at := time.Date(2026, 11, 21, 15, 1, 0, 0, time.UTC)
 	const imageRef = "example.test/cargo/demo:1"
 	const imageID = "sha256:demo"
 	pod := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{UID: "image-pod", Name: "demo", Namespace: "default"},
 		Spec: corev1.PodSpec{
 			NodeName:   "node-a",
 			Containers: []corev1.Container{{Name: "app", Image: imageRef, ImagePullPolicy: corev1.PullNever}},
@@ -41,8 +46,9 @@ func checkImageAudit(t *testing.T, handler http.Handler) {
 			}},
 		},
 	}
+	pod.Name, pod.Namespace, pod.UID = "demo", "default", "image-pod"
+
 	cache := corev1.Event{
-		ObjectMeta: metav1.ObjectMeta{UID: "cache-1", CreationTimestamp: metav1.NewTime(at)},
 		InvolvedObject: corev1.ObjectReference{
 			Kind:      "Pod",
 			UID:       pod.UID,
@@ -53,12 +59,36 @@ func checkImageAudit(t *testing.T, handler http.Handler) {
 		Message: "Container image \"" + imageRef + "\" already present on machine",
 		Source:  corev1.EventSource{Component: "kubelet", Host: pod.Spec.NodeName},
 	}
+	cache.UID, cache.CreationTimestamp = "cache-1", metav1.NewTime(at)
+
 	pull := cache
 	pull.UID, pull.Message = "pull-1", "Successfully pulled image \""+imageRef+"\" in 1s"
 	failed := cache
 	failed.UID, failed.Reason, failed.Message = "failed-1", "Failed", "Failed to pull image \""+imageRef+"\": unavailable"
 	foreign := cache
 	foreign.UID, foreign.InvolvedObject.UID = "foreign-1", "other-pod"
+
+	get := func(params url.Values) httpx.EventPage[image.Event] {
+		t.Helper()
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/images/events?"+params.Encode(), nil))
+		var page httpx.EventPage[image.Event]
+		if w.Code != http.StatusOK {
+			t.Fatalf("image events status = %d, body = %s", w.Code, w.Body)
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+
+	if err := images.IngestObservation(t.Context(), clusterID, observation.Input{Pod: pod}); err != nil {
+		t.Fatal(err)
+	}
+	collected := get(url.Values{"pod_uid": {string(pod.UID)}})
+	if len(collected.Items) != 1 || collected.Items[0].Kind != image.Used {
+		t.Fatalf("image events after direct ingestion = %+v, want one usage event", collected.Items)
+	}
 
 	post := func(input observation.Input) {
 		t.Helper()
@@ -67,7 +97,7 @@ func checkImageAudit(t *testing.T, handler http.Handler) {
 			t.Fatal(err)
 		}
 		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/ingest/image-observations", bytes.NewReader(raw)))
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/ingest/"+testClusterID+"/image-observations", bytes.NewReader(raw)))
 		if w.Code != http.StatusNoContent {
 			t.Fatalf("image observation status = %d, body = %s", w.Code, w.Body)
 		}
@@ -83,19 +113,6 @@ func checkImageAudit(t *testing.T, handler http.Handler) {
 		}})
 	}
 
-	get := func(params url.Values) httpx.EventPage[image.Event] {
-		t.Helper()
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/images/events?"+params.Encode(), nil))
-		var page httpx.EventPage[image.Event]
-		if w.Code != http.StatusOK {
-			t.Fatalf("image events status = %d, body = %s", w.Code, w.Body)
-		}
-		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
-			t.Fatal(err)
-		}
-		return page
-	}
 	params := url.Values{"node": {pod.Spec.NodeName}, "limit": {"2"}}
 	var all []image.Event
 	for range 3 {

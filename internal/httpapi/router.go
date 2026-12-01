@@ -25,12 +25,13 @@ type AuthMiddleware interface {
 }
 
 type Config struct {
-	Audit       *auditservice.Service
-	Runtime     *processservice.Service
-	Images      *imageservice.Service
-	ExecMatcher *execservice.Matcher
-	CheckReady  func(context.Context) error
-	Auth        AuthMiddleware
+	Audit              *auditservice.Service
+	Runtime            *processservice.Service
+	Images             *imageservice.Service
+	ExecMatcher        *execservice.Matcher
+	CheckReady         func(context.Context) error
+	Auth               AuthMiddleware
+	CheckIngestCluster func(context.Context, string) (bool, error)
 }
 
 func New(config Config) http.Handler {
@@ -59,16 +60,45 @@ func New(config Config) http.Handler {
 
 		readRoutes.Get("/events", audithandler.List(config.Audit))
 		readRoutes.Get("/runtime/events", processhandler.List(config.Runtime))
-		ingestRoutes.Post("/ingest/kubernetes-audit", audithandler.Ingest(config.Audit))
-		ingestRoutes.Post("/ingest/tetragon", processhandler.Ingest(config.Runtime))
 		if config.Images != nil {
 			readRoutes.Get("/images/events", imagehandler.List(config.Images))
-			ingestRoutes.Post("/ingest/image-observations", imagehandler.Ingest(config.Images))
 		}
 		if config.ExecMatcher != nil {
 			readRoutes.Get("/events/{audit_id}/runtime", exechandler.Find(config.ExecMatcher))
 		}
+		if config.CheckIngestCluster != nil {
+			ingestRoutes.Post("/ingest/{cluster_id}/kubernetes-audit", ingest(config.CheckIngestCluster, func(clusterID string) http.HandlerFunc {
+				return audithandler.Ingest(config.Audit, clusterID)
+			}))
+			ingestRoutes.Post("/ingest/{cluster_id}/tetragon", ingest(config.CheckIngestCluster, func(clusterID string) http.HandlerFunc {
+				return processhandler.Ingest(config.Runtime, clusterID)
+			}))
+			if config.Images != nil {
+				ingestRoutes.Post("/ingest/{cluster_id}/image-observations", ingest(config.CheckIngestCluster, func(clusterID string) http.HandlerFunc {
+					return imagehandler.Ingest(config.Images, clusterID)
+				}))
+			}
+		}
 	})
 
 	return router
+}
+
+func ingest(check func(context.Context, string) (bool, error), handler func(string) http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		clusterID := chi.URLParam(r, "cluster_id")
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		enabled, err := check(ctx, clusterID)
+		cancel()
+		if err != nil {
+			httpx.WriteError(w, http.StatusServiceUnavailable, "cluster registry unavailable")
+			return
+		}
+		if !enabled {
+			httpx.WriteError(w, http.StatusNotFound, "cluster not found")
+			return
+		}
+
+		handler(clusterID)(w, r)
+	}
 }

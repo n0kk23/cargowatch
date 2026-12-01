@@ -90,7 +90,7 @@ func TestRuntimeWebhook(t *testing.T) {
 			}}
 
 			handler := newTestHandler(testReader{}, store)
-			request := httptest.NewRequest(http.MethodPost, "/v1/ingest/tetragon", strings.NewReader(tt.payload))
+			request := httptest.NewRequest(http.MethodPost, "/v1/ingest/"+testClusterID+"/tetragon", strings.NewReader(tt.payload))
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, request)
 
