@@ -14,7 +14,10 @@ import (
 //go:embed sql/04_image_audit/insert.sql
 var imageInsert string
 
-func (db *ClickHouse) InsertImages(ctx context.Context, events []image.Event) error {
+func (db *ClickHouse) InsertImages(ctx context.Context, organizationID string, events []image.Event) error {
+	if organizationID == "" {
+		return errors.New("organization is required")
+	}
 	if len(events) == 0 {
 		return nil
 	}
@@ -27,8 +30,19 @@ func (db *ClickHouse) InsertImages(ctx context.Context, events []image.Event) er
 			}
 
 			key := image.KeyOf(event)
-			if _, err := statement.ExecContext(ctx, key.OccurredUS, key.ClusterID, key.Node, string(key.Source), key.ID,
-				event.PodUID, event.ImageID, string(event.Kind), string(payload)); err != nil {
+			if _, err := statement.ExecContext(
+				ctx,
+				organizationID,
+				key.OccurredUS,
+				key.ClusterID,
+				key.Node,
+				string(key.Source),
+				key.ID,
+				event.PodUID,
+				event.ImageID,
+				string(event.Kind),
+				string(payload),
+			); err != nil {
 				return err
 			}
 		}
@@ -37,17 +51,21 @@ func (db *ClickHouse) InsertImages(ctx context.Context, events []image.Event) er
 }
 
 func (db *ClickHouse) ListImages(ctx context.Context, query image.Query) ([]image.Event, error) {
+	if query.OrganizationID == "" {
+		return nil, errors.New("organization is required")
+	}
 	if query.Limit < 1 || query.Limit > 501 {
 		return nil, errors.New("invalid ClickHouse query limit")
 	}
 
 	params := queries.ListImageEventsParams{
-		FilterCluster: query.ClusterID,
-		FilterNode:    query.Node,
-		FilterPodUid:  query.PodUID,
-		FilterImageID: query.ImageID,
-		FilterKind:    string(query.Kind),
-		PageLimit:     uint64(query.Limit),
+		OrganizationID: query.OrganizationID,
+		FilterCluster:  query.ClusterID,
+		FilterNode:     query.Node,
+		FilterPodUid:   query.PodUID,
+		FilterImageID:  query.ImageID,
+		FilterKind:     string(query.Kind),
+		PageLimit:      uint64(query.Limit),
 	}
 	if key := query.After; key != nil {
 		params.HasCursor = 1

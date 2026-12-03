@@ -11,7 +11,7 @@ import (
 )
 
 const checkImageEvents = `-- name: CheckImageEvents :one
-SELECT count() AS row_count FROM (SELECT payload FROM cargo_image_events LIMIT 0);
+SELECT count() AS row_count FROM (SELECT organization_id FROM cargowatch_image_events LIMIT 0);
 `
 
 func (q *Queries) CheckImageEvents(ctx context.Context) (uint64, error) {
@@ -23,8 +23,9 @@ func (q *Queries) CheckImageEvents(ctx context.Context) (uint64, error) {
 
 const listImageEvents = `-- name: ListImageEvents :many
 SELECT payload
-FROM cargo_image_events FINAL
-WHERE ({filter_cluster:String} = '' OR cluster_id = {filter_cluster:String})
+FROM cargowatch_image_events FINAL
+WHERE organization_id = {organization_id:String}
+  AND ({filter_cluster:String} = '' OR cluster_id = {filter_cluster:String})
   AND ({filter_node:String} = '' OR node = {filter_node:String})
   AND ({filter_pod_uid:String} = '' OR pod_uid = {filter_pod_uid:String})
   AND ({filter_image_id:String} = '' OR image_id = {filter_image_id:String})
@@ -45,22 +46,24 @@ LIMIT {page_limit:UInt64};
 `
 
 type ListImageEventsParams struct {
-	FilterCluster string
-	FilterNode    string
-	FilterPodUid  string
-	FilterImageID string
-	FilterKind    string
-	HasCursor     uint8
-	CursorUs      int64
-	CursorCluster string
-	CursorNode    string
-	CursorSource  string
-	CursorID      string
-	PageLimit     uint64
+	OrganizationID string
+	FilterCluster  string
+	FilterNode     string
+	FilterPodUid   string
+	FilterImageID  string
+	FilterKind     string
+	HasCursor      uint8
+	CursorUs       int64
+	CursorCluster  string
+	CursorNode     string
+	CursorSource   string
+	CursorID       string
+	PageLimit      uint64
 }
 
 func (q *Queries) ListImageEvents(ctx context.Context, arg ListImageEventsParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, listImageEvents,
+		sql.Named("organization_id", arg.OrganizationID),
 		sql.Named("filter_cluster", arg.FilterCluster),
 		sql.Named("filter_node", arg.FilterNode),
 		sql.Named("filter_pod_uid", arg.FilterPodUid),

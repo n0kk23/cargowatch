@@ -19,12 +19,13 @@ func KeyOf(record Event) Key {
 }
 
 type Query struct {
-	ClusterID string
-	Namespace string
-	Pod       string
-	Container string
-	Type      Type
-	ExecID    string
-	After     *Key
-	Limit     int
+	OrganizationID string
+	ClusterID      string
+	Namespace      string
+	Pod            string
+	Container      string
+	Type           Type
+	ExecID         string
+	After          *Key
+	Limit          int
 }

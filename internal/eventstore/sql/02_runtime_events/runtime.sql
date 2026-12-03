@@ -1,7 +1,8 @@
 -- name: ListRuntimeEvents :many
 SELECT payload
-FROM cargo_runtime_events FINAL
-WHERE ({filter_cluster:String} = '' OR cluster_id = {filter_cluster:String})
+FROM cargowatch_runtime_events FINAL
+WHERE organization_id = {organization_id:String}
+  AND ({filter_cluster:String} = '' OR cluster_id = {filter_cluster:String})
   AND ({filter_namespace:String} = '' OR namespace = {filter_namespace:String})
   AND ({filter_pod:String} = '' OR pod = {filter_pod:String})
   AND ({filter_container:String} = '' OR container = {filter_container:String})
@@ -22,4 +23,4 @@ ORDER BY occurred_us DESC, cluster_id DESC, node DESC, exec_id DESC, event_type 
 LIMIT {page_limit:UInt64};
 
 -- name: CheckRuntimeEvents :one
-SELECT count() AS row_count FROM (SELECT payload FROM cargo_runtime_events LIMIT 0);
+SELECT count() AS row_count FROM (SELECT organization_id FROM cargowatch_runtime_events LIMIT 0);

@@ -18,7 +18,12 @@ func Find(matcher *service.Matcher) http.HandlerFunc {
 			return
 		}
 
-		result, err := matcher.Find(r.Context(), clusterID, r.PathValue("audit_id"))
+		result, err := matcher.Find(
+			r.Context(),
+			r.PathValue("organization_id"),
+			clusterID,
+			r.PathValue("audit_id"),
+		)
 		switch {
 		case errors.Is(err, exec.ErrEventNotFound):
 			httpx.WriteError(w, http.StatusNotFound, "audit event not found")

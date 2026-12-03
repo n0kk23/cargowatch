@@ -21,7 +21,7 @@ type matchStore struct {
 	competingSearch exec.Search
 }
 
-func (store *matchStore) FindAccessEvent(context.Context, string, string) (audit.Event, error) {
+func (store *matchStore) FindAccessEvent(context.Context, string, string, string) (audit.Event, error) {
 	return store.access, nil
 }
 
@@ -66,7 +66,12 @@ func TestFindMarksCompetingRequestsAmbiguous(t *testing.T) {
 		competing:  true,
 	}
 
-	result, err := New(store).Find(t.Context(), "cluster", "request")
+	result, err := New(store).Find(
+		t.Context(),
+		"organization",
+		"cluster",
+		"request",
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

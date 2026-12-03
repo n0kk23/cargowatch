@@ -16,8 +16,6 @@ import (
 	"cargowatch/internal/clusterregistry"
 	auditservice "cargowatch/internal/event/audit/service"
 	execservice "cargowatch/internal/event/exec/service"
-	"cargowatch/internal/event/image/collector"
-	"cargowatch/internal/event/image/observation"
 	imageservice "cargowatch/internal/event/image/service"
 	processservice "cargowatch/internal/event/process/service"
 	"cargowatch/internal/eventstore"
@@ -58,41 +56,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 			return err
 		}
 		defer func() { _ = registry.Close() }()
-		config.CheckIngestCluster = registry.IsEnabled
-
-		run := func(ctx context.Context, cluster clusterregistry.Cluster) error {
-			client, err := collector.NewClient(cluster.KubeconfigPath)
-			if err != nil {
-				return err
-			}
-			ingest := func(ctx context.Context, input observation.Input) error {
-				return images.IngestObservation(ctx, cluster.ID, input)
-			}
-			return collector.Run(
-				ctx,
-				client,
-				ingest,
-				logger.With(
-					zap.String("clusterId", cluster.ID),
-					zap.String("organizationId", cluster.OrganizationID),
-				),
-			)
-		}
-
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			clusterregistry.Watch(
-				ctx,
-				registry,
-				run,
-				logger,
-			)
-		}()
-		defer func() {
-			stop()
-			<-done
-		}()
+		config.FindClusterOrganization = registry.FindEnabledClusterOrganization
 	}
 
 	server := http.Server{

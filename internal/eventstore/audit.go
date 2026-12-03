@@ -14,7 +14,10 @@ import (
 //go:embed sql/01_kubernetes_audit/insert.sql
 var auditInsert string
 
-func (db *ClickHouse) InsertAudit(ctx context.Context, records []audit.Event) error {
+func (db *ClickHouse) InsertAudit(ctx context.Context, organizationID string, records []audit.Event) error {
+	if organizationID == "" {
+		return errors.New("organization is required")
+	}
 	if len(records) == 0 {
 		return nil
 	}
@@ -31,8 +34,19 @@ func (db *ClickHouse) InsertAudit(ctx context.Context, records []audit.Event) er
 			}
 
 			key := audit.KeyOf(record)
-			if _, err := statement.ExecContext(ctx, key.RequestedUS, key.ClusterID, key.AuditID, string(key.Stage),
-				record.Actor.Username, namespace, string(record.Outcome), record.Verb, string(payload)); err != nil {
+			if _, err := statement.ExecContext(
+				ctx,
+				organizationID,
+				key.RequestedUS,
+				key.ClusterID,
+				key.AuditID,
+				string(key.Stage),
+				record.Actor.Username,
+				namespace,
+				string(record.Outcome),
+				record.Verb,
+				string(payload),
+			); err != nil {
 				return err
 			}
 		}
@@ -41,11 +55,15 @@ func (db *ClickHouse) InsertAudit(ctx context.Context, records []audit.Event) er
 }
 
 func (db *ClickHouse) ListAudit(ctx context.Context, query audit.Query) ([]audit.Event, error) {
+	if query.OrganizationID == "" {
+		return nil, errors.New("organization is required")
+	}
 	if query.Limit < 1 || query.Limit > 501 {
 		return nil, errors.New("invalid ClickHouse query limit")
 	}
 
 	params := queries.ListEventsParams{
+		OrganizationID:  query.OrganizationID,
 		FilterCluster:   query.ClusterID,
 		FilterActor:     query.Actor,
 		FilterNamespace: query.Namespace,

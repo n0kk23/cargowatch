@@ -14,6 +14,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"cargowatch/internal/event"
 	"cargowatch/internal/event/image"
 	"cargowatch/internal/event/image/observation"
 	imageservice "cargowatch/internal/event/image/service"
@@ -71,7 +72,7 @@ func checkImageAudit(
 	get := func(params url.Values) httpx.EventPage[image.Event] {
 		t.Helper()
 		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/images/events?"+params.Encode(), nil))
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, testOrganizationPath+"/images/events?"+params.Encode(), nil))
 		var page httpx.EventPage[image.Event]
 		if w.Code != http.StatusOK {
 			t.Fatalf("image events status = %d, body = %s", w.Code, w.Body)
@@ -82,7 +83,8 @@ func checkImageAudit(
 		return page
 	}
 
-	if err := images.IngestObservation(t.Context(), clusterID, observation.Input{Pod: pod}); err != nil {
+	scope := event.Cluster{OrganizationID: testOrganizationID, ClusterID: clusterID}
+	if err := images.IngestObservation(t.Context(), scope, observation.Input{Pod: pod}); err != nil {
 		t.Fatal(err)
 	}
 	collected := get(url.Values{"pod_uid": {string(pod.UID)}})

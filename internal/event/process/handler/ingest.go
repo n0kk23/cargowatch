@@ -9,12 +9,12 @@ import (
 	"cargowatch/internal/httpx"
 )
 
-func Ingest(svc *service.Service, clusterID string) http.HandlerFunc {
+func Ingest(svc *service.Service, cluster event.Cluster) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		data := http.MaxBytesReader(w, r.Body, httpx.MaxWebhookBytes)
 		err := svc.Ingest(
 			r.Context(),
-			clusterID,
+			cluster,
 			data,
 			httpx.MaxWebhookBytes+1,
 		)

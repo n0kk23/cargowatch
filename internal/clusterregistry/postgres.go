@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"io/fs"
 
 	"github.com/google/uuid"
@@ -33,24 +34,16 @@ func (p *Postgres) Close() error {
 	return p.db.Close()
 }
 
-func (p *Postgres) ListImageClusters(ctx context.Context) ([]Cluster, error) {
-	rows, err := p.queries.ListImageClusters(ctx)
-	if err != nil {
-		return nil, err
-	}
-	clusters := make([]Cluster, 0, len(rows))
-	for _, row := range rows {
-		clusters = append(clusters, Cluster{ID: row.ID, OrganizationID: row.OrganizationID, KubeconfigPath: row.KubeconfigPath})
-	}
-	return clusters, nil
-}
-
-func (p *Postgres) IsEnabled(ctx context.Context, clusterID string) (bool, error) {
+func (p *Postgres) FindEnabledClusterOrganization(ctx context.Context, clusterID string) (string, error) {
 	id, err := uuid.Parse(clusterID)
 	if err != nil || id.String() != clusterID {
-		return false, nil
+		return "", nil
 	}
-	return p.queries.IsClusterEnabled(ctx, id)
+	organizationID, err := p.queries.FindEnabledClusterOrganization(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return organizationID, err
 }
 
 func Migrate(ctx context.Context, dsn string) error {

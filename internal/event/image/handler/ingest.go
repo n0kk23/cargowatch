@@ -9,9 +9,9 @@ import (
 	"cargowatch/internal/httpx"
 )
 
-func Ingest(svc *service.Service, clusterID string) http.HandlerFunc {
+func Ingest(svc *service.Service, cluster event.Cluster) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		err := svc.Ingest(r.Context(), clusterID, http.MaxBytesReader(w, r.Body, httpx.MaxWebhookBytes))
+		err := svc.Ingest(r.Context(), cluster, http.MaxBytesReader(w, r.Body, httpx.MaxWebhookBytes))
 		switch {
 		case err == nil:
 			w.WriteHeader(http.StatusNoContent)
