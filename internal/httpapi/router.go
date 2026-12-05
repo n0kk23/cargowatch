@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
 
+	registryhandler "cargowatch/internal/clusterregistry/handler"
 	"cargowatch/internal/event"
 	audithandler "cargowatch/internal/event/audit/handler"
 	auditservice "cargowatch/internal/event/audit/service"
@@ -26,6 +27,16 @@ type AuthMiddleware interface {
 	ProtectIngest(http.Handler) http.Handler
 }
 
+type RegistryAuthMiddleware interface {
+	ProtectRegistry(http.Handler) http.Handler
+}
+
+type RegistryAuthStub struct{}
+
+func (RegistryAuthStub) ProtectRegistry(next http.Handler) http.Handler {
+	return next
+}
+
 type Config struct {
 	Audit                   *auditservice.Service
 	Runtime                 *processservice.Service
@@ -33,6 +44,8 @@ type Config struct {
 	ExecMatcher             *execservice.Matcher
 	CheckReady              func(context.Context) error
 	Auth                    AuthMiddleware
+	Registry                registryhandler.Registry
+	RegistryAuth            RegistryAuthMiddleware
 	FindClusterOrganization func(context.Context, string) (string, error)
 }
 
@@ -67,6 +80,11 @@ func New(config Config) http.Handler {
 		}
 		if config.ExecMatcher != nil {
 			readRoutes.Get("/organizations/{organization_id}/events/{audit_id}/runtime", exechandler.Find(config.ExecMatcher))
+		}
+		if config.Registry != nil && config.RegistryAuth != nil {
+			operator := v1.With(config.RegistryAuth.ProtectRegistry)
+			operator.Post("/organizations", registryhandler.CreateOrganization(config.Registry))
+			operator.Post("/organizations/{organization_id}/clusters", registryhandler.CreateCluster(config.Registry))
 		}
 		if config.FindClusterOrganization != nil {
 			ingestRoutes.Post("/ingest/{cluster_id}/kubernetes-audit", ingest(config.FindClusterOrganization, func(cluster event.Cluster) http.HandlerFunc {

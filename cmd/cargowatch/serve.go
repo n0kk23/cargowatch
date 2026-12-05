@@ -57,6 +57,8 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		}
 		defer func() { _ = registry.Close() }()
 		config.FindClusterOrganization = registry.FindEnabledClusterOrganization
+		config.Registry = registry
+		config.RegistryAuth = httpapi.RegistryAuthStub{}
 	}
 
 	server := http.Server{

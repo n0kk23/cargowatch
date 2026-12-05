@@ -14,3 +14,7 @@ type KubernetesCluster struct {
 	KubeconfigPath string
 	Enabled        bool
 }
+
+type Organization struct {
+	ID uuid.UUID
+}
