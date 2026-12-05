@@ -66,12 +66,7 @@ func TestFindMarksCompetingRequestsAmbiguous(t *testing.T) {
 		competing:  true,
 	}
 
-	result, err := New(store).Find(
-		t.Context(),
-		"organization",
-		"cluster",
-		"request",
-	)
+	result, err := New(store).Find(t.Context(), "organization", "cluster", "request")
 	if err != nil {
 		t.Fatal(err)
 	}

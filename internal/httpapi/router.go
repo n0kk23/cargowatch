@@ -85,6 +85,8 @@ func New(config Config) http.Handler {
 			operator := v1.With(config.RegistryAuth.ProtectRegistry)
 			operator.Post("/organizations", registryhandler.CreateOrganization(config.Registry))
 			operator.Post("/organizations/{organization_id}/clusters", registryhandler.CreateCluster(config.Registry))
+			operator.Get("/organizations/{organization_id}/clusters", registryhandler.ListClusters(config.Registry))
+			operator.Patch("/organizations/{organization_id}/clusters/{cluster_id}", registryhandler.UpdateCluster(config.Registry))
 		}
 		if config.FindClusterOrganization != nil {
 			ingestRoutes.Post("/ingest/{cluster_id}/kubernetes-audit", ingest(config.FindClusterOrganization, func(cluster event.Cluster) http.HandlerFunc {

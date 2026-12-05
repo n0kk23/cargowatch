@@ -30,12 +30,7 @@ func TestPullEvidence(t *testing.T) {
 	}
 	kind, name := pullKind(evidence)
 	if kind != image.PullFailed || name != "busybox" || evidence.InvolvedObject.UID != event.InvolvedObject.UID {
-		t.Fatalf(
-			"unexpected image evidence for pod UID %q: %s %q",
-			evidence.InvolvedObject.UID,
-			kind,
-			name,
-		)
+		t.Fatalf("unexpected image evidence for pod UID %q: %s %q", evidence.InvolvedObject.UID, kind, name)
 	}
 
 	event.Source.Component = "another-controller"

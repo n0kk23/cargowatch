@@ -2,9 +2,7 @@ package handler
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"time"
 
@@ -14,87 +12,46 @@ import (
 	"cargowatch/internal/httpx"
 )
 
-const maxCreateBytes = 1_024 // 1 KiB
-
 type Registry interface {
-	CreateOrganization(context.Context, uuid.UUID) error
-	CreateCluster(context.Context, uuid.UUID, uuid.UUID) error
-}
-
-type createRequest struct {
-	ID string `json:"id"`
+	CreateOrganization(context.Context) (clusterregistry.Organization, error)
+	CreateCluster(context.Context, uuid.UUID) (clusterregistry.Cluster, error)
+	ListClusters(context.Context, uuid.UUID) ([]clusterregistry.Cluster, error)
+	SetClusterEnabled(context.Context, uuid.UUID, uuid.UUID, bool, int64) error
 }
 
 func CreateOrganization(registry Registry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, ok := readID(w, r)
-		if !ok {
-			return
-		}
-
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
-		if err := registry.CreateOrganization(ctx, id); err != nil {
+		organization, err := registry.CreateOrganization(ctx)
+		if err != nil {
 			writeCreateError(w, err)
 			return
 		}
-		httpx.WriteJSON(w, http.StatusCreated, createRequest{ID: id.String()})
+		httpx.WriteJSON(w, http.StatusCreated, organization)
 	}
 }
 
 func CreateCluster(registry Registry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, ok := readID(w, r)
+		organizationID, ok := pathID(w, r, "organization_id")
 		if !ok {
-			return
-		}
-		rawOrganizationID := r.PathValue("organization_id")
-		organizationID, err := uuid.Parse(rawOrganizationID)
-		if err != nil || organizationID == uuid.Nil || organizationID.String() != rawOrganizationID {
-			httpx.WriteError(w, http.StatusBadRequest, "invalid organization ID")
 			return
 		}
 
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
-		if err := registry.CreateCluster(ctx, organizationID, id); err != nil {
+		cluster, err := registry.CreateCluster(ctx, organizationID)
+		if err != nil {
 			writeCreateError(w, err)
 			return
 		}
-		httpx.WriteJSON(w, http.StatusCreated, struct {
-			ID             uuid.UUID `json:"id"`
-			OrganizationID uuid.UUID `json:"organizationId"`
-		}{ID: id, OrganizationID: organizationID})
+		httpx.WriteJSON(w, http.StatusCreated, cluster)
 	}
-}
-
-func readID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCreateBytes))
-	decoder.DisallowUnknownFields()
-	var req createRequest
-	err := decoder.Decode(&req)
-	if err == nil {
-		err = decoder.Decode(new(json.RawMessage))
-		if err == io.EOF {
-			id, parseErr := uuid.Parse(req.ID)
-			if parseErr == nil && id != uuid.Nil && id.String() == req.ID {
-				return id, true
-			}
-		}
-	}
-
-	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-		httpx.WriteError(w, http.StatusRequestEntityTooLarge, "request body is too large")
-	} else {
-		httpx.WriteError(w, http.StatusBadRequest, "expected a JSON object with a valid id UUID")
-	}
-	return uuid.Nil, false
 }
 
 func writeCreateError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, clusterregistry.ErrAlreadyExists):
-		httpx.WriteError(w, http.StatusConflict, "registry entry already exists")
 	case errors.Is(err, clusterregistry.ErrOrganizationNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "organization not found")
 	default:
