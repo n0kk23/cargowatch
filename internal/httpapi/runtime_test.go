@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,8 @@ import (
 	"sigs.k8s.io/randfill"
 
 	"cargowatch/internal/event/process"
+	"cargowatch/internal/event/process/service"
+	runtimeparser "cargowatch/internal/event/process/tetragon"
 	"cargowatch/internal/httpx"
 	"cargowatch/internal/testpayload"
 )
@@ -65,8 +68,13 @@ func TestRuntimeWebhook(t *testing.T) {
 			name:    "invalid second event",
 			payload: payload + "\n{",
 			failure: nil,
+			status:  http.StatusOK,
+			calls:   1,
+		},
+		{
+			name:    "all events invalid",
+			payload: "{",
 			status:  http.StatusBadRequest,
-			calls:   0,
 		},
 		{
 			name:    "oversize empty input",
@@ -96,6 +104,18 @@ func TestRuntimeWebhook(t *testing.T) {
 
 			if response.Code != tt.status || calls != tt.calls {
 				t.Fatalf("status = %d, writes = %d, want %d and %d", response.Code, calls, tt.status, tt.calls)
+			}
+			if tt.status == http.StatusOK || tt.status == http.StatusBadRequest {
+				var result service.IngestResult
+				if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+					t.Fatal(err)
+				}
+				wantLine := tt.calls + 1
+				if result.Accepted != tt.calls || len(result.Rejected) != 1 || result.Rejected[0] != (runtimeparser.Rejection{
+					Line: wantLine, Reason: runtimeparser.InvalidEncoding,
+				}) {
+					t.Fatalf("unexpected ingestion result: %+v", result)
+				}
 			}
 		})
 	}

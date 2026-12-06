@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 
 	registryhandler "cargowatch/internal/clusterregistry/handler"
 	"cargowatch/internal/event"
@@ -38,6 +39,7 @@ func (RegistryAuthStub) ProtectRegistry(next http.Handler) http.Handler {
 }
 
 type Config struct {
+	Logger                  *zap.Logger
 	Audit                   *auditservice.Service
 	Runtime                 *processservice.Service
 	Images                  *imageservice.Service
@@ -93,7 +95,7 @@ func New(config Config) http.Handler {
 				return audithandler.Ingest(config.Audit, cluster)
 			}))
 			ingestRoutes.Post("/ingest/{cluster_id}/tetragon", ingest(config.FindClusterOrganization, func(cluster event.Cluster) http.HandlerFunc {
-				return processhandler.Ingest(config.Runtime, cluster)
+				return processhandler.Ingest(config.Runtime, cluster, config.Logger)
 			}))
 			if config.Images != nil {
 				ingestRoutes.Post("/ingest/{cluster_id}/image-observations", ingest(config.FindClusterOrganization, func(cluster event.Cluster) http.HandlerFunc {
