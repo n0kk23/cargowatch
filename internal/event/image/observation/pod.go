@@ -50,7 +50,7 @@ func podEvents(clusterID string, pod *corev1.Pod, events []corev1.Event) ([]imag
 	} {
 		for _, status := range group.statuses {
 			spec, ok := specs[group.prefix+"{"+status.Name+"}"]
-			if !ok || status.ContainerID == "" {
+			if !ok {
 				continue
 			}
 
@@ -61,16 +61,24 @@ func podEvents(clusterID string, pod *corev1.Pod, events []corev1.Event) ([]imag
 			case status.State.Terminated != nil:
 				started = status.State.Terminated.StartedAt.Time
 			}
-			if started.IsZero() {
-				continue
+			if status.ContainerID != "" && !started.IsZero() {
+				event := base
+				event.ID, event.OccurredAt = status.ContainerID, started.UTC()
+				event.Container, event.ContainerID = spec.name, status.ContainerID
+				event.RequestedImage, event.ReportedImage, event.ImageID = spec.image, status.Image, status.ImageID
+				event.PullPolicy, event.Kind, event.Source = spec.policy, image.Used, image.PodStatus
+				records = append(records, event)
 			}
 
-			event := base
-			event.ID, event.OccurredAt = status.ContainerID, started.UTC()
-			event.Container, event.ContainerID = spec.name, status.ContainerID
-			event.RequestedImage, event.ReportedImage, event.ImageID = spec.image, status.Image, status.ImageID
-			event.PullPolicy, event.Kind, event.Source = spec.policy, image.Used, image.PodStatus
-			records = append(records, event)
+			previous := status.LastTerminationState.Terminated
+			if previous != nil && previous.ContainerID != "" && !previous.StartedAt.IsZero() &&
+				(previous.ContainerID != status.ContainerID || started.IsZero()) {
+				event := base
+				event.ID, event.OccurredAt = previous.ContainerID, previous.StartedAt.UTC()
+				event.Container, event.ContainerID = spec.name, previous.ContainerID
+				event.Kind, event.Source = image.Used, image.PodLastTermination
+				records = append(records, event)
+			}
 		}
 	}
 
