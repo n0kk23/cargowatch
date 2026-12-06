@@ -47,9 +47,9 @@ func verifyExecCorrelation(t *testing.T, handler http.Handler, clusterID string)
 
 	filler := randfill.NewWithSeed(1)
 	requested := time.Date(2026, 12, 3, 15, 0, 0, 0, time.UTC)
-	sendAudit := func(id types.UID, status int32) {
+	sendAudit := func(id types.UID, status int32, received, completed time.Time) {
 		t.Helper()
-		event := testpayload.NewAuditEvent(filler, id, requested, requested.Add(4*time.Second))
+		event := testpayload.NewAuditEvent(filler, id, received, completed)
 		event.Verb = "create"
 		event.RequestURI = "/api/v1/namespaces/demo/pods/exec-test/exec?container=worker&command=discard-me"
 		event.ObjectRef = &auditv1.ObjectReference{
@@ -74,8 +74,9 @@ func verifyExecCorrelation(t *testing.T, handler http.Handler, clusterID string)
 		return testpayload.ProcessExec("worker-a", at, process)
 	}
 
-	sendAudit("first-exec", http.StatusSwitchingProtocols)
-	sendAudit("forbidden-exec", http.StatusForbidden)
+	sendAudit("first-exec", http.StatusSwitchingProtocols, requested, requested.Add(4*time.Second))
+	sendAudit("forbidden-exec", http.StatusForbidden, requested, requested.Add(4*time.Second))
+	sendAudit("earlier-exec", http.StatusSwitchingProtocols, requested.Add(-4*time.Second), requested.Add(-2*time.Second))
 	if result := read("first-exec"); result.State != exec.StateNoMatch || len(result.Candidates) != 0 {
 		t.Fatalf("unexpected no-match result: %+v", result)
 	}
@@ -94,7 +95,7 @@ func verifyExecCorrelation(t *testing.T, handler http.Handler, clusterID string)
 		t.Fatalf("unexpected single match: %+v", result)
 	}
 
-	sendAudit("parallel-exec", http.StatusSwitchingProtocols)
+	sendAudit("parallel-exec", http.StatusSwitchingProtocols, requested, requested.Add(4*time.Second))
 	if result := read("first-exec"); result.State != exec.StateAmbiguous || result.Reason != exec.ReasonOverlappingExecRequests || len(result.Candidates) != 1 {
 		t.Fatalf("unexpected overlapping request result: %+v", result)
 	}

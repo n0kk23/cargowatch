@@ -14,11 +14,19 @@ const countCompetingExec = `-- name: CountCompetingExec :one
 SELECT count() AS match_count
 FROM (
     SELECT audit_id
-    FROM cargowatch_audit_events FINAL
-    WHERE organization_id = {organization_id:String}
-      AND cluster_id = {arg_cluster:String}
-      AND namespace = {arg_namespace:String}
-      AND audit_id != {arg_audit_id:String}
+    FROM (
+        SELECT audit_id, namespace, outcome, verb, stage, requested_us, payload,
+               toUnixTimestamp64Micro(parseDateTime64BestEffortOrNull(JSONExtractString(payload, 'observedAt'), 6, 'UTC')) AS observed_us
+        FROM cargowatch_audit_events FINAL
+        WHERE organization_id = {organization_id:String}
+          AND cluster_id = {arg_cluster:String}
+          AND audit_id != {arg_audit_id:String}
+          AND requested_us >= {arg_from:Int64}
+          AND requested_us <= {arg_through:Int64}
+        ORDER BY requested_us DESC, multiIf(stage = 'Panic', 0, stage = 'ResponseComplete', 1, stage = 'ResponseStarted', 2, 3)
+        LIMIT 1 BY audit_id
+    )
+    WHERE namespace = {arg_namespace:String}
       AND outcome = 'accepted'
       AND verb IN ('get', 'create')
       AND JSONExtractString(payload, 'target', 'apiGroup') = ''
@@ -29,35 +37,37 @@ FROM (
            OR JSONExtractString(payload, 'target', 'uid') = {arg_pod_uid:String})
       AND ({arg_container:String} = '' OR JSONExtractString(payload, 'execContainer') = ''
            OR JSONExtractString(payload, 'execContainer') = {arg_container:String})
-      AND requested_us >= {arg_from:Int64}
-      AND requested_us <= {arg_through:Int64}
+      AND (stage != 'ResponseComplete' OR observed_us IS NULL OR observed_us < requested_us
+           OR observed_us >= {arg_completed_after:Int64})
     LIMIT 1
 );
 `
 
 type CountCompetingExecParams struct {
-	OrganizationID string
-	ArgCluster     string
-	ArgNamespace   string
-	ArgAuditID     string
-	ArgPod         string
-	ArgPodUid      string
-	ArgContainer   string
-	ArgFrom        int64
-	ArgThrough     int64
+	OrganizationID    string
+	ArgCluster        string
+	ArgAuditID        string
+	ArgFrom           int64
+	ArgThrough        int64
+	ArgNamespace      string
+	ArgPod            string
+	ArgPodUid         string
+	ArgContainer      string
+	ArgCompletedAfter int64
 }
 
 func (q *Queries) CountCompetingExec(ctx context.Context, arg CountCompetingExecParams) (uint64, error) {
 	row := q.db.QueryRowContext(ctx, countCompetingExec,
 		sql.Named("organization_id", arg.OrganizationID),
 		sql.Named("arg_cluster", arg.ArgCluster),
-		sql.Named("arg_namespace", arg.ArgNamespace),
 		sql.Named("arg_audit_id", arg.ArgAuditID),
+		sql.Named("arg_from", arg.ArgFrom),
+		sql.Named("arg_through", arg.ArgThrough),
+		sql.Named("arg_namespace", arg.ArgNamespace),
 		sql.Named("arg_pod", arg.ArgPod),
 		sql.Named("arg_pod_uid", arg.ArgPodUid),
 		sql.Named("arg_container", arg.ArgContainer),
-		sql.Named("arg_from", arg.ArgFrom),
-		sql.Named("arg_through", arg.ArgThrough),
+		sql.Named("arg_completed_after", arg.ArgCompletedAfter),
 	)
 	var match_count uint64
 	err := row.Scan(&match_count)
@@ -70,7 +80,7 @@ FROM cargowatch_audit_events FINAL
 WHERE organization_id = {organization_id:String}
   AND cluster_id = {arg_cluster:String}
   AND audit_id = {arg_audit_id:String}
-ORDER BY requested_us DESC, stage ASC
+ORDER BY requested_us DESC, multiIf(stage = 'Panic', 0, stage = 'ResponseComplete', 1, stage = 'ResponseStarted', 2, 3)
 LIMIT 1;
 `
 

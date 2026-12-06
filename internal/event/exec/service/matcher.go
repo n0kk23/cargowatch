@@ -20,7 +20,7 @@ const (
 type Store interface {
 	FindAccessEvent(context.Context, string, string, string) (audit.Event, error)
 	FindExecProcesses(context.Context, exec.Search) ([]process.Event, error)
-	HasCompetingExec(context.Context, string, exec.Search) (bool, error)
+	HasCompetingExec(context.Context, string, exec.Search, time.Time) (bool, error)
 }
 
 type Matcher struct {
@@ -97,7 +97,7 @@ func (m *Matcher) Find(ctx context.Context, organizationID, clusterID, auditID s
 		search.PodUID = candidate.PodUID
 	}
 
-	competing, err := m.store.HasCompetingExec(ctx, auditID, search)
+	competing, err := m.store.HasCompetingExec(ctx, auditID, search, candidate.OccurredAt.Add(-clockSkew))
 	if err != nil {
 		return exec.Result{}, err
 	}

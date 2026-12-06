@@ -4,7 +4,7 @@ FROM cargowatch_audit_events FINAL
 WHERE organization_id = {organization_id:String}
   AND cluster_id = {arg_cluster:String}
   AND audit_id = {arg_audit_id:String}
-ORDER BY requested_us DESC, stage ASC
+ORDER BY requested_us DESC, multiIf(stage = 'Panic', 0, stage = 'ResponseComplete', 1, stage = 'ResponseStarted', 2, 3)
 LIMIT 1;
 
 -- name: FindExecProcesses :many
@@ -26,11 +26,19 @@ LIMIT {arg_limit:UInt64};
 SELECT count() AS match_count
 FROM (
     SELECT audit_id
-    FROM cargowatch_audit_events FINAL
-    WHERE organization_id = {organization_id:String}
-      AND cluster_id = {arg_cluster:String}
-      AND namespace = {arg_namespace:String}
-      AND audit_id != {arg_audit_id:String}
+    FROM (
+        SELECT audit_id, namespace, outcome, verb, stage, requested_us, payload,
+               toUnixTimestamp64Micro(parseDateTime64BestEffortOrNull(JSONExtractString(payload, 'observedAt'), 6, 'UTC')) AS observed_us
+        FROM cargowatch_audit_events FINAL
+        WHERE organization_id = {organization_id:String}
+          AND cluster_id = {arg_cluster:String}
+          AND audit_id != {arg_audit_id:String}
+          AND requested_us >= {arg_from:Int64}
+          AND requested_us <= {arg_through:Int64}
+        ORDER BY requested_us DESC, multiIf(stage = 'Panic', 0, stage = 'ResponseComplete', 1, stage = 'ResponseStarted', 2, 3)
+        LIMIT 1 BY audit_id
+    )
+    WHERE namespace = {arg_namespace:String}
       AND outcome = 'accepted'
       AND verb IN ('get', 'create')
       AND JSONExtractString(payload, 'target', 'apiGroup') = ''
@@ -41,7 +49,7 @@ FROM (
            OR JSONExtractString(payload, 'target', 'uid') = {arg_pod_uid:String})
       AND ({arg_container:String} = '' OR JSONExtractString(payload, 'execContainer') = ''
            OR JSONExtractString(payload, 'execContainer') = {arg_container:String})
-      AND requested_us >= {arg_from:Int64}
-      AND requested_us <= {arg_through:Int64}
+      AND (stage != 'ResponseComplete' OR observed_us IS NULL OR observed_us < requested_us
+           OR observed_us >= {arg_completed_after:Int64})
     LIMIT 1
 );

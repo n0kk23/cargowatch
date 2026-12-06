@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"cargowatch/internal/event/audit"
 	"cargowatch/internal/event/exec"
@@ -50,17 +51,18 @@ func (db *ClickHouse) FindExecProcesses(ctx context.Context, search exec.Search)
 	return decodeProcessEvents(payloads)
 }
 
-func (db *ClickHouse) HasCompetingExec(ctx context.Context, auditID string, search exec.Search) (bool, error) {
+func (db *ClickHouse) HasCompetingExec(ctx context.Context, auditID string, search exec.Search, completedAfter time.Time) (bool, error) {
 	count, err := db.queries.CountCompetingExec(ctx, queries.CountCompetingExecParams{
-		OrganizationID: search.OrganizationID,
-		ArgCluster:     search.ClusterID,
-		ArgNamespace:   search.Namespace,
-		ArgAuditID:     auditID,
-		ArgPod:         search.Pod,
-		ArgPodUid:      search.PodUID,
-		ArgContainer:   search.Container,
-		ArgFrom:        search.From.UnixMicro(),
-		ArgThrough:     search.Through.UnixMicro(),
+		OrganizationID:    search.OrganizationID,
+		ArgCluster:        search.ClusterID,
+		ArgNamespace:      search.Namespace,
+		ArgAuditID:        auditID,
+		ArgPod:            search.Pod,
+		ArgPodUid:         search.PodUID,
+		ArgContainer:      search.Container,
+		ArgFrom:           search.From.UnixMicro(),
+		ArgThrough:        search.Through.UnixMicro(),
+		ArgCompletedAfter: completedAfter.UnixMicro(),
 	})
 	return count != 0, err
 }
