@@ -19,9 +19,10 @@ const (
 type Source string
 
 const (
-	PodStatus     Source = "pod_status"
-	Kubelet       Source = "kubelet"
-	NodeImportLog Source = "node_import_log"
+	PodStatus          Source = "pod_status"
+	PodLastTermination Source = "pod_last_termination"
+	Kubelet            Source = "kubelet"
+	NodeImportLog      Source = "node_import_log"
 )
 
 type Origin string

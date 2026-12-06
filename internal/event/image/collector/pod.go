@@ -33,7 +33,8 @@ func snapshot(pod *corev1.Pod) *corev1.Pod {
 func containerStatuses(statuses []corev1.ContainerStatus) []corev1.ContainerStatus {
 	var result []corev1.ContainerStatus
 	for _, status := range statuses {
-		if status.ContainerID == "" {
+		previous := status.LastTerminationState.Terminated
+		if status.ContainerID == "" && previous == nil {
 			continue
 		}
 
@@ -43,17 +44,24 @@ func containerStatuses(statuses []corev1.ContainerStatus) []corev1.ContainerStat
 			state.Running = &corev1.ContainerStateRunning{StartedAt: status.State.Running.StartedAt}
 		case status.State.Terminated != nil:
 			state.Terminated = &corev1.ContainerStateTerminated{StartedAt: status.State.Terminated.StartedAt}
-		default:
-			continue
 		}
 
-		result = append(result, corev1.ContainerStatus{
+		projected := corev1.ContainerStatus{
 			Name:        status.Name,
 			Image:       status.Image,
 			ImageID:     status.ImageID,
 			ContainerID: status.ContainerID,
 			State:       state,
-		})
+		}
+		if previous != nil {
+			projected.LastTerminationState.Terminated = &corev1.ContainerStateTerminated{
+				ContainerID: previous.ContainerID,
+				StartedAt:   previous.StartedAt,
+			}
+		}
+		if state.Running != nil || state.Terminated != nil || previous != nil {
+			result = append(result, projected)
+		}
 	}
 	return result
 }
