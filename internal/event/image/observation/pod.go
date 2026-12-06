@@ -74,5 +74,5 @@ func podEvents(clusterID string, pod *corev1.Pod, events []corev1.Event) ([]imag
 		}
 	}
 
-	return appendKubeletEvents(records, base, specs, events), nil
+	return appendKubeletEvents(records, clusterID, pod, specs, events), nil
 }

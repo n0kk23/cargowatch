@@ -8,57 +8,87 @@ import (
 	"cargowatch/internal/event/image"
 )
 
-func appendKubeletEvents(records []image.Event, base image.Event, specs map[string]containerSpec, events []corev1.Event) []image.Event {
+func appendKubeletEvents(records []image.Event, clusterID string, pod *corev1.Pod, specs map[string]containerSpec, events []corev1.Event) []image.Event {
 	for _, event := range events {
-		spec, ok := specs[event.InvolvedObject.FieldPath]
-		if !ok || event.UID == "" || event.InvolvedObject.Kind != "Pod" ||
-			string(event.InvolvedObject.UID) != base.PodUID || event.InvolvedObject.Namespace != base.Namespace ||
-			(event.Source.Component != "kubelet" && event.ReportingController != "kubelet") ||
-			(event.Source.Host != "" && event.Source.Host != base.Node) {
+		ref := event.InvolvedObject
+		if !isPodPullReference(event) {
 			continue
 		}
-
-		record, ok := kubeletEvidence(base, spec, event)
-		if ok {
-			records = append(records, record)
+		if pod != nil && (ref.UID != pod.UID || ref.Namespace != pod.Namespace || ref.Name != pod.Name ||
+			(event.Source.Host != "" && event.Source.Host != pod.Spec.NodeName)) {
+			continue
 		}
+		kind, reportedImage := pullKind(event)
+		group, field, ok := strings.Cut(ref.FieldPath, "{")
+		container, closed := strings.CutSuffix(field, "}")
+		if kind == "" || !ok || !closed || container == "" {
+			continue
+		}
+		switch group {
+		case "spec.containers", "spec.initContainers", "spec.ephemeralContainers":
+		default:
+			continue
+		}
+		occurred := event.EventTime.Time
+		if occurred.IsZero() {
+			occurred = event.FirstTimestamp.Time
+		}
+		if occurred.IsZero() {
+			occurred = event.CreationTimestamp.Time
+		}
+		if occurred.IsZero() {
+			continue
+		}
+		record := image.Event{
+			ID:               string(event.UID),
+			OccurredAt:       occurred.UTC(),
+			ClusterID:        clusterID,
+			Node:             event.Source.Host,
+			Namespace:        ref.Namespace,
+			Pod:              ref.Name,
+			PodUID:           string(ref.UID),
+			Container:        container,
+			ReportedImage:    reportedImage,
+			Kind:             kind,
+			Origin:           image.Unknown,
+			Source:           image.Kubelet,
+			ObservationCount: max(1, event.Count),
+		}
+		if kind == image.Pulled {
+			record.Origin = image.Registry
+		}
+		last := event.LastTimestamp.Time
+		if event.Series != nil {
+			record.ObservationCount = max(record.ObservationCount, event.Series.Count)
+			if event.Series.LastObservedTime.Time.After(last) {
+				last = event.Series.LastObservedTime.Time
+			}
+		}
+		if !last.IsZero() && !last.Before(occurred) {
+			utc := last.UTC()
+			record.LastObservedAt = &utc
+		}
+		if pod != nil && ref.ResourceVersion != "" && ref.ResourceVersion == pod.ResourceVersion {
+			if spec, ok := specs[ref.FieldPath]; ok {
+				record.RequestedImage, record.PullPolicy = spec.image, spec.policy
+			}
+		}
+		records = append(records, record)
 	}
 	return records
 }
 
-func kubeletEvidence(record image.Event, spec containerSpec, event corev1.Event) (image.Event, bool) {
-	kind, reportedImage := pullKind(event)
-	if kind == "" {
-		return image.Event{}, false
-	}
-	record.Kind = kind
-	if kind == image.Pulled {
-		record.Origin = image.Registry
-	}
-
-	occurred := event.EventTime.Time
-	if occurred.IsZero() {
-		occurred = event.FirstTimestamp.Time
-	}
-	if occurred.IsZero() {
-		occurred = event.CreationTimestamp.Time
-	}
-	if occurred.IsZero() {
-		return image.Event{}, false
-	}
-
-	record.ID, record.OccurredAt = string(event.UID), occurred.UTC()
-	record.Container, record.RequestedImage, record.ReportedImage = spec.name, spec.image, reportedImage
-	record.PullPolicy, record.Source = spec.policy, image.Kubelet
-	return record, true
+func isPodPullReference(event corev1.Event) bool {
+	ref := event.InvolvedObject
+	return event.UID != "" && ref.Kind == "Pod" && ref.UID != "" && ref.Name != "" &&
+		ref.Namespace != "" && ref.FieldPath != "" &&
+		(event.Source.Component == "kubelet" || event.ReportingController == "kubelet")
 }
 
 // PullEvidence projects a kubelet event onto the fields used for image normalization.
 func PullEvidence(event *corev1.Event) (corev1.Event, bool) {
 	ref := event.InvolvedObject
-	if event.UID == "" || ref.Kind != "Pod" || ref.UID == "" || ref.Name == "" ||
-		ref.Namespace == "" || ref.FieldPath == "" ||
-		(event.Source.Component != "kubelet" && event.ReportingController != "kubelet") {
+	if !isPodPullReference(*event) {
 		return corev1.Event{}, false
 	}
 	kind, imageName := pullKind(*event)
@@ -76,11 +106,12 @@ func PullEvidence(event *corev1.Event) (corev1.Event, bool) {
 
 	evidence := corev1.Event{
 		InvolvedObject: corev1.ObjectReference{
-			Kind:      ref.Kind,
-			Namespace: ref.Namespace,
-			Name:      ref.Name,
-			UID:       ref.UID,
-			FieldPath: ref.FieldPath,
+			Kind:            ref.Kind,
+			Namespace:       ref.Namespace,
+			Name:            ref.Name,
+			UID:             ref.UID,
+			FieldPath:       ref.FieldPath,
+			ResourceVersion: ref.ResourceVersion,
 		},
 		Reason:              event.Reason,
 		Message:             message,
@@ -88,6 +119,9 @@ func PullEvidence(event *corev1.Event) (corev1.Event, bool) {
 		ReportingController: event.ReportingController,
 		EventTime:           event.EventTime,
 		FirstTimestamp:      event.FirstTimestamp,
+		LastTimestamp:       event.LastTimestamp,
+		Count:               event.Count,
+		Series:              event.Series.DeepCopy(),
 	}
 	evidence.UID, evidence.CreationTimestamp = event.UID, event.CreationTimestamp
 	return evidence, true
