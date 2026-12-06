@@ -34,6 +34,19 @@ func (p *Postgres) Close() error {
 	return p.db.Close()
 }
 
+func (p *Postgres) Check(ctx context.Context) error {
+	var ready bool
+	return p.db.QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT id FROM organizations LIMIT 0)
+		    OR EXISTS (SELECT organization_id, is_enabled, version FROM kubernetes_clusters LIMIT 0)
+	`).Scan(&ready)
+}
+
+func (p *Postgres) CheckAgents(ctx context.Context) error {
+	_, _, err := p.FindEnabledAgentScope(ctx, uuid.Nil)
+	return err
+}
+
 func (p *Postgres) FindEnabledClusterOrganization(ctx context.Context, clusterID string) (string, error) {
 	id, err := uuid.Parse(clusterID)
 	if err != nil || id.String() != clusterID {

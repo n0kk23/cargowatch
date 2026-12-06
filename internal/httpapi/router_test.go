@@ -77,3 +77,43 @@ func TestIngestRequiresEnabledCluster(t *testing.T) {
 		}
 	}
 }
+
+func TestReadinessTracksConfiguredDependencies(t *testing.T) {
+	var registryErr, agentErr, brokerErr error
+	handler := New(Config{
+		CheckReady:         testReader{}.Check,
+		CheckRegistryReady: func(context.Context) error { return registryErr },
+		CheckAgentsReady:   func(context.Context) error { return agentErr },
+		CheckBrokerReady:   func(context.Context) error { return brokerErr },
+	})
+	expect := func(path string, want int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != want {
+			t.Errorf("%s = %d, want %d", path, w.Code, want)
+		}
+	}
+
+	registryErr = errors.New("registry unavailable")
+	expect("/readyz", http.StatusServiceUnavailable)
+	expect("/readyz/read", http.StatusOK)
+	expect("/readyz/ingest", http.StatusServiceUnavailable)
+	expect("/readyz/grpc", http.StatusServiceUnavailable)
+	expect("/healthz", http.StatusOK)
+
+	registryErr = nil
+	agentErr = errors.New("agent tables missing")
+	expect("/readyz/ingest", http.StatusOK)
+	expect("/readyz/grpc", http.StatusServiceUnavailable)
+
+	agentErr = nil
+	brokerErr = errors.New("broker unavailable")
+	expect("/readyz", http.StatusServiceUnavailable)
+	expect("/readyz/ingest", http.StatusOK)
+	expect("/readyz/grpc", http.StatusServiceUnavailable)
+
+	brokerErr = nil
+	expect("/readyz", http.StatusOK)
+	expect("/readyz/grpc", http.StatusOK)
+}

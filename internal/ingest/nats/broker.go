@@ -76,6 +76,11 @@ func (p *Broker) Close() {
 	p.connection.Close()
 }
 
+func (p *Broker) Check(ctx context.Context) error {
+	_, err := p.client.Stream(ctx, streamName)
+	return err
+}
+
 func (p *Broker) Publish(ctx context.Context, batch *ingestv1.AcceptedBatch) (bool, error) {
 	payload, err := proto.Marshal(batch)
 	if err != nil {

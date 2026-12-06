@@ -46,7 +46,7 @@ customConfig:
       uri: ${CARGOWATCH_RUNTIME_URL}/v1/ingest/${CARGOWATCH_CLUSTER_ID}/tetragon
       method: post
       healthcheck:
-        uri: ${CARGOWATCH_RUNTIME_URL}/readyz
+        uri: ${CARGOWATCH_RUNTIME_URL}/readyz/ingest
       framing:
         method: newline_delimited
       encoding:

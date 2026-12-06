@@ -63,6 +63,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		config.FindClusterOrganization = registry.FindEnabledClusterOrganization
 		config.Registry = registry
 		config.RegistryAuth = httpapi.RegistryAuthStub{}
+		config.CheckRegistryReady = registry.Check
 	}
 
 	server := http.Server{
@@ -87,6 +88,8 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 			return err
 		}
 		defer broker.Close()
+		config.CheckAgentsReady = registry.CheckAgents
+		config.CheckBrokerReady = broker.Check
 
 		transport, err := ingest.Open(groupCtx, ingest.Config{
 			Address:         grpcAddress,

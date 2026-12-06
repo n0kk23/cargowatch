@@ -43,6 +43,9 @@ type Config struct {
 	Images                  *imageservice.Service
 	ExecMatcher             *execservice.Matcher
 	CheckReady              func(context.Context) error
+	CheckRegistryReady      func(context.Context) error
+	CheckAgentsReady        func(context.Context) error
+	CheckBrokerReady        func(context.Context) error
 	Auth                    AuthMiddleware
 	Registry                registryhandler.Registry
 	RegistryAuth            RegistryAuthMiddleware
@@ -55,16 +58,14 @@ func New(config Config) http.Handler {
 	router.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	router.Get("/readyz", func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-
-		if err := config.CheckReady(ctx); err != nil {
-			httpx.WriteError(w, http.StatusServiceUnavailable, "event store unavailable")
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-	})
+	router.Get("/readyz", readiness(config.CheckReady, config.CheckRegistryReady, config.CheckAgentsReady, config.CheckBrokerReady))
+	router.Get("/readyz/read", readiness(config.CheckReady))
+	if config.CheckRegistryReady != nil {
+		router.Get("/readyz/ingest", readiness(config.CheckReady, config.CheckRegistryReady))
+	}
+	if config.CheckBrokerReady != nil {
+		router.Get("/readyz/grpc", readiness(config.CheckRegistryReady, config.CheckAgentsReady, config.CheckBrokerReady))
+	}
 
 	router.Route("/v1", func(v1 chi.Router) {
 		readRoutes, ingestRoutes := v1.With(requireOrganization), v1
@@ -104,6 +105,21 @@ func New(config Config) http.Handler {
 	})
 
 	return router
+}
+
+func readiness(checks ...func(context.Context) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+
+		for _, check := range checks {
+			if check != nil && check(ctx) != nil {
+				httpx.WriteError(w, http.StatusServiceUnavailable, "dependency unavailable")
+				return
+			}
+		}
+		w.WriteHeader(http.StatusOK)
+	}
 }
 
 func ingest(check func(context.Context, string) (string, error), handler func(event.Cluster) http.HandlerFunc) http.HandlerFunc {
