@@ -57,6 +57,19 @@ func (q *Queries) CreateOrganization(ctx context.Context) (Organization, error) 
 	return i, err
 }
 
+const findClusterOrganization = `-- name: FindClusterOrganization :one
+SELECT organization_id
+FROM kubernetes_clusters
+WHERE id = $1
+`
+
+func (q *Queries) FindClusterOrganization(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, findClusterOrganization, id)
+	var organization_id uuid.UUID
+	err := row.Scan(&organization_id)
+	return organization_id, err
+}
+
 const findEnabledClusterOrganization = `-- name: FindEnabledClusterOrganization :one
 SELECT organization_id::text AS organization_id
 FROM kubernetes_clusters

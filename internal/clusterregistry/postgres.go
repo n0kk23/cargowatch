@@ -46,6 +46,14 @@ func (p *Postgres) FindEnabledClusterOrganization(ctx context.Context, clusterID
 	return organizationID, err
 }
 
+func (p *Postgres) FindLegacyClusterOrganization(ctx context.Context, clusterID uuid.UUID) (uuid.UUID, error) {
+	organizationID, err := p.queries.FindClusterOrganization(ctx, clusterID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return uuid.Nil, nil
+	}
+	return organizationID, err
+}
+
 func Migrate(ctx context.Context, dsn string) error {
 	migrations, err := fs.Sub(migrationFiles, "sql/migrations")
 	if err != nil {

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/cilium/tetragon/api/v1/tetragon"
+	"github.com/google/uuid"
 	"github.com/pressly/goose/v3"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/clickhouse"
@@ -23,8 +24,10 @@ import (
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
 	"sigs.k8s.io/randfill"
 
+	"cargowatch/internal/event/audit"
 	auditservice "cargowatch/internal/event/audit/service"
 	execservice "cargowatch/internal/event/exec/service"
+	"cargowatch/internal/event/image"
 	imageservice "cargowatch/internal/event/image/service"
 	"cargowatch/internal/event/process"
 	processservice "cargowatch/internal/event/process/service"
@@ -71,6 +74,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	if _, err := provider.UpTo(ctx, 3); err != nil {
 		t.Fatal(err)
 	}
+	seedLegacyHistory(t, ctx, previous)
 	if err := provider.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -104,6 +108,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	if err := db.Check(ctx); err != nil {
 		t.Fatal(err)
 	}
+	checkLegacyHistory(t, ctx, migrationDB, db)
 
 	config := Config{
 		Audit:       auditservice.New(db),
@@ -247,6 +252,65 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		}
 	})
 
+}
+
+func seedLegacyHistory(t *testing.T, ctx context.Context, conn *sql.DB) {
+	t.Helper()
+	fixtures := []struct {
+		table   string
+		payload any
+	}{
+		{"cargo_audit_events", audit.Event{ClusterID: "legacy", AuditID: "original"}},
+		{"cargo_runtime_events", process.Event{ClusterID: "legacy", ExecID: "original"}},
+		{"cargo_image_events", image.Event{ClusterID: "legacy", ID: "original"}},
+	}
+	for _, fixture := range fixtures {
+		payload, err := json.Marshal(fixture.payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.ExecContext(ctx, "INSERT INTO "+fixture.table+" (cluster_id, payload) VALUES (?, ?)", "legacy", string(payload)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func checkLegacyHistory(t *testing.T, ctx context.Context, conn *sql.DB, store *eventstore.ClickHouse) {
+	t.Helper()
+	cluster := uuid.MustParse("00000000-0000-4000-8000-000000000001")
+	organization := uuid.MustParse("00000000-0000-4000-8000-000000000002")
+	resolve := func(_ context.Context, id uuid.UUID) (uuid.UUID, error) {
+		if id != cluster {
+			return uuid.Nil, nil
+		}
+		return organization, nil
+	}
+	if err := store.RestoreLegacyHistory(ctx, nil, resolve); err == nil {
+		t.Fatal("restored history with an unresolved legacy cluster")
+	}
+	for range 2 {
+		if err := store.RestoreLegacyHistory(ctx, map[string]uuid.UUID{"legacy": cluster}, resolve); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tables := []struct{ name, key string }{
+		{"cargowatch_audit_events", "auditId"},
+		{"cargowatch_runtime_events", "execId"},
+		{"cargowatch_image_events", "id"},
+	}
+	for _, table := range tables {
+		query := "SELECT count(), any(cluster_id), any(JSONExtractString(payload, 'clusterId')), any(JSONExtractString(payload, ?)) FROM " + table.name +
+			" WHERE organization_id = ?"
+		var count uint64
+		var clusterID, payloadCluster, marker string
+		err := conn.QueryRowContext(ctx, query, table.key, organization.String()).Scan(&count, &clusterID, &payloadCluster, &marker)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 || clusterID != cluster.String() || payloadCluster != clusterID || marker != "original" {
+			t.Fatalf("%s restore produced %d rows, cluster %q, payload cluster %q, marker %q", table.name, count, clusterID, payloadCluster, marker)
+		}
+	}
 }
 
 func verifyTetragonRoundTrip(t *testing.T, handler http.Handler, clusterID string) {

@@ -3,6 +3,11 @@ SELECT organization_id::text AS organization_id
 FROM kubernetes_clusters
 WHERE id = $1 AND is_enabled;
 
+-- name: FindClusterOrganization :one
+SELECT organization_id
+FROM kubernetes_clusters
+WHERE id = $1;
+
 -- name: CreateOrganization :one
 INSERT INTO organizations DEFAULT VALUES
 RETURNING id, version, created_at, updated_at;
