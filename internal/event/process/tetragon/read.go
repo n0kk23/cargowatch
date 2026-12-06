@@ -9,49 +9,52 @@ import (
 
 	"github.com/cilium/tetragon/api/v1/tetragon"
 	"google.golang.org/protobuf/encoding/protojson"
-
-	"cargowatch/internal/event/process"
 )
 
 const maxBatchEvents = 1000
 
 // Read reads the newline-delimited JSON export of Tetragon events.
-func Read(input io.Reader, clusterID string, maxLineBytes int) ([]process.Event, error) {
+func Read(input io.Reader, clusterID string, maxLineBytes int) (Batch, error) {
 	if clusterID == "" {
-		return nil, errors.New("cluster ID is required")
+		return Batch{}, errors.New("cluster ID is required")
 	}
 
 	decoder := protojson.UnmarshalOptions{DiscardUnknown: true}
 	scanner := bufio.NewScanner(input)
 	scanner.Buffer(nil, maxLineBytes)
-	records := make([]process.Event, 0)
-	line := 0
+	var batch Batch
+	line, events := 0, 0
 
 	for scanner.Scan() {
+		line++
 		data := bytes.TrimSpace(scanner.Bytes())
 		if len(data) == 0 {
 			continue
 		}
 
-		line++
-		if line > maxBatchEvents {
-			return nil, fmt.Errorf("batch exceeds %d runtime events", maxBatchEvents)
+		events++
+		if events > maxBatchEvents {
+			return Batch{}, fmt.Errorf("batch exceeds %d runtime events", maxBatchEvents)
 		}
 		var source tetragon.GetEventsResponse
 		if err := decoder.Unmarshal(data, &source); err != nil {
-			return nil, fmt.Errorf("invalid Tetragon event %d", line)
+			batch.Rejected = append(batch.Rejected, Rejection{Line: line, Reason: InvalidEncoding})
+			continue
 		}
 
 		record, err := containerProcessEvent(&source, clusterID)
 		if err != nil {
-			return nil, fmt.Errorf("runtime event %d: %w", line, err)
+			batch.Rejected = append(batch.Rejected, Rejection{Line: line, Reason: InvalidMetadata})
+			continue
 		}
 		if record != nil {
-			records = append(records, *record)
+			batch.Records = append(batch.Records, *record)
+		} else {
+			batch.Filtered++
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("read Tetragon event batch: %w", err)
+		return Batch{}, fmt.Errorf("read Tetragon event batch: %w", err)
 	}
-	return records, nil
+	return batch, nil
 }
