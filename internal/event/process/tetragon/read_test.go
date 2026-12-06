@@ -45,15 +45,15 @@ func TestReadTetragonSelectsContainerProcesses(t *testing.T) {
 		testpayload.ProcessExec("worker", at.Add(123456789*time.Nanosecond), child),
 	)
 
-	records, err := Read(strings.NewReader(payload), "demo-cluster", 4096)
+	batch, err := Read(strings.NewReader(payload), "demo-cluster", 4096)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(records) != 1 {
-		t.Fatalf("records = %d, want 1", len(records))
+	if len(batch.Records) != 1 || batch.Filtered != 2 || len(batch.Rejected) != 0 {
+		t.Fatalf("unexpected batch: %+v", batch)
 	}
 
-	record := records[0]
+	record := batch.Records[0]
 	if record.Type != process.Exec || record.ClusterID != "demo-cluster" || record.Node != "worker" ||
 		record.Namespace != "demo" || record.Pod != "app" || record.PodUID != "pod-uid" ||
 		record.Container != "service" || record.ContainerID != "containerd://one" || record.ContainerImage != "app:1" ||

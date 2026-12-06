@@ -24,15 +24,26 @@ func New(store Store) *Service {
 	return &Service{store: store}
 }
 
-func (s *Service) Ingest(ctx context.Context, cluster event.Cluster, input io.Reader, maxLineBytes int) error {
-	records, err := tetragon.Read(input, cluster.ClusterID, maxLineBytes)
+type IngestResult struct {
+	Accepted int                  `json:"accepted"`
+	Filtered int                  `json:"filtered"`
+	Rejected []tetragon.Rejection `json:"rejected"`
+}
+
+func (s *Service) Ingest(ctx context.Context, cluster event.Cluster, input io.Reader, maxLineBytes int) (IngestResult, error) {
+	batch, err := tetragon.Read(input, cluster.ClusterID, maxLineBytes)
 	if err != nil {
-		return fmt.Errorf("%w: %w", event.ErrInvalidPayload, err)
+		return IngestResult{}, fmt.Errorf("%w: %w", event.ErrInvalidPayload, err)
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	return s.store.InsertRuntime(ctx, cluster.OrganizationID, records)
+	if len(batch.Records) != 0 {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if err := s.store.InsertRuntime(ctx, cluster.OrganizationID, batch.Records); err != nil {
+			return IngestResult{}, err
+		}
+	}
+	return IngestResult{Accepted: len(batch.Records), Filtered: batch.Filtered, Rejected: batch.Rejected}, nil
 }
 
 func (s *Service) List(ctx context.Context, query process.Query) (event.Page[process.Event, process.Key], error) {

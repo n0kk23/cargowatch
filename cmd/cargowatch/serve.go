@@ -44,6 +44,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	defer func() { _ = db.Close() }()
 	images := imageservice.New(db)
 	config := httpapi.Config{
+		Logger:      logger,
 		Audit:       auditservice.New(db),
 		Runtime:     processservice.New(db),
 		Images:      images,
