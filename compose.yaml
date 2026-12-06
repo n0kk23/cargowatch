@@ -3,7 +3,7 @@ services:
     image: docker.io/clickhouse/clickhouse-server:26.8
     environment:
       CLICKHOUSE_DB: cargowatch
-      CLICKHOUSE_USER: cargowatch
+      CLICKHOUSE_USER: ${CARGOWATCH_CLICKHOUSE_USER:-cargowatch}
       CLICKHOUSE_PASSWORD: ${CARGOWATCH_CLICKHOUSE_PASSWORD:-cargowatch-local}
     ports:
       - "127.0.0.1:${CARGOWATCH_CLICKHOUSE_PORT:-9000}:9000"
@@ -23,7 +23,7 @@ services:
     profiles: [registry]
     environment:
       POSTGRES_DB: cargowatch
-      POSTGRES_USER: cargowatch
+      POSTGRES_USER: ${CARGOWATCH_POSTGRES_USER:-cargowatch}
       POSTGRES_PASSWORD: ${CARGOWATCH_POSTGRES_PASSWORD:-cargowatch-local}
     ports:
       - "127.0.0.1:${CARGOWATCH_POSTGRES_PORT:-5432}:5432"
@@ -38,9 +38,16 @@ services:
   broker:
     image: docker.io/library/nats:2.12-alpine
     profiles: [registry]
-    command: ["-js", "-sd", "/data"]
+    command:
+      - "-js"
+      - "-sd"
+      - "/data"
+      - "--user"
+      - "${CARGOWATCH_BROKER_USER:-root}"
+      - "--pass"
+      - "${CARGOWATCH_BROKER_PASSWORD:-password}"
     ports:
-      - "127.0.0.1:4222:4222"
+      - "127.0.0.1:${CARGOWATCH_BROKER_PORT:-4222}:4222"
     volumes:
       - broker-data:/data
 

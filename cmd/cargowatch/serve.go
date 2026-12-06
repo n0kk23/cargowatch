@@ -74,7 +74,10 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	}
 	group, groupCtx := errgroup.WithContext(ctx)
 	if brokerURL := os.Getenv("CARGOWATCH_BROKER_URL"); brokerURL != "" {
-		const grpcAddress = ":9090"
+		grpcAddress := os.Getenv("CARGOWATCH_GRPC_ADDR")
+		if grpcAddress == "" {
+			return errors.New("CARGOWATCH_BROKER_URL requires CARGOWATCH_GRPC_ADDR")
+		}
 		if registry == nil {
 			return errors.New("CARGOWATCH_BROKER_URL requires CARGOWATCH_POSTGRES_DSN")
 		}
