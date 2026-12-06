@@ -33,20 +33,22 @@ const (
 )
 
 type Event struct {
-	ID             string            `json:"id"`
-	OccurredAt     time.Time         `json:"occurredAt"`
-	ClusterID      string            `json:"clusterId"`
-	Node           string            `json:"node"`
-	Namespace      string            `json:"namespace,omitempty"`
-	Pod            string            `json:"pod,omitempty"`
-	PodUID         string            `json:"podUid,omitempty"`
-	Container      string            `json:"container,omitempty"`
-	ContainerID    string            `json:"containerId,omitempty"`
-	RequestedImage string            `json:"requestedImage,omitempty"`
-	ReportedImage  string            `json:"reportedImage,omitempty"`
-	ImageID        string            `json:"imageId,omitempty"`
-	PullPolicy     corev1.PullPolicy `json:"pullPolicy,omitempty"`
-	Kind           Kind              `json:"kind"`
-	Source         Source            `json:"source"`
-	Origin         Origin            `json:"origin"`
+	ID               string            `json:"id"`
+	OccurredAt       time.Time         `json:"occurredAt"`
+	LastObservedAt   *time.Time        `json:"lastObservedAt,omitempty"`
+	ObservationCount int32             `json:"observationCount,omitempty"`
+	ClusterID        string            `json:"clusterId"`
+	Node             string            `json:"node"`
+	Namespace        string            `json:"namespace,omitempty"`
+	Pod              string            `json:"pod,omitempty"`
+	PodUID           string            `json:"podUid,omitempty"`
+	Container        string            `json:"container,omitempty"`
+	ContainerID      string            `json:"containerId,omitempty"`
+	RequestedImage   string            `json:"requestedImage,omitempty"`
+	ReportedImage    string            `json:"reportedImage,omitempty"`
+	ImageID          string            `json:"imageId,omitempty"`
+	PullPolicy       corev1.PullPolicy `json:"pullPolicy,omitempty"`
+	Kind             Kind              `json:"kind"`
+	Source           Source            `json:"source"`
+	Origin           Origin            `json:"origin"`
 }

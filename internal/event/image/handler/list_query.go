@@ -33,7 +33,8 @@ func parseListQuery(r *http.Request) (image.Query, error) {
 	if err != nil {
 		return image.Query{}, err
 	}
-	if after != nil && (after.ClusterID == "" || after.Node == "" || after.Source == "" || after.ID == "") {
+	if after != nil && (after.ClusterID == "" || after.Source == "" || after.ID == "" ||
+		(after.Node == "" && after.Source != image.Kubelet)) {
 		return image.Query{}, errors.New("invalid cursor")
 	}
 
