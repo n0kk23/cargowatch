@@ -62,7 +62,7 @@ func TestCollectImagesFromKubernetes(t *testing.T) {
 	store := &collectStore{observed: make(chan []image.Event, 2)}
 	images := imageservice.New(store)
 	ingest := func(ctx context.Context, input observation.Input) error {
-		if len(input.Pod.Spec.Containers[0].Env) != 0 {
+		if input.Pod != nil && len(input.Pod.Spec.Containers[0].Env) != 0 {
 			t.Error("pod snapshot includes environment variables")
 		}
 		scope := eventmodel.Cluster{OrganizationID: "organization", ClusterID: "cluster"}

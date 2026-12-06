@@ -14,7 +14,6 @@ import (
 	"k8s.io/apimachinery/pkg/fields"
 	coreinformers "k8s.io/client-go/informers/core/v1"
 	"k8s.io/client-go/kubernetes"
-	corelisters "k8s.io/client-go/listers/core/v1"
 	"k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/util/workqueue"
 
@@ -41,7 +40,6 @@ func Run(
 			options.FieldSelector = fields.OneTermEqualSelector("involvedObject.kind", "Pod").String()
 		},
 	)
-	podLister := corelisters.NewPodLister(pods.GetIndexer())
 
 	if err := pods.SetTransform(func(obj any) (any, error) {
 		pod, ok := obj.(*corev1.Pod)
@@ -107,7 +105,7 @@ func Run(
 		if shutdown {
 			return nil
 		}
-		process(ctx, queue, input, podLister, ingest, logger)
+		process(ctx, queue, input, ingest, logger)
 	}
 	return nil
 }
@@ -116,32 +114,10 @@ func process(
 	ctx context.Context,
 	queue workqueue.TypedRateLimitingInterface[*observation.Input],
 	input *observation.Input,
-	pods corelisters.PodLister,
 	ingest func(context.Context, observation.Input) error,
 	logger *zap.Logger,
 ) {
 	defer queue.Done(input)
-
-	if input.Pod == nil {
-		ref := input.Events[0].InvolvedObject
-		pod, err := pods.Pods(ref.Namespace).Get(ref.Name)
-		if err != nil || pod.UID != ref.UID || pod.Spec.NodeName == "" {
-			if queue.NumRequeues(input) < 10 {
-				queue.AddRateLimited(input)
-			} else {
-				queue.Forget(input)
-				logger.Warn(
-					"image event has no matching scheduled pod",
-					zap.String("namespace", ref.Namespace),
-					zap.String("pod", ref.Name),
-					zap.String("uid", string(ref.UID)),
-				)
-			}
-			return
-		}
-		// Keep the matched snapshot for retries even if the pod disappears.
-		input.Pod = pod
-	}
 
 	err := ingest(ctx, *input)
 	if err != nil && ctx.Err() == nil {

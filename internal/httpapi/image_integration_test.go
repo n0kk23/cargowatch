@@ -52,6 +52,7 @@ func checkImageAudit(
 	cache := corev1.Event{
 		InvolvedObject: corev1.ObjectReference{
 			Kind:      "Pod",
+			Name:      pod.Name,
 			UID:       pod.UID,
 			Namespace: pod.Namespace,
 			FieldPath: "spec.containers{app}",
