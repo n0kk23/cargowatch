@@ -19,6 +19,7 @@ type matchStore struct {
 	competing       bool
 	processSearch   exec.Search
 	competingSearch exec.Search
+	completedAfter  time.Time
 }
 
 func (store *matchStore) FindAccessEvent(context.Context, string, string, string) (audit.Event, error) {
@@ -30,8 +31,9 @@ func (store *matchStore) FindExecProcesses(_ context.Context, search exec.Search
 	return store.candidates, nil
 }
 
-func (store *matchStore) HasCompetingExec(_ context.Context, _ string, search exec.Search) (bool, error) {
+func (store *matchStore) HasCompetingExec(_ context.Context, _ string, search exec.Search, completedAfter time.Time) (bool, error) {
 	store.competingSearch = search
+	store.completedAfter = completedAfter
 	return store.competing, nil
 }
 
@@ -81,7 +83,7 @@ func TestFindMarksCompetingRequestsAmbiguous(t *testing.T) {
 	}
 	competing := store.competingSearch
 	if competing.Container != "app" || !competing.From.Equal(processTime.Add(-10*time.Second)) ||
-		!competing.Through.Equal(processTime.Add(time.Second)) {
+		!competing.Through.Equal(processTime.Add(time.Second)) || !store.completedAfter.Equal(processTime.Add(-time.Second)) {
 		t.Fatalf("unexpected competing request search: %+v", competing)
 	}
 }
