@@ -16,7 +16,9 @@ sql:
         query_parameter_limit: 0
   - engine: "postgresql"
     schema: "internal/clusterregistry/sql/migrations"
-    queries: "internal/clusterregistry/sql/clusters.sql"
+    queries:
+      - "internal/clusterregistry/sql/clusters.sql"
+      - "internal/clusterregistry/sql/agents.sql"
     gen:
       go:
         package: "queries"
