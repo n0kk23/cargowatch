@@ -15,13 +15,14 @@ sql:
         emit_empty_slices: true
         query_parameter_limit: 0
   - engine: "postgresql"
-    schema: "internal/clusterregistry/sql/migrations"
+    schema: "internal/postgres/sql/migrations"
     queries:
-      - "internal/clusterregistry/sql/clusters.sql"
-      - "internal/clusterregistry/sql/agents.sql"
+      - "internal/postgres/sql/organizations.sql"
+      - "internal/postgres/sql/clusters.sql"
+      - "internal/postgres/sql/agents.sql"
     gen:
       go:
         package: "queries"
-        out: "internal/clusterregistry/queries"
+        out: "internal/postgres/queries"
         sql_package: "database/sql"
         emit_empty_slices: true

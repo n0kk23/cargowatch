@@ -10,11 +10,6 @@ import (
 	"cargowatch/internal/event"
 )
 
-type EventPage[T any] struct {
-	Items      []T    `json:"items"`
-	NextCursor string `json:"nextCursor,omitempty"`
-}
-
 func ParsePageLimit(raw string) (int, error) {
 	if raw == "" {
 		return 100, nil

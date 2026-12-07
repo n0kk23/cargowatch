@@ -1,15 +1,15 @@
 //go:build integration
 
-package clusterregistry_test
+package postgres_test
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,11 +19,13 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 
-	"cargowatch/internal/clusterregistry"
+	"cargowatch/internal/cluster"
 	"cargowatch/internal/event/audit"
 	auditservice "cargowatch/internal/event/audit/service"
 	"cargowatch/internal/httpapi"
 	"cargowatch/internal/httpx"
+	"cargowatch/internal/organization"
+	"cargowatch/internal/postgres"
 	"cargowatch/internal/testpayload"
 )
 
@@ -64,22 +66,25 @@ func TestPostgresClusterOrganizations(t *testing.T) {
 	}
 	dsn := connectionString(endpoint)
 	for range 2 {
-		if err := clusterregistry.Migrate(ctx, dsn); err != nil {
+		if err := postgres.Migrate(ctx, dsn); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	registry, err := clusterregistry.Open(dsn)
+	db, err := postgres.Open(dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = registry.Close() })
+	t.Cleanup(func() { _ = db.Close() })
+	organizations := postgres.NewOrganizationStore(db)
+	clusters := postgres.NewClusterStore(db)
+	agents := postgres.NewAgentStore(db)
 
-	firstOrganization, err := registry.CreateOrganization(ctx)
+	firstOrganization, err := organizations.CreateOrganization(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	initialCluster, err := registry.CreateCluster(ctx, firstOrganization.ID)
+	initialCluster, err := clusters.CreateCluster(ctx, firstOrganization.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,9 +94,10 @@ func TestPostgresClusterOrganizations(t *testing.T) {
 	const organizationsPath = "/v1/organizations"
 	const missingOrg = "00000000-0000-0000-0000-000000000012"
 	router := httpapi.New(httpapi.Config{
-		Registry:                registry,
+		Organizations:           organizations,
+		Clusters:                clusters,
 		RegistryAuth:            httpapi.RegistryAuthStub{},
-		FindClusterOrganization: registry.FindEnabledClusterOrganization,
+		FindClusterOrganization: clusters.FindEnabledClusterOrganization,
 		Audit:                   auditservice.New(auditHistory{organizationID: firstOrg, clusterID: firstCluster}),
 	})
 
@@ -106,57 +112,66 @@ func TestPostgresClusterOrganizations(t *testing.T) {
 		return response
 	}
 
+	listClusters := func(path string) []cluster.Cluster {
+		t.Helper()
+
+		response := request(http.MethodGet, path, "", http.StatusOK)
+		var items []cluster.Cluster
+		if err := json.Unmarshal(response.Body.Bytes(), &items); err != nil {
+			t.Fatal(err)
+		}
+		return items
+	}
+
 	request(http.MethodPost, organizationsPath+"/"+missingOrg+"/clusters", "", http.StatusNotFound)
 
 	organizationResponse := request(http.MethodPost, organizationsPath, "", http.StatusCreated)
-	var organization clusterregistry.Organization
-	if err := json.Unmarshal(organizationResponse.Body.Bytes(), &organization); err != nil {
+	var registeredOrganization organization.Organization
+	if err := json.Unmarshal(organizationResponse.Body.Bytes(), &registeredOrganization); err != nil {
 		t.Fatal(err)
 	}
-	if organization.ID == uuid.Nil || organization.ID.Version() != 4 {
-		t.Fatalf("expected a generated v4 organization UUID, got %s", organization.ID)
+	if registeredOrganization.ID == uuid.Nil || registeredOrganization.ID.Version() != 4 {
+		t.Fatalf("expected a generated v4 organization UUID, got %s", registeredOrganization.ID)
 	}
-	if organization.Version != 1 || organization.CreatedAt.IsZero() || !organization.UpdatedAt.Equal(organization.CreatedAt) {
-		t.Fatalf("unexpected organization metadata: %+v", organization)
+	if registeredOrganization.Version != 1 || registeredOrganization.CreatedAt.IsZero() || !registeredOrganization.UpdatedAt.Equal(registeredOrganization.CreatedAt) {
+		t.Fatalf("unexpected organization metadata: %+v", registeredOrganization)
 	}
-	secondOrg := organization.ID.String()
+	secondOrg := registeredOrganization.ID.String()
 	secondClusterPath := organizationsPath + "/" + secondOrg + "/clusters"
+	if items := listClusters(secondClusterPath); items == nil || len(items) != 0 {
+		t.Fatalf("expected an empty list for the new organization, got %+v", items)
+	}
 	created := request(http.MethodPost, secondClusterPath, "", http.StatusCreated)
-	var cluster clusterregistry.Cluster
-	if err := json.Unmarshal(created.Body.Bytes(), &cluster); err != nil {
+	var registeredCluster cluster.Cluster
+	if err := json.Unmarshal(created.Body.Bytes(), &registeredCluster); err != nil {
 		t.Fatal(err)
 	}
-	if cluster.OrganizationID.String() != secondOrg || cluster.ID == uuid.Nil || cluster.ID.Version() != 4 {
-		t.Fatalf("expected a generated v4 UUID and organization %s, got %+v", secondOrg, cluster)
+	if registeredCluster.OrganizationID.String() != secondOrg || registeredCluster.ID == uuid.Nil || registeredCluster.ID.Version() != 4 {
+		t.Fatalf("expected a generated v4 UUID and organization %s, got %+v", secondOrg, registeredCluster)
 	}
-	if !cluster.IsEnabled || cluster.Version != 1 || cluster.CreatedAt.IsZero() || !cluster.UpdatedAt.Equal(cluster.CreatedAt) {
-		t.Fatalf("unexpected cluster metadata: %+v", cluster)
+	if !registeredCluster.IsEnabled || registeredCluster.Version != 1 || registeredCluster.CreatedAt.IsZero() || !registeredCluster.UpdatedAt.Equal(registeredCluster.CreatedAt) {
+		t.Fatalf("unexpected cluster metadata: %+v", registeredCluster)
 	}
-	secondCluster := cluster.ID.String()
-	db, err := sql.Open("pgx", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	secondCluster := registeredCluster.ID.String()
 
 	firstAgent := uuid.MustParse("00000000-0000-0000-0000-000000000101")
 	secondAgent := uuid.MustParse("00000000-0000-0000-0000-000000000102")
 	if _, err := db.ExecContext(ctx, `INSERT INTO ingest_agents (id, cluster_id) VALUES ($1, $2), ($3, $4)`,
-		firstAgent, initialCluster.ID, secondAgent, cluster.ID); err != nil {
+		firstAgent, initialCluster.ID, secondAgent, registeredCluster.ID); err != nil {
 		t.Fatal(err)
 	}
 	checkAgent := func(id, wantOrganization, wantCluster uuid.UUID) {
 		t.Helper()
-		gotOrganization, gotCluster, err := registry.FindEnabledAgentScope(ctx, id)
+		gotOrganization, gotCluster, err := agents.FindEnabledAgentScope(ctx, id)
 		if err != nil || gotOrganization != wantOrganization || gotCluster != wantCluster {
 			t.Fatalf("agent %s: got (%s, %s, %v), want (%s, %s)", id, gotOrganization, gotCluster, err, wantOrganization, wantCluster)
 		}
 	}
 	checkAgent(firstAgent, firstOrganization.ID, initialCluster.ID)
-	checkAgent(secondAgent, organization.ID, cluster.ID)
+	checkAgent(secondAgent, registeredOrganization.ID, registeredCluster.ID)
 	checkAgent(uuid.Nil, uuid.Nil, uuid.Nil)
 
-	protected := httpapi.New(httpapi.Config{Registry: registry, RegistryAuth: denyRegistry{}})
+	protected := httpapi.New(httpapi.Config{Organizations: organizations, Clusters: clusters, RegistryAuth: denyRegistry{}})
 	for _, path := range []string{organizationsPath, secondClusterPath} {
 		protectedResponse := httptest.NewRecorder()
 		protected.ServeHTTP(protectedResponse, httptest.NewRequest(http.MethodPost, path, nil))
@@ -168,7 +183,7 @@ func TestPostgresClusterOrganizations(t *testing.T) {
 	checkOrganization := func(cluster, want string) {
 		t.Helper()
 
-		got, err := registry.FindEnabledClusterOrganization(ctx, cluster)
+		got, err := clusters.FindEnabledClusterOrganization(ctx, cluster)
 		if err != nil || got != want {
 			t.Fatalf("cluster %s: organization = %q, want %q, error = %v", cluster, got, want, err)
 		}
@@ -178,14 +193,10 @@ func TestPostgresClusterOrganizations(t *testing.T) {
 	checkOrganization(secondCluster, secondOrg)
 	checkOrganization("invalid", "")
 
-	checkList := func(path, organizationID, clusterID string, enabled bool, version int64) clusterregistry.Cluster {
+	checkList := func(path, organizationID, clusterID string, enabled bool, version int64) cluster.Cluster {
 		t.Helper()
 
-		response := request(http.MethodGet, path, "", http.StatusOK)
-		var clusters []clusterregistry.Cluster
-		if err := json.Unmarshal(response.Body.Bytes(), &clusters); err != nil {
-			t.Fatal(err)
-		}
+		clusters := listClusters(path)
 		if len(clusters) != 1 {
 			t.Fatalf("expected one cluster, got %+v", clusters)
 		}
@@ -213,7 +224,7 @@ func TestPostgresClusterOrganizations(t *testing.T) {
 	request(http.MethodPatch, firstClusterPath, `{"isEnabled":false,"version":1}`, http.StatusNoContent)
 	request(http.MethodPatch, firstClusterPath, `{"isEnabled":true,"version":1}`, http.StatusConflict)
 	checkAgent(firstAgent, uuid.Nil, uuid.Nil)
-	checkAgent(secondAgent, organization.ID, cluster.ID)
+	checkAgent(secondAgent, registeredOrganization.ID, registeredCluster.ID)
 	checkOrganization(firstCluster, "")
 	checkOrganization(secondCluster, secondOrg)
 	disabled := checkList(firstClustersPath, firstOrg, firstCluster, false, 2)
@@ -264,6 +275,18 @@ func TestPostgresClusterOrganizations(t *testing.T) {
 		t.Fatalf("concurrent updates: want one success and one conflict, got %v", statuses)
 	}
 	checkList(firstClustersPath, firstOrg, firstCluster, false, 4)
+
+	additionalCluster, err := clusters.CreateCluster(ctx, firstOrganization.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := listClusters(firstClustersPath)
+	if len(items) != 2 ||
+		!slices.ContainsFunc(items, func(item cluster.Cluster) bool { return item.ID == initialCluster.ID }) ||
+		!slices.ContainsFunc(items, func(item cluster.Cluster) bool { return item.ID == additionalCluster.ID }) {
+		t.Fatalf("expected both clusters for organization %s, got %+v", firstOrg, items)
+	}
+	checkList(secondClusterPath, secondOrg, secondCluster, true, 1)
 }
 
 type auditHistory struct {

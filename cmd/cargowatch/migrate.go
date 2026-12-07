@@ -8,8 +8,8 @@ import (
 	"os"
 	"time"
 
-	"cargowatch/internal/clusterregistry"
 	"cargowatch/internal/eventstore"
+	"cargowatch/internal/postgres"
 )
 
 func migrate(args []string, diagnostics io.Writer) error {
@@ -29,7 +29,7 @@ func migrate(args []string, diagnostics io.Writer) error {
 		return err
 	}
 	if dsn := os.Getenv("CARGOWATCH_POSTGRES_DSN"); dsn != "" {
-		return clusterregistry.Migrate(ctx, dsn)
+		return postgres.Migrate(ctx, dsn)
 	}
 	return nil
 }

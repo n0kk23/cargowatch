@@ -40,23 +40,6 @@ func (q *Queries) CreateCluster(ctx context.Context, organizationID uuid.UUID) (
 	return i, err
 }
 
-const createOrganization = `-- name: CreateOrganization :one
-INSERT INTO organizations DEFAULT VALUES
-RETURNING id, version, created_at, updated_at
-`
-
-func (q *Queries) CreateOrganization(ctx context.Context) (Organization, error) {
-	row := q.db.QueryRowContext(ctx, createOrganization)
-	var i Organization
-	err := row.Scan(
-		&i.ID,
-		&i.Version,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const findEnabledClusterOrganization = `-- name: FindEnabledClusterOrganization :one
 SELECT organization_id::text AS organization_id
 FROM kubernetes_clusters

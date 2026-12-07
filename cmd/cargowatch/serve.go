@@ -14,7 +14,6 @@ import (
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
 
-	"cargowatch/internal/clusterregistry"
 	auditservice "cargowatch/internal/event/audit/service"
 	execservice "cargowatch/internal/event/exec/service"
 	imageservice "cargowatch/internal/event/image/service"
@@ -23,6 +22,7 @@ import (
 	"cargowatch/internal/httpapi"
 	"cargowatch/internal/ingest"
 	"cargowatch/internal/ingest/nats"
+	"cargowatch/internal/postgres"
 )
 
 func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
@@ -54,16 +54,20 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	var registry *clusterregistry.Postgres
+	var agents ingest.AgentRegistry
 	if dsn := os.Getenv("CARGOWATCH_POSTGRES_DSN"); dsn != "" {
-		registry, err = clusterregistry.Open(dsn)
+		registryDB, err := postgres.Open(dsn)
 		if err != nil {
 			return err
 		}
-		defer func() { _ = registry.Close() }()
-		config.FindClusterOrganization = registry.FindEnabledClusterOrganization
-		config.Registry = registry
+		defer func() { _ = registryDB.Close() }()
+
+		clusters := postgres.NewClusterStore(registryDB)
+		config.Organizations = postgres.NewOrganizationStore(registryDB)
+		config.Clusters = clusters
+		config.FindClusterOrganization = clusters.FindEnabledClusterOrganization
 		config.RegistryAuth = httpapi.RegistryAuthStub{}
+		agents = postgres.NewAgentStore(registryDB)
 	}
 
 	server := http.Server{
@@ -79,7 +83,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		if grpcAddress == "" {
 			return errors.New("CARGOWATCH_BROKER_URL requires CARGOWATCH_GRPC_ADDR")
 		}
-		if registry == nil {
+		if agents == nil {
 			return errors.New("CARGOWATCH_BROKER_URL requires CARGOWATCH_POSTGRES_DSN")
 		}
 
@@ -98,7 +102,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 			CertificatePath: os.Getenv("CARGOWATCH_GRPC_CERT"),
 			KeyPath:         os.Getenv("CARGOWATCH_GRPC_KEY"),
 			ClientCAPath:    os.Getenv("CARGOWATCH_GRPC_CLIENT_CA"),
-		}, registry, broker, logger)
+		}, agents, broker, logger)
 		if err != nil {
 			return err
 		}

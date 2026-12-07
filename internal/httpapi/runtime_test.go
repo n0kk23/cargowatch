@@ -15,7 +15,7 @@ import (
 	"sigs.k8s.io/randfill"
 
 	"cargowatch/internal/event/process"
-	"cargowatch/internal/event/process/service"
+	processhandler "cargowatch/internal/event/process/handler"
 	runtimeparser "cargowatch/internal/event/process/tetragon"
 	"cargowatch/internal/httpx"
 	"cargowatch/internal/testpayload"
@@ -106,7 +106,7 @@ func TestRuntimeWebhook(t *testing.T) {
 				t.Fatalf("status = %d, writes = %d, want %d and %d", response.Code, calls, tt.status, tt.calls)
 			}
 			if tt.status == http.StatusOK || tt.status == http.StatusBadRequest {
-				var result service.IngestResult
+				var result processhandler.IngestResponse
 				if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 					t.Fatal(err)
 				}

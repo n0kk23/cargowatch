@@ -3,10 +3,6 @@ SELECT organization_id::text AS organization_id
 FROM kubernetes_clusters
 WHERE id = $1 AND is_enabled;
 
--- name: CreateOrganization :one
-INSERT INTO organizations DEFAULT VALUES
-RETURNING id, version, created_at, updated_at;
-
 -- name: CreateCluster :one
 INSERT INTO kubernetes_clusters (organization_id) VALUES ($1)
 RETURNING id, organization_id, is_enabled, version, created_at, updated_at;

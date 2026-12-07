@@ -1,0 +1,81 @@
+package handler
+
+import (
+	"errors"
+	"net/http"
+
+	"cargowatch/internal/event"
+	"cargowatch/internal/event/image"
+	"cargowatch/internal/event/image/service"
+	"cargowatch/internal/httpx"
+)
+
+func Ingest(svc *service.Service, cluster event.Cluster) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		err := svc.Ingest(r.Context(), cluster, http.MaxBytesReader(w, r.Body, httpx.MaxWebhookBytes))
+		switch {
+		case err == nil:
+			w.WriteHeader(http.StatusNoContent)
+		case errors.Is(err, event.ErrInvalidPayload):
+			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+				httpx.WriteError(w, http.StatusRequestEntityTooLarge, "image observation is too large")
+				return
+			}
+			httpx.WriteError(w, http.StatusBadRequest, "invalid image observation")
+		default:
+			httpx.WriteError(w, http.StatusServiceUnavailable, "event store unavailable")
+		}
+	}
+}
+
+func List(svc *service.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		query, err := parseListQuery(r)
+		if err != nil {
+			httpx.WriteError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+
+		page, err := svc.List(r.Context(), query)
+		if err != nil {
+			httpx.WriteError(w, http.StatusServiceUnavailable, "event store unavailable")
+			return
+		}
+		httpx.WriteEventPage(w, page)
+	}
+}
+
+func parseListQuery(r *http.Request) (image.Query, error) {
+	params := r.URL.Query()
+	query := image.Query{
+		OrganizationID: r.PathValue("organization_id"),
+		ClusterID:      params.Get("cluster_id"),
+		Node:           params.Get("node"),
+		PodUID:         params.Get("pod_uid"),
+		ImageID:        params.Get("image_id"),
+		Kind:           image.Kind(params.Get("kind")),
+	}
+
+	limit, err := httpx.ParsePageLimit(params.Get("limit"))
+	if err != nil {
+		return image.Query{}, err
+	}
+	switch query.Kind {
+	case "", image.Used, image.Pulled, image.PullFailed, image.Cached, image.Imported:
+	default:
+		return image.Query{}, errors.New("invalid image event kind")
+	}
+
+	after, err := httpx.DecodeCursor[image.Key](params.Get("cursor"))
+	if err != nil {
+		return image.Query{}, err
+	}
+	if after != nil && (after.ClusterID == "" || after.Source == "" || after.ID == "" ||
+		(after.Node == "" && after.Source != image.Kubelet)) {
+		return image.Query{}, errors.New("invalid cursor")
+	}
+
+	query.Limit = limit
+	query.After = after
+	return query, nil
+}

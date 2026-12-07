@@ -24,12 +24,6 @@ func New(store Store) *Service {
 	return &Service{store: store}
 }
 
-type IngestResult struct {
-	Accepted int                  `json:"accepted"`
-	Filtered int                  `json:"filtered"`
-	Rejected []tetragon.Rejection `json:"rejected"`
-}
-
 func (s *Service) Ingest(ctx context.Context, cluster event.Cluster, input io.Reader, maxLineBytes int) (IngestResult, error) {
 	batch, err := tetragon.Read(input, cluster.ClusterID, maxLineBytes)
 	if err != nil {

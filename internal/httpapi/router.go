@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
-	registryhandler "cargowatch/internal/clusterregistry/handler"
+	clusterhandler "cargowatch/internal/cluster/handler"
 	"cargowatch/internal/event"
 	audithandler "cargowatch/internal/event/audit/handler"
 	auditservice "cargowatch/internal/event/audit/service"
@@ -21,6 +21,7 @@ import (
 	processhandler "cargowatch/internal/event/process/handler"
 	processservice "cargowatch/internal/event/process/service"
 	"cargowatch/internal/httpx"
+	organizationhandler "cargowatch/internal/organization/handler"
 )
 
 type AuthMiddleware interface {
@@ -46,7 +47,8 @@ type Config struct {
 	ExecMatcher             *execservice.Matcher
 	CheckReady              func(context.Context) error
 	Auth                    AuthMiddleware
-	Registry                registryhandler.Registry
+	Organizations           organizationhandler.Creator
+	Clusters                clusterhandler.Registry
 	RegistryAuth            RegistryAuthMiddleware
 	FindClusterOrganization func(context.Context, string) (string, error)
 }
@@ -83,12 +85,16 @@ func New(config Config) http.Handler {
 		if config.ExecMatcher != nil {
 			readRoutes.Get("/organizations/{organization_id}/events/{audit_id}/runtime", exechandler.Find(config.ExecMatcher))
 		}
-		if config.Registry != nil && config.RegistryAuth != nil {
+		if config.RegistryAuth != nil {
 			operator := v1.With(config.RegistryAuth.ProtectRegistry)
-			operator.Post("/organizations", registryhandler.CreateOrganization(config.Registry))
-			operator.Post("/organizations/{organization_id}/clusters", registryhandler.CreateCluster(config.Registry))
-			operator.Get("/organizations/{organization_id}/clusters", registryhandler.ListClusters(config.Registry))
-			operator.Patch("/organizations/{organization_id}/clusters/{cluster_id}", registryhandler.UpdateCluster(config.Registry))
+			if config.Organizations != nil {
+				operator.Post("/organizations", organizationhandler.Create(config.Organizations))
+			}
+			if config.Clusters != nil {
+				operator.Post("/organizations/{organization_id}/clusters", clusterhandler.Create(config.Clusters))
+				operator.Get("/organizations/{organization_id}/clusters", clusterhandler.List(config.Clusters))
+				operator.Patch("/organizations/{organization_id}/clusters/{cluster_id}", clusterhandler.Update(config.Clusters))
+			}
 		}
 		if config.FindClusterOrganization != nil {
 			ingestRoutes.Post("/ingest/{cluster_id}/kubernetes-audit", ingest(config.FindClusterOrganization, func(cluster event.Cluster) http.HandlerFunc {
