@@ -8,6 +8,8 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
+
+	"cargowatch/internal/postgres/queries"
 )
 
 //go:embed sql/migrations/*.sql
@@ -15,6 +17,10 @@ var migrationFiles embed.FS
 
 func Open(dsn string) (*sql.DB, error) {
 	return sql.Open("pgx", dsn)
+}
+
+func CheckRegistry(ctx context.Context, db *sql.DB) error {
+	return queries.New(db).CheckRegistry(ctx)
 }
 
 func Migrate(ctx context.Context, dsn string) error {

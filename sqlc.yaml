@@ -20,6 +20,7 @@ sql:
       - "internal/postgres/sql/organizations.sql"
       - "internal/postgres/sql/clusters.sql"
       - "internal/postgres/sql/agents.sql"
+      - "internal/postgres/sql/readiness.sql"
     gen:
       go:
         package: "queries"

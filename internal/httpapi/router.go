@@ -46,6 +46,8 @@ type Config struct {
 	Images                  *imageservice.Service
 	ExecMatcher             *execservice.Matcher
 	CheckReady              func(context.Context) error
+	CheckRegistry           func(context.Context) error
+	CheckBroker             func(context.Context) error
 	Auth                    AuthMiddleware
 	Organizations           organizationhandler.Creator
 	Clusters                clusterhandler.Registry
@@ -59,16 +61,7 @@ func New(config Config) http.Handler {
 	router.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	router.Get("/readyz", func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-
-		if err := config.CheckReady(ctx); err != nil {
-			httpx.WriteError(w, http.StatusServiceUnavailable, "event store unavailable")
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-	})
+	router.Get("/readyz", readiness(config))
 
 	router.Route("/v1", func(v1 chi.Router) {
 		readRoutes, ingestRoutes := v1.With(requireOrganization), v1

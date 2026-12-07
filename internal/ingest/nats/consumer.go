@@ -63,6 +63,14 @@ func (p *Broker) OpenConsumer(ctx context.Context) (*Consumer, error) {
 	return &Consumer{client: p.client, stream: stream, consumer: consumer}, nil
 }
 
+func (c *Consumer) Check(ctx context.Context) error {
+	if _, err := c.consumer.Info(ctx); err != nil {
+		return err
+	}
+	_, err := c.client.Stream(ctx, quarantineStream)
+	return err
+}
+
 func (c *Consumer) Run(ctx context.Context, process func(context.Context, *ingestv1.AcceptedBatch) error, logger *zap.Logger) error {
 	messages, err := c.consumer.Messages(jetstream.PullMaxMessages(1), jetstream.WithMessagesErrOnMissingHeartbeat(false))
 	if err != nil {

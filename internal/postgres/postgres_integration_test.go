@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/client"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 
@@ -65,17 +66,51 @@ func TestPostgresClusterOrganizations(t *testing.T) {
 		t.Fatal(err)
 	}
 	dsn := connectionString(endpoint)
-	for range 2 {
-		if err := postgres.Migrate(ctx, dsn); err != nil {
-			t.Fatal(err)
-		}
-	}
-
 	db, err := postgres.Open(dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
+	probes := httpapi.New(httpapi.Config{
+		CheckReady:    func(context.Context) error { return nil },
+		CheckRegistry: func(ctx context.Context) error { return postgres.CheckRegistry(ctx, db) },
+	})
+	checkReady := func(want int) {
+		t.Helper()
+
+		response := httptest.NewRecorder()
+		probes.ServeHTTP(response, httptest.NewRequestWithContext(ctx, http.MethodGet, "/readyz", nil))
+		if response.Code != want {
+			t.Fatalf("readiness = %d, want %d, body = %s", response.Code, want, response.Body)
+		}
+	}
+
+	checkReady(http.StatusServiceUnavailable)
+	for range 2 {
+		if err := postgres.Migrate(ctx, dsn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkReady(http.StatusOK)
+
+	docker, err := testcontainers.NewDockerClientWithOpts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer docker.Close()
+
+	containerID := container.GetContainerID()
+	if _, err := docker.ContainerPause(ctx, containerID, client.ContainerPauseOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = docker.ContainerUnpause(ctx, containerID, client.ContainerUnpauseOptions{}) }()
+
+	checkReady(http.StatusServiceUnavailable)
+	if _, err := docker.ContainerUnpause(ctx, containerID, client.ContainerUnpauseOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	checkReady(http.StatusOK)
+
 	organizations := postgres.NewOrganizationStore(db)
 	clusters := postgres.NewClusterStore(db)
 	agents := postgres.NewAgentStore(db)

@@ -67,16 +67,10 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		config.Clusters = clusters
 		config.FindClusterOrganization = clusters.FindEnabledClusterOrganization
 		config.RegistryAuth = httpapi.RegistryAuthStub{}
+		config.CheckRegistry = func(ctx context.Context) error { return postgres.CheckRegistry(ctx, registryDB) }
 		agents = postgres.NewAgentStore(registryDB)
 	}
 
-	server := http.Server{
-		Addr:              *listen,
-		Handler:           httpapi.New(config),
-		ReadHeaderTimeout: 5 * time.Second,
-		WriteTimeout:      15 * time.Second,
-		IdleTimeout:       30 * time.Second,
-	}
 	group, groupCtx := errgroup.WithContext(ctx)
 	if brokerURL := os.Getenv("CARGOWATCH_BROKER_URL"); brokerURL != "" {
 		grpcAddress := os.Getenv("CARGOWATCH_GRPC_ADDR")
@@ -97,6 +91,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		if err != nil {
 			return err
 		}
+		config.CheckBroker = consumer.Check
 		transport, err := ingest.Open(groupCtx, ingest.Config{
 			Address:         grpcAddress,
 			CertificatePath: os.Getenv("CARGOWATCH_GRPC_CERT"),
@@ -112,6 +107,13 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		group.Go(func() error { return consumer.Run(groupCtx, processor.Process, logger) })
 	}
 
+	server := http.Server{
+		Addr:              *listen,
+		Handler:           httpapi.New(config),
+		ReadHeaderTimeout: 5 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       30 * time.Second,
+	}
 	logger.Info("Starting CargoWatch HTTP server", zap.String("address", *listen))
 	group.Go(func() error { return runServer(groupCtx, &server) })
 	return group.Wait()
