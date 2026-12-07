@@ -11,7 +11,7 @@ import (
 )
 
 const checkImageEvents = `-- name: CheckImageEvents :one
-SELECT count() AS row_count FROM (SELECT organization_id FROM cargowatch_image_events LIMIT 0);
+SELECT count() AS row_count FROM (SELECT organization_id FROM cargowatch_image_observations LIMIT 0);
 `
 
 func (q *Queries) CheckImageEvents(ctx context.Context) (uint64, error) {
@@ -23,7 +23,7 @@ func (q *Queries) CheckImageEvents(ctx context.Context) (uint64, error) {
 
 const listImageEvents = `-- name: ListImageEvents :many
 SELECT payload
-FROM cargowatch_image_events FINAL
+FROM cargowatch_image_observations FINAL
 WHERE organization_id = {organization_id:String}
   AND ({filter_cluster:String} = '' OR cluster_id = {filter_cluster:String})
   AND ({filter_node:String} = '' OR node = {filter_node:String})
@@ -42,7 +42,8 @@ WHERE organization_id = {organization_id:String}
         AND node = {cursor_node:String} AND source = {cursor_source:String} AND event_id < {cursor_id:String})
   )
 ORDER BY occurred_us DESC, cluster_id DESC, node DESC, source DESC, event_id DESC
-LIMIT {page_limit:UInt64};
+LIMIT {page_limit:UInt64}
+SETTINGS optimize_move_to_prewhere_if_final = 0;
 `
 
 type ListImageEventsParams struct {

@@ -4,6 +4,10 @@
 
 package queries
 
+import (
+	"math/big"
+)
+
 type CargoAuditEvent struct {
 	RequestedUs int64
 	ClusterID   string
@@ -64,6 +68,23 @@ type CargowatchImageEvent struct {
 	ImageID        string
 	EventKind      string
 	Payload        string
+}
+
+type CargowatchImageObservation struct {
+	OrganizationID     string
+	OccurredUs         int64
+	ClusterID          string
+	Node               string
+	Source             string
+	EventID            string
+	PodUid             string
+	ImageID            string
+	EventKind          string
+	Payload            string
+	EventSource        string
+	EventNode          string
+	LastObservedNs     int64
+	ObservationVersion *big.Int
 }
 
 type CargowatchRuntimeEvent struct {

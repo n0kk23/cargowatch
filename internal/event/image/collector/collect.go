@@ -14,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/fields"
 	coreinformers "k8s.io/client-go/informers/core/v1"
 	"k8s.io/client-go/kubernetes"
+	corelisters "k8s.io/client-go/listers/core/v1"
 	"k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/util/workqueue"
 
@@ -31,6 +32,7 @@ func Run(
 	defer queue.ShutDown()
 
 	pods := coreinformers.NewTypedPodInformer(client, corev1.NamespaceAll, 0, nil)
+	podLister := corelisters.NewPodLister(pods.GetIndexer())
 	events := coreinformers.NewTypedFilteredEventInformer(
 		client,
 		corev1.NamespaceAll,
@@ -105,7 +107,7 @@ func Run(
 		if shutdown {
 			return nil
 		}
-		process(ctx, queue, input, ingest, logger)
+		process(ctx, queue, input, podLister, ingest, logger)
 	}
 	return nil
 }
@@ -114,10 +116,21 @@ func process(
 	ctx context.Context,
 	queue workqueue.TypedRateLimitingInterface[*observation.Input],
 	input *observation.Input,
+	pods corelisters.PodLister,
 	ingest func(context.Context, observation.Input) error,
 	logger *zap.Logger,
 ) {
 	defer queue.Done(input)
+
+	if input.Pod == nil && len(input.Events) == 1 && input.Events[0].Source.Host == "" {
+		ref := input.Events[0].InvolvedObject
+		pod, err := pods.Pods(ref.Namespace).Get(ref.Name)
+		if err == nil && pod.UID == ref.UID && pod.Spec.NodeName != "" {
+			snapshot := *pod
+			snapshot.Status = corev1.PodStatus{}
+			input.Pod = &snapshot
+		}
+	}
 
 	err := ingest(ctx, *input)
 	if err != nil && ctx.Err() == nil {

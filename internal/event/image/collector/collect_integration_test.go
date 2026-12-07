@@ -53,7 +53,7 @@ func TestCollectImagesFromKubernetes(t *testing.T) {
 		},
 		Reason:  "Pulled",
 		Message: `Successfully pulled image "busybox" in 1s`,
-		Source:  corev1.EventSource{Component: "kubelet", Host: pod.Spec.NodeName},
+		Source:  corev1.EventSource{Component: "kubelet"},
 	}
 	event.Name, event.Namespace, event.UID = "app.pull", pod.Namespace, "event-id"
 	event.CreationTimestamp = at
@@ -88,6 +88,9 @@ func TestCollectImagesFromKubernetes(t *testing.T) {
 			for _, record := range records {
 				if record.PodUID != string(pod.UID) {
 					t.Errorf("observed Pod UID %q, want %q", record.PodUID, pod.UID)
+				}
+				if record.Node != pod.Spec.NodeName {
+					t.Errorf("observed node %q, want %q", record.Node, pod.Spec.NodeName)
 				}
 				kinds = append(kinds, record.Kind)
 			}

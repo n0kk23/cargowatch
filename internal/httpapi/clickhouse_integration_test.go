@@ -71,11 +71,17 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	if _, err := provider.UpTo(ctx, 3); err != nil {
 		t.Fatal(err)
 	}
-	if err := provider.Close(); err != nil {
-		t.Fatal(err)
-	}
+	t.Cleanup(func() { _ = provider.Close() })
 	if err := db.Check(ctx); err == nil {
 		t.Fatal("unexpected readiness before the organization migration")
+	}
+
+	if _, err := provider.UpTo(ctx, 4); err != nil {
+		t.Fatal(err)
+	}
+	seedPreviousImageObservations(t, previous)
+	if err := db.Check(ctx); err == nil {
+		t.Fatal("unexpected readiness before the image observation migration")
 	}
 
 	for range 2 {
@@ -92,12 +98,12 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		t.Helper()
 		var versions uint64
 		if err := migrationDB.QueryRowContext(ctx,
-			"SELECT count() FROM goose_db_version WHERE version_id IN (1, 2, 3, 4)",
+			"SELECT count() FROM goose_db_version WHERE version_id IN (1, 2, 3, 4, 5)",
 		).Scan(&versions); err != nil {
 			t.Fatal(err)
 		}
-		if versions != 4 {
-			t.Fatalf("recorded migration versions = %d, want 4", versions)
+		if versions != 5 {
+			t.Fatalf("recorded migration versions = %d, want 5", versions)
 		}
 	}
 	checkMigrationVersions()
@@ -113,6 +119,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		CheckReady:  db.Check,
 	}
 	handler := New(config)
+	checkMigratedImageObservations(t, db)
 	for _, path := range []string{"/healthz", "/readyz", testOrganizationPath + "/events", testOrganizationPath + "/runtime/events", testOrganizationPath + "/images/events"} {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))

@@ -39,11 +39,16 @@ func appendKubeletEvents(records []image.Event, clusterID string, pod *corev1.Po
 		if occurred.IsZero() {
 			continue
 		}
+		node := event.Source.Host
+		if node == "" && pod != nil {
+			node = pod.Spec.NodeName
+		}
+
 		record := image.Event{
 			ID:               string(event.UID),
 			OccurredAt:       occurred.UTC(),
 			ClusterID:        clusterID,
-			Node:             event.Source.Host,
+			Node:             node,
 			Namespace:        ref.Namespace,
 			Pod:              ref.Name,
 			PodUID:           string(ref.UID),
