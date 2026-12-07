@@ -19,7 +19,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cilium/tetragon/api/v1/tetragon"
 	"github.com/google/uuid"
 	natsgo "github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -31,6 +30,7 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"sigs.k8s.io/randfill"
 
 	"cargowatch/internal/ingest/nats"
 	ingestv1 "cargowatch/internal/ingest/v1"
@@ -38,7 +38,7 @@ import (
 )
 
 func TestStreamDelivery(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
 
 	brokerEndpoint := containerEndpoint(t, ctx, "docker.io/library/nats:2.12-alpine", "4222/tcp",
@@ -96,11 +96,12 @@ func TestStreamDelivery(t *testing.T) {
 		t.Fatal("invalid test CA")
 	}
 
-	event := testpayload.ProcessExec("worker-a", time.Unix(1_800_000_000, 0), &tetragon.Process{ExecId: "exec-a"})
+	at := time.Date(2026, time.December, 7, 12, 0, 0, 0, time.UTC)
+	event := testpayload.NewAuditEvent(randfill.NewWithSeed(1), "audit-a", at, at.Add(time.Second))
 	batch := &ingestv1.Batch{
 		Id:      "00000000-0000-0000-0003-000000000001",
-		Source:  ingestv1.Source_SOURCE_TETRAGON,
-		Payload: []byte(testpayload.Tetragon(t, event)),
+		Source:  ingestv1.Source_SOURCE_KUBERNETES_AUDIT,
+		Payload: []byte(testpayload.Audit(t, event)),
 	}
 	a := openStream(t, ctx, replicaA, roots, firstCert)
 	checkReceipt(t, a, batch, false)
@@ -134,6 +135,17 @@ func TestStreamDelivery(t *testing.T) {
 	checkStreamError(t, b, distinct, codes.Unavailable)
 
 	checkStreamError(t, openStream(t, ctx, replicaB, roots, nil), batch, codes.Unavailable)
+	distinct.Source = ingestv1.Source_SOURCE_TETRAGON
+	checkStreamError(t, openStream(t, ctx, replicaB, roots, firstCert), distinct, codes.InvalidArgument)
+	distinct.Source = ingestv1.Source_SOURCE_CILIUM_HUBBLE
+	checkStreamError(t, openStream(t, ctx, replicaB, roots, firstCert), distinct, codes.InvalidArgument)
+
+	t.Run("audit persistence", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+		defer cancel()
+		stream := openStream(t, ctx, replicaB, roots, firstCert)
+		checkAuditPersistence(t, ctx, brokerURL, client, brokerStream, stream, batch, first, second)
+	})
 }
 
 type agentScope struct {

@@ -80,10 +80,8 @@ func validateBatch(batch *ingestv1.Batch) error {
 	if err != nil || id == uuid.Nil || id.String() != batch.GetId() {
 		return status.Error(codes.InvalidArgument, "batch ID must be a canonical nonzero UUID")
 	}
-	switch batch.GetSource() {
-	case ingestv1.Source_SOURCE_KUBERNETES_AUDIT, ingestv1.Source_SOURCE_TETRAGON, ingestv1.Source_SOURCE_CILIUM_HUBBLE:
-	default:
-		return status.Error(codes.InvalidArgument, "unsupported source")
+	if batch.GetSource() != ingestv1.Source_SOURCE_KUBERNETES_AUDIT {
+		return status.Error(codes.InvalidArgument, "only Kubernetes Audit batches are supported")
 	}
 	if len(batch.GetPayload()) == 0 {
 		return status.Error(codes.InvalidArgument, "empty payload")

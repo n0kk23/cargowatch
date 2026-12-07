@@ -135,6 +135,7 @@ func (x *Batch) GetPayload() []byte {
 	return nil
 }
 
+// Receipt confirms that JetStream accepted the batch. Processing is asynchronous.
 type Receipt struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`

@@ -89,6 +89,10 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		}
 		defer broker.Close()
 
+		consumer, err := broker.OpenConsumer(groupCtx)
+		if err != nil {
+			return err
+		}
 		transport, err := ingest.Open(groupCtx, ingest.Config{
 			Address:         grpcAddress,
 			CertificatePath: os.Getenv("CARGOWATCH_GRPC_CERT"),
@@ -100,6 +104,8 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		}
 		logger.Info("Starting CargoWatch gRPC ingest", zap.String("address", grpcAddress))
 		group.Go(func() error { return transport.Run(groupCtx) })
+		processor := ingest.NewProcessor(config.Audit)
+		group.Go(func() error { return consumer.Run(groupCtx, processor.Process, logger) })
 	}
 
 	logger.Info("Starting CargoWatch HTTP server", zap.String("address", *listen))

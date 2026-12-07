@@ -1,0 +1,301 @@
+//go:build integration
+
+package ingest
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	natsgo "github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
+	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/modules/clickhouse"
+	"github.com/testcontainers/testcontainers-go/wait"
+	"go.uber.org/zap"
+	"google.golang.org/protobuf/proto"
+
+	"cargowatch/internal/event/audit"
+	auditservice "cargowatch/internal/event/audit/service"
+	"cargowatch/internal/eventstore"
+	"cargowatch/internal/httpapi"
+	"cargowatch/internal/httpx"
+	"cargowatch/internal/ingest/nats"
+	ingestv1 "cargowatch/internal/ingest/v1"
+)
+
+func TestConsumeLegacyStream(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+
+	endpoint := containerEndpoint(t, ctx, "docker.io/library/nats:2.12-alpine", "4222/tcp",
+		testcontainers.WithCmd("-js"),
+		testcontainers.WithWaitStrategy(wait.ForLog("Server is ready")))
+	url := "nats://" + endpoint
+	conn, err := natsgo.Connect(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	client, err := jetstream.New(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, err := client.CreateStream(ctx, jetstream.StreamConfig{
+		Name:       "CARGOWATCH_INGEST_V1",
+		Subjects:   []string{"cargowatch.ingest.v1.*.*"},
+		Retention:  jetstream.LimitsPolicy,
+		Storage:    jetstream.FileStorage,
+		Discard:    jetstream.DiscardNew,
+		MaxMsgs:    1,
+		Duplicates: 2 * time.Minute,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	broker, err := nats.Open(ctx, url, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer broker.Close()
+
+	batch := &ingestv1.AcceptedBatch{
+		OrganizationId: "00000000-0000-0000-0001-000000000001",
+		ClusterId:      "00000000-0000-0000-0002-000000000001",
+		Batch:          &ingestv1.Batch{Id: "00000000-0000-0000-0003-000000000001", Source: ingestv1.Source_SOURCE_KUBERNETES_AUDIT},
+	}
+	if _, err := broker.Publish(ctx, batch); err != nil {
+		t.Fatal(err)
+	}
+	worker, err := broker.OpenConsumer(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	durable, err := stream.Consumer(ctx, "cargowatch_ingest")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	runCtx, stop := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() {
+		done <- worker.Run(runCtx, func(_ context.Context, accepted *ingestv1.AcceptedBatch) error {
+			if !proto.Equal(accepted, batch) {
+				t.Errorf("unexpected accepted batch: %v", accepted)
+			}
+			return nil
+		}, zap.NewNop())
+	}()
+	defer func() {
+		stop()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	waitForStreamMessages(t, ctx, stream, 0)
+	poll(t, ctx, "legacy durable acknowledgment", func() bool {
+		info, err := durable.Info(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info.Delivered.Stream == 1 && info.NumAckPending == 0
+	})
+}
+
+func checkAuditPersistence(
+	t *testing.T,
+	ctx context.Context,
+	brokerURL string,
+	client jetstream.JetStream,
+	stream jetstream.Stream,
+	sender ingestv1.Ingest_StreamClient,
+	batch *ingestv1.Batch,
+	first, second agentScope,
+) {
+	t.Helper()
+
+	container, err := clickhouse.Run(ctx, "docker.io/clickhouse/clickhouse-server:26.8",
+		clickhouse.WithDatabase("cargowatch"),
+		clickhouse.WithUsername("cargowatch"),
+		clickhouse.WithPassword("integration-only"),
+	)
+	testcontainers.CleanupContainer(t, container)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dsn, err := container.ConnectionString(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := eventstore.Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	processor := NewProcessor(auditservice.New(db))
+	broker, err := nats.Open(ctx, brokerURL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(broker.Close)
+	worker, err := broker.OpenConsumer(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	durable, err := stream.Consumer(ctx, "cargowatch_ingest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := durable.CachedInfo().Config
+	settings.AckWait = 3 * time.Second
+	if _, err := stream.UpdateConsumer(ctx, settings); err != nil {
+		t.Fatal(err)
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	unavailable, saved := make(chan error, 1), make(chan struct{}, 1)
+	stopped := make(chan error, 1)
+	go func() {
+		stopped <- worker.Run(runCtx, func(ctx context.Context, accepted *ingestv1.AcceptedBatch) error {
+			err := processor.Process(ctx, accepted)
+			if err != nil {
+				select {
+				case unavailable <- err:
+				default:
+				}
+				return err
+			}
+
+			// Stop after the database write, before the consumer can acknowledge it.
+			cancel()
+			saved <- struct{}{}
+			return nil
+		}, zap.NewNop())
+	}()
+	defer cancel()
+	select {
+	case <-unavailable:
+	case <-ctx.Done():
+		t.Fatal("consumer did not try the unavailable audit table")
+	}
+	if info, err := stream.Info(ctx); err != nil || info.State.Msgs != 2 {
+		t.Fatalf("expected both messages to remain pending: %v %v", info, err)
+	}
+	if err := eventstore.Migrate(ctx, dsn); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-saved:
+	case <-ctx.Done():
+		t.Fatal("consumer did not retry the write after restoring the audit table")
+	}
+	if err := <-stopped; err != nil {
+		t.Fatal(err)
+	}
+	if info, err := stream.Info(ctx); err != nil || info.State.Msgs != 2 {
+		t.Fatalf("expected shutdown before the acknowledgment: %v %v", info, err)
+	}
+
+	resumedCtx, stopResumed := context.WithCancel(ctx)
+	resumed := make(chan error, 1)
+	go func() {
+		resumed <- worker.Run(resumedCtx, processor.Process, zap.NewNop())
+	}()
+	defer func() {
+		stopResumed()
+		if err := <-resumed; err != nil {
+			t.Error(err)
+		}
+	}()
+	waitForStreamMessages(t, ctx, stream, 0)
+
+	config := stream.CachedInfo().Config
+	config.Duplicates = 250 * time.Millisecond
+	if _, err := client.UpdateStream(ctx, config); err != nil {
+		t.Fatal(err)
+	}
+	poll(t, ctx, "replay past the broker deduplication window", func() bool {
+		if err := sender.Send(batch); err != nil {
+			t.Fatal(err)
+		}
+		receipt, err := sender.Recv()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return !receipt.GetDuplicate()
+	})
+	waitForStreamMessages(t, ctx, stream, 0)
+
+	rejected := proto.CloneOf(batch)
+	rejected.Id, rejected.Payload = "00000000-0000-0000-0003-000000000003", []byte("{")
+	checkReceipt(t, sender, rejected, false)
+	quarantine, err := client.Stream(ctx, "CARGOWATCH_INGEST_QUARANTINE_V1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForStreamMessages(t, ctx, quarantine, 1)
+	waitForStreamMessages(t, ctx, stream, 0)
+	stored, err := quarantine.GetMsg(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var quarantined ingestv1.AcceptedBatch
+	if err := proto.Unmarshal(stored.Data, &quarantined); err != nil {
+		t.Fatal(err)
+	}
+	if !proto.Equal(quarantined.GetBatch(), rejected) || stored.Header.Get("CargoWatch-Rejection") != "invalidBatch" {
+		t.Fatalf("unexpected quarantined batch: %v", &quarantined)
+	}
+
+	following := proto.CloneOf(batch)
+	following.Id = "00000000-0000-0000-0003-000000000004"
+	checkReceipt(t, sender, following, false)
+	waitForStreamMessages(t, ctx, stream, 0)
+
+	handler := httpapi.New(httpapi.Config{Audit: auditservice.New(db), CheckReady: db.Check})
+	for _, scope := range []agentScope{first, second} {
+		w := httptest.NewRecorder()
+		path := "/v1/organizations/" + scope.organization.String() + "/events"
+		handler.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil))
+		var page httpx.EventPage[audit.Event]
+		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		if w.Code != http.StatusOK || len(page.Items) != 1 ||
+			page.Items[0].AuditID != "audit-a" || page.Items[0].ClusterID != scope.cluster.String() {
+			t.Fatalf("unexpected audit history for %s: %d %s", scope.organization, w.Code, w.Body)
+		}
+	}
+}
+
+func waitForStreamMessages(t *testing.T, ctx context.Context, stream jetstream.Stream, count uint64) {
+	t.Helper()
+	poll(t, ctx, fmt.Sprintf("%s to have %d messages", stream.CachedInfo().Config.Name, count), func() bool {
+		info, err := stream.Info(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info.State.Msgs == count
+	})
+}
+
+func poll(t *testing.T, ctx context.Context, description string, condition func() bool) {
+	t.Helper()
+	tick := time.NewTicker(25 * time.Millisecond)
+	defer tick.Stop()
+	for !condition() {
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for %s: %v", description, ctx.Err())
+		}
+	}
+}

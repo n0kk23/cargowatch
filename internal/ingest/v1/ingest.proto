@@ -24,6 +24,7 @@ message Batch {
   bytes payload = 3;
 }
 
+// Receipt confirms that JetStream accepted the batch. Processing is asynchronous.
 message Receipt {
   string id = 1;
   bool duplicate = 2;

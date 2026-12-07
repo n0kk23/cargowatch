@@ -54,6 +54,7 @@ func prepareStream(ctx context.Context, client jetstream.JetStream) error {
 		stream, err = client.CreateStream(check, jetstream.StreamConfig{
 			Name:       streamName,
 			Subjects:   []string{subjectPrefix + "*.*"},
+			Retention:  jetstream.WorkQueuePolicy,
 			Storage:    jetstream.FileStorage,
 			Discard:    jetstream.DiscardNew,
 			MaxBytes:   1_073_741_824, // bytes
@@ -67,6 +68,11 @@ func prepareStream(ctx context.Context, client jetstream.JetStream) error {
 	if config.NoAck || config.Storage != jetstream.FileStorage || config.Duplicates < 2*time.Minute ||
 		!slices.Contains(config.Subjects, subjectPrefix+"*.*") {
 		return fmt.Errorf("JetStream stream %s requires file storage, acknowledgments, subject %s*.* and a duplicate window of at least two minutes", streamName, subjectPrefix)
+	}
+	if config.Retention != jetstream.WorkQueuePolicy &&
+		(config.Retention != jetstream.LimitsPolicy || config.DenyDelete) {
+		return fmt.Errorf("JetStream stream %s requires work queue retention or limits retention with message deletion",
+			streamName)
 	}
 
 	return nil
