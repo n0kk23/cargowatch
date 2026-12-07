@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
 
@@ -14,12 +13,7 @@ import (
 
 const maxWebhookEvents = 1000
 
-func Read(input io.Reader, clusterID string) ([]audit.Event, error) {
-	clusterID = strings.TrimSpace(clusterID)
-	if clusterID == "" {
-		return nil, errors.New("cluster ID is required")
-	}
-
+func Read(input io.Reader) ([]audit.Event, error) {
 	decoder := json.NewDecoder(input)
 	var list auditv1.EventList
 	if err := decoder.Decode(&list); err != nil {
@@ -57,7 +51,7 @@ func Read(input io.Reader, clusterID string) ([]audit.Event, error) {
 			return nil, fmt.Errorf("unsupported audit stage at index %d", i)
 		}
 
-		records = append(records, accessEvent(source, clusterID))
+		records = append(records, accessEvent(source))
 	}
 	return records, nil
 }

@@ -2,13 +2,12 @@ package service
 
 import (
 	"context"
-	"fmt"
-	"io"
+	"slices"
+	"strings"
 	"time"
 
 	"cargowatch/internal/event"
 	"cargowatch/internal/event/audit"
-	"cargowatch/internal/event/audit/kubernetes"
 )
 
 type Store interface {
@@ -24,10 +23,15 @@ func New(store Store) *Service {
 	return &Service{store: store}
 }
 
-func (s *Service) Ingest(ctx context.Context, cluster event.Cluster, input io.Reader) error {
-	records, err := kubernetes.Read(input, cluster.ClusterID)
-	if err != nil {
-		return fmt.Errorf("%w: %w", event.ErrInvalidPayload, err)
+func (s *Service) Ingest(ctx context.Context, cluster event.Cluster, events []audit.Event) error {
+	clusterID := strings.TrimSpace(cluster.ClusterID)
+	if cluster.OrganizationID == "" || clusterID == "" {
+		return event.ErrInvalidPayload
+	}
+
+	records := slices.Clone(events)
+	for i := range records {
+		records[i].ClusterID = clusterID
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)

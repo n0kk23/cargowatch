@@ -13,7 +13,6 @@ import (
 	clusterhandler "cargowatch/internal/cluster/handler"
 	"cargowatch/internal/event"
 	audithandler "cargowatch/internal/event/audit/handler"
-	auditservice "cargowatch/internal/event/audit/service"
 	exechandler "cargowatch/internal/event/exec/handler"
 	execservice "cargowatch/internal/event/exec/service"
 	imagehandler "cargowatch/internal/event/image/handler"
@@ -41,7 +40,7 @@ func (RegistryAuthStub) ProtectRegistry(next http.Handler) http.Handler {
 
 type Config struct {
 	Logger                  *zap.Logger
-	Audit                   *auditservice.Service
+	Audit                   audithandler.Service
 	Runtime                 *processservice.Service
 	Images                  *imageservice.Service
 	ExecMatcher             *execservice.Matcher

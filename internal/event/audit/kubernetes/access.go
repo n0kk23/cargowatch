@@ -11,7 +11,7 @@ import (
 	"cargowatch/internal/event/audit"
 )
 
-func accessEvent(source auditv1.Event, clusterID string) audit.Event {
+func accessEvent(source auditv1.Event) audit.Event {
 	var impersonated *audit.Identity
 	if user := source.ImpersonatedUser; user != nil {
 		impersonated = &audit.Identity{Username: user.Username, UID: user.UID, Groups: user.Groups}
@@ -33,7 +33,6 @@ func accessEvent(source auditv1.Event, clusterID string) audit.Event {
 	}
 
 	return audit.Event{
-		ClusterID:     clusterID,
 		AuditID:       string(source.AuditID),
 		Stage:         source.Stage,
 		RequestedAt:   source.RequestReceivedTimestamp.Time,

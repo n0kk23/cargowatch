@@ -42,10 +42,11 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		return err
 	}
 	defer func() { _ = db.Close() }()
+	audit := auditservice.New(db)
 	images := imageservice.New(db)
 	config := httpapi.Config{
 		Logger:      logger,
-		Audit:       auditservice.New(db),
+		Audit:       audit,
 		Runtime:     processservice.New(db),
 		Images:      images,
 		ExecMatcher: execservice.New(db),
@@ -103,7 +104,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		}
 		logger.Info("Starting CargoWatch gRPC ingest", zap.String("address", grpcAddress))
 		group.Go(func() error { return transport.Run(groupCtx) })
-		processor := ingest.NewProcessor(config.Audit)
+		processor := ingest.NewProcessor(audit)
 		group.Go(func() error { return consumer.Run(groupCtx, processor.Process, logger) })
 	}
 

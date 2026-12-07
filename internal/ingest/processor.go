@@ -4,16 +4,17 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io"
 
 	"github.com/google/uuid"
 
 	"cargowatch/internal/event"
+	"cargowatch/internal/event/audit"
+	"cargowatch/internal/event/audit/kubernetes"
 	ingestv1 "cargowatch/internal/ingest/v1"
 )
 
 type AuditIngester interface {
-	Ingest(context.Context, event.Cluster, io.Reader) error
+	Ingest(context.Context, event.Cluster, []audit.Event) error
 }
 
 type Processor struct {
@@ -38,5 +39,9 @@ func (p *Processor) Process(ctx context.Context, accepted *ingestv1.AcceptedBatc
 		return fmt.Errorf("%w: %w", event.ErrInvalidPayload, err)
 	}
 
-	return p.audit.Ingest(ctx, cluster, bytes.NewReader(batch.GetPayload()))
+	records, err := kubernetes.Read(bytes.NewReader(batch.GetPayload()))
+	if err != nil {
+		return fmt.Errorf("%w: %w", event.ErrInvalidPayload, err)
+	}
+	return p.audit.Ingest(ctx, cluster, records)
 }

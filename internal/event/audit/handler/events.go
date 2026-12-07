@@ -1,35 +1,46 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
 	"cargowatch/internal/event"
 	"cargowatch/internal/event/audit"
-	"cargowatch/internal/event/audit/service"
+	"cargowatch/internal/event/audit/kubernetes"
 	"cargowatch/internal/httpx"
 )
 
-func Ingest(svc *service.Service, cluster event.Cluster) http.HandlerFunc {
+type Service interface {
+	Ingest(context.Context, event.Cluster, []audit.Event) error
+	List(context.Context, audit.Query) (event.Page[audit.Event, audit.Key], error)
+}
+
+func Ingest(svc Service, cluster event.Cluster) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		data := http.MaxBytesReader(w, r.Body, httpx.MaxWebhookBytes)
-		err := svc.Ingest(r.Context(), cluster, data)
-		switch {
-		case err == nil:
-			w.WriteHeader(http.StatusNoContent)
-		case errors.Is(err, event.ErrInvalidPayload):
+		records, err := kubernetes.Read(data)
+		if err != nil {
 			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 				httpx.WriteError(w, http.StatusRequestEntityTooLarge, "audit payload is too large")
 				return
 			}
 			httpx.WriteError(w, http.StatusBadRequest, "invalid Kubernetes audit EventList")
+			return
+		}
+
+		switch err := svc.Ingest(r.Context(), cluster, records); {
+		case err == nil:
+			w.WriteHeader(http.StatusNoContent)
+		case errors.Is(err, event.ErrInvalidPayload):
+			httpx.WriteError(w, http.StatusBadRequest, "invalid audit event scope")
 		default:
 			httpx.WriteError(w, http.StatusServiceUnavailable, "event store unavailable")
 		}
 	}
 }
 
-func List(svc *service.Service) http.HandlerFunc {
+func List(svc Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		query, err := parseListQuery(r)
 		if err != nil {

@@ -37,7 +37,7 @@ func TestReadWebhookNormalizesOnlyAuditMetadata(t *testing.T) {
 	completed.ResponseObject = &runtime.Unknown{Raw: response}
 	input := testpayload.Audit(t, received, completed)
 
-	records, err := Read(strings.NewReader(input), "demo")
+	records, err := Read(strings.NewReader(input))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestReadWebhookNormalizesOnlyAuditMetadata(t *testing.T) {
 	}
 
 	record := records[0]
-	if record.ClusterID != "demo" || record.AuditID != "a" || record.Actor.Username != "alice" ||
+	if record.AuditID != "a" || record.Actor.Username != "alice" ||
 		record.Impersonated == nil || record.Impersonated.Username != "bob" ||
 		record.Target == nil || record.Target.Resource != "secrets" || record.Verb != "get" ||
 		len(record.SourceIPs) != 1 || record.SourceIPs[0] != "192.0.2.7" ||
@@ -70,7 +70,7 @@ func TestReadWebhookRejectsMixedEventTypes(t *testing.T) {
 	event.APIVersion = "v1"
 	event.Kind = "Pod"
 	input := testpayload.Audit(t, event)
-	if records, err := Read(strings.NewReader(input), "demo"); err == nil || records != nil {
+	if records, err := Read(strings.NewReader(input)); err == nil || records != nil {
 		t.Fatalf("expected the entire invalid batch to be rejected, got %v, %v", records, err)
 	}
 }
@@ -84,7 +84,7 @@ func TestReadWebhookRejectsInvalidStageOrMetadata(t *testing.T) {
 
 	for _, event := range []auditv1.Event{invalidStage, missingTimestamps} {
 		input := testpayload.Audit(t, event)
-		if records, err := Read(strings.NewReader(input), "demo"); err == nil || records != nil {
+		if records, err := Read(strings.NewReader(input)); err == nil || records != nil {
 			t.Fatalf("expected invalid event to be rejected, got %v, %v", records, err)
 		}
 	}
@@ -106,7 +106,7 @@ func TestReadWebhookKeepsOnlyContainerFromExecQuery(t *testing.T) {
 	event.ResponseStatus = &metav1.Status{Code: 101}
 	input := testpayload.Audit(t, event)
 
-	events, err := Read(strings.NewReader(input), "demo")
+	events, err := Read(strings.NewReader(input))
 	if err != nil {
 		t.Fatal(err)
 	}
