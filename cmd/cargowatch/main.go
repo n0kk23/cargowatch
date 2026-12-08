@@ -11,15 +11,14 @@ import (
 )
 
 func main() {
-	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
-		_, _ = fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-
 	logger, err := zap.NewProduction()
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
+	}
+
+	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		logger.Fatal("Failed to load .env", zap.Error(err))
 	}
 
 	args := os.Args[1:]
@@ -28,10 +27,9 @@ func main() {
 	} else {
 		err = serve(args, os.Stderr, logger)
 	}
-	_ = logger.Sync()
-
 	if err != nil && !errors.Is(err, flag.ErrHelp) {
-		_, _ = fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		logger.Fatal("CargoWatch command failed", zap.Error(err))
 	}
+
+	_ = logger.Sync()
 }
