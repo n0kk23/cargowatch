@@ -13,7 +13,7 @@ import (
 func TestSnapshotKeepsPreviousContainerStart(t *testing.T) {
 	started := metav1.Unix(10, 0)
 	pod := &corev1.Pod{
-		Spec: corev1.PodSpec{NodeName: "node", Containers: []corev1.Container{{Name: "app", Image: "new"}}},
+		Spec: corev1.PodSpec{NodeName: "node", Containers: []corev1.Container{{Name: "app", Image: "new", Env: []corev1.EnvVar{{Name: "CONFIG", Value: "internal"}}}}},
 		Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
 			Name:    "app",
 			Image:   "new",
@@ -27,7 +27,10 @@ func TestSnapshotKeepsPreviousContainerStart(t *testing.T) {
 	pod.Name, pod.Namespace, pod.UID = "pod", "default", "pod-uid"
 
 	input := observation.Input{Pod: snapshot(pod)}
-	records, err := input.Normalize("cluster")
+	if len(input.Pod.Spec.Containers[0].Env) != 0 {
+		t.Fatal("pod snapshot includes environment variables")
+	}
+	records, err := input.Normalize()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +47,7 @@ func TestSnapshotKeepsPreviousContainerStart(t *testing.T) {
 	status.ContainerID = "current"
 	status.State = corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: metav1.Unix(20, 0)}}
 	input.Pod = snapshot(pod)
-	records, err = input.Normalize("cluster")
+	records, err = input.Normalize()
 	if err != nil {
 		t.Fatal(err)
 	}

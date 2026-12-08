@@ -8,7 +8,7 @@ import (
 	"cargowatch/internal/event/image"
 )
 
-func appendKubeletEvents(records []image.Event, clusterID string, pod *corev1.Pod, specs map[string]containerSpec, events []corev1.Event) []image.Event {
+func appendKubeletEvents(records []image.Event, pod *corev1.Pod, specs map[string]containerSpec, events []corev1.Event) []image.Event {
 	for _, event := range events {
 		ref := event.InvolvedObject
 		if !isPodPullReference(event) {
@@ -47,7 +47,6 @@ func appendKubeletEvents(records []image.Event, clusterID string, pod *corev1.Po
 		record := image.Event{
 			ID:               string(event.UID),
 			OccurredAt:       occurred.UTC(),
-			ClusterID:        clusterID,
 			Node:             node,
 			Namespace:        ref.Namespace,
 			Pod:              ref.Name,

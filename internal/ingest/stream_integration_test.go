@@ -33,6 +33,7 @@ import (
 	"sigs.k8s.io/randfill"
 
 	"cargowatch/internal/ingest/nats"
+	"cargowatch/internal/ingest/service"
 	ingestv1 "cargowatch/internal/ingest/v1"
 	"cargowatch/internal/testpayload"
 )
@@ -160,7 +161,7 @@ func (r testRegistry) FindEnabledAgentScope(_ context.Context, id uuid.UUID) (uu
 	return scope.organization, scope.cluster, nil
 }
 
-func startReplica(t *testing.T, ctx context.Context, config Config, registry AgentRegistry, brokerURL string) (string, func()) {
+func startReplica(t *testing.T, ctx context.Context, config Config, registry service.AgentRegistry, brokerURL string) (string, func()) {
 	t.Helper()
 
 	broker, err := nats.Open(ctx, brokerURL, "")
@@ -169,7 +170,7 @@ func startReplica(t *testing.T, ctx context.Context, config Config, registry Age
 	}
 	t.Cleanup(broker.Close)
 
-	replica, err := Open(ctx, config, registry, broker, zap.NewNop())
+	replica, err := Open(ctx, config, service.New(registry, broker), zap.NewNop())
 	if err != nil {
 		t.Fatal(err)
 	}

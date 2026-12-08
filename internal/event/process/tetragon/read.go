@@ -3,7 +3,6 @@ package tetragon
 import (
 	"bufio"
 	"bytes"
-	"errors"
 	"fmt"
 	"io"
 
@@ -14,11 +13,7 @@ import (
 const maxBatchEvents = 1000
 
 // Read reads the newline-delimited JSON export of Tetragon events.
-func Read(input io.Reader, clusterID string, maxLineBytes int) (Batch, error) {
-	if clusterID == "" {
-		return Batch{}, errors.New("cluster ID is required")
-	}
-
+func Read(input io.Reader, maxLineBytes int) (Batch, error) {
 	decoder := protojson.UnmarshalOptions{DiscardUnknown: true}
 	scanner := bufio.NewScanner(input)
 	scanner.Buffer(nil, maxLineBytes)
@@ -42,7 +37,7 @@ func Read(input io.Reader, clusterID string, maxLineBytes int) (Batch, error) {
 			continue
 		}
 
-		record, err := containerProcessEvent(&source, clusterID)
+		record, err := containerProcessEvent(&source)
 		if err != nil {
 			batch.Rejected = append(batch.Rejected, Rejection{Line: line, Reason: InvalidMetadata})
 			continue

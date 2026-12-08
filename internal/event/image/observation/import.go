@@ -16,7 +16,7 @@ type ImportRecord struct {
 	ImageID    string    `json:"imageId"`
 }
 
-func (record ImportRecord) event(clusterID string) (image.Event, error) {
+func (record ImportRecord) event() (image.Event, error) {
 	if record.OccurredAt.IsZero() || strings.TrimSpace(record.RecordID) == "" ||
 		strings.TrimSpace(record.Node) == "" || strings.TrimSpace(record.Image) == "" ||
 		strings.TrimSpace(record.ImageID) == "" {
@@ -26,7 +26,6 @@ func (record ImportRecord) event(clusterID string) (image.Event, error) {
 	return image.Event{
 		ID:            record.RecordID,
 		OccurredAt:    record.OccurredAt.UTC(),
-		ClusterID:     clusterID,
 		Node:          record.Node,
 		ReportedImage: record.Image,
 		ImageID:       record.ImageID,

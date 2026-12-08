@@ -15,7 +15,7 @@ type containerSpec struct {
 	policy corev1.PullPolicy
 }
 
-func podEvents(clusterID string, pod *corev1.Pod, events []corev1.Event) ([]image.Event, error) {
+func podEvents(pod *corev1.Pod, events []corev1.Event) ([]image.Event, error) {
 	if pod == nil || pod.UID == "" || pod.Name == "" || pod.Namespace == "" || pod.Spec.NodeName == "" {
 		return nil, errors.New("scheduled pod metadata required")
 	}
@@ -32,7 +32,6 @@ func podEvents(clusterID string, pod *corev1.Pod, events []corev1.Event) ([]imag
 	}
 
 	base := image.Event{
-		ClusterID: clusterID,
 		Node:      pod.Spec.NodeName,
 		Namespace: pod.Namespace,
 		Pod:       pod.Name,
@@ -82,5 +81,5 @@ func podEvents(clusterID string, pod *corev1.Pod, events []corev1.Event) ([]imag
 		}
 	}
 
-	return appendKubeletEvents(records, clusterID, pod, specs, events), nil
+	return appendKubeletEvents(records, pod, specs, events), nil
 }

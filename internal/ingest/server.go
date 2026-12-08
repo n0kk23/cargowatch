@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 
+	"cargowatch/internal/ingest/service"
 	ingestv1 "cargowatch/internal/ingest/v1"
 )
 
@@ -25,9 +26,9 @@ type Server struct {
 	listener net.Listener
 }
 
-func Open(ctx context.Context, config Config, registry AgentRegistry, broker Broker, logger *zap.Logger) (*Server, error) {
-	if registry == nil || broker == nil {
-		return nil, errors.New("gRPC ingest requires an agent registry and a broker")
+func Open(ctx context.Context, config Config, acceptor BatchAcceptor, logger *zap.Logger) (*Server, error) {
+	if acceptor == nil {
+		return nil, errors.New("gRPC ingest requires a batch acceptor")
 	}
 	tlsConfig, err := loadTLS(config)
 	if err != nil {
@@ -39,11 +40,10 @@ func Open(ctx context.Context, config Config, registry AgentRegistry, broker Bro
 		return nil, fmt.Errorf("listen for gRPC ingest: %w", err)
 	}
 
-	const maxBatch = maxPayload + 1_024 // bytes, including protobuf framing fields
+	const maxBatch = service.MaxPayloadBytes + 1_024 // bytes, including protobuf framing fields
 	grpcServer := grpc.NewServer(grpc.Creds(credentials.NewTLS(tlsConfig)), grpc.MaxRecvMsgSize(maxBatch))
 	ingestv1.RegisterIngestServer(grpcServer, &streamServer{
-		registry: registry,
-		broker:   broker,
+		acceptor: acceptor,
 		logger:   logger,
 	})
 	return &Server{grpc: grpcServer, listener: listener}, nil

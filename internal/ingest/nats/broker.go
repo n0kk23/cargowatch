@@ -11,7 +11,8 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"google.golang.org/protobuf/proto"
 
-	ingestv1 "cargowatch/internal/ingest/v1"
+	"cargowatch/internal/ingest/service"
+	"cargowatch/internal/ingest/wire"
 )
 
 const (
@@ -82,14 +83,14 @@ func (p *Broker) Close() {
 	p.connection.Close()
 }
 
-func (p *Broker) Publish(ctx context.Context, batch *ingestv1.AcceptedBatch) (bool, error) {
-	payload, err := proto.Marshal(batch)
+func (p *Broker) Publish(ctx context.Context, batch service.AcceptedBatch) (bool, error) {
+	payload, err := proto.Marshal(wire.EncodeAcceptedBatch(batch))
 	if err != nil {
 		return false, fmt.Errorf("marshal accepted batch: %w", err)
 	}
 
-	scope := batch.GetOrganizationId() + "." + batch.GetClusterId()
-	id := scope + "." + batch.GetBatch().GetId()
+	scope := batch.OrganizationID.String() + "." + batch.ClusterID.String()
+	id := scope + "." + batch.Batch.ID.String()
 	ack, err := p.client.Publish(ctx, subjectPrefix+scope, payload, jetstream.WithMsgID(id), jetstream.WithExpectStream(streamName))
 	if err != nil {
 		return false, err

@@ -13,7 +13,9 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"cargowatch/internal/event"
+	"cargowatch/internal/ingest/service"
 	ingestv1 "cargowatch/internal/ingest/v1"
+	"cargowatch/internal/ingest/wire"
 )
 
 const (
@@ -71,7 +73,7 @@ func (c *Consumer) Check(ctx context.Context) error {
 	return err
 }
 
-func (c *Consumer) Run(ctx context.Context, process func(context.Context, *ingestv1.AcceptedBatch) error, logger *zap.Logger) error {
+func (c *Consumer) Run(ctx context.Context, process func(context.Context, service.AcceptedBatch) error, logger *zap.Logger) error {
 	messages, err := c.consumer.Messages(jetstream.PullMaxMessages(1), jetstream.WithMessagesErrOnMissingHeartbeat(false))
 	if err != nil {
 		return fmt.Errorf("subscribe to ingest stream: %w", err)
@@ -101,7 +103,7 @@ func (c *Consumer) Run(ctx context.Context, process func(context.Context, *inges
 	return nil
 }
 
-func (c *Consumer) process(ctx context.Context, msg jetstream.Msg, process func(context.Context, *ingestv1.AcceptedBatch) error, logger *zap.Logger) error {
+func (c *Consumer) process(ctx context.Context, msg jetstream.Msg, process func(context.Context, service.AcceptedBatch) error, logger *zap.Logger) error {
 	meta, err := msg.Metadata()
 	if err != nil {
 		return err
@@ -110,7 +112,9 @@ func (c *Consumer) process(ctx context.Context, msg jetstream.Msg, process func(
 	reason := ""
 	if err := proto.Unmarshal(msg.Data(), &batch); err != nil {
 		reason = "invalidEnvelope"
-	} else if err := process(ctx, &batch); errors.Is(err, event.ErrInvalidPayload) {
+	} else if accepted, err := wire.DecodeAcceptedBatch(&batch); err != nil {
+		reason = "invalidBatch"
+	} else if err := process(ctx, accepted); errors.Is(err, event.ErrInvalidPayload) {
 		reason = "invalidBatch"
 	} else if err != nil {
 		return err

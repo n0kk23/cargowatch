@@ -21,11 +21,13 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 
 	"cargowatch/internal/cluster"
+	clusterservice "cargowatch/internal/cluster/service"
 	"cargowatch/internal/event/audit"
 	auditservice "cargowatch/internal/event/audit/service"
 	"cargowatch/internal/httpapi"
 	"cargowatch/internal/httpx"
 	"cargowatch/internal/organization"
+	organizationservice "cargowatch/internal/organization/service"
 	"cargowatch/internal/postgres"
 	"cargowatch/internal/testpayload"
 )
@@ -111,8 +113,8 @@ func TestPostgresClusterOrganizations(t *testing.T) {
 	}
 	checkReady(http.StatusOK)
 
-	organizations := postgres.NewOrganizationStore(db)
-	clusters := postgres.NewClusterStore(db)
+	organizations := organizationservice.New(postgres.NewOrganizationStore(db))
+	clusters := clusterservice.New(postgres.NewClusterStore(db))
 	agents := postgres.NewAgentStore(db)
 
 	firstOrganization, err := organizations.CreateOrganization(ctx)

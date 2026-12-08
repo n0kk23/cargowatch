@@ -60,12 +60,8 @@ func (s *ClusterStore) SetClusterEnabled(ctx context.Context, organizationID, cl
 	return cluster.ErrClusterNotFound
 }
 
-func (s *ClusterStore) FindEnabledClusterOrganization(ctx context.Context, clusterID string) (string, error) {
-	id, err := uuid.Parse(clusterID)
-	if err != nil || id.String() != clusterID {
-		return "", nil
-	}
-	organizationID, err := s.queries.FindEnabledClusterOrganization(ctx, id)
+func (s *ClusterStore) FindEnabledClusterOrganization(ctx context.Context, clusterID uuid.UUID) (string, error) {
+	organizationID, err := s.queries.FindEnabledClusterOrganization(ctx, clusterID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

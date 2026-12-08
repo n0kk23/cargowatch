@@ -8,9 +8,9 @@ import (
 	"cargowatch/internal/event/process"
 )
 
-func containerProcessEvent(source *tetragon.GetEventsResponse, clusterID string) (*process.Event, error) {
+func containerProcessEvent(source *tetragon.GetEventsResponse) (*process.Event, error) {
 	var sourceProcess *tetragon.Process
-	record := process.Event{ClusterID: clusterID, Node: source.GetNodeName()}
+	record := process.Event{Node: source.GetNodeName()}
 	switch event := source.GetEvent().(type) {
 	case *tetragon.GetEventsResponse_ProcessExec:
 		sourceProcess = event.ProcessExec.GetProcess()

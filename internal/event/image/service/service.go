@@ -2,13 +2,11 @@ package service
 
 import (
 	"context"
-	"fmt"
-	"io"
+	"slices"
 	"time"
 
 	"cargowatch/internal/event"
 	"cargowatch/internal/event/image"
-	"cargowatch/internal/event/image/observation"
 )
 
 type Store interface {
@@ -24,24 +22,19 @@ func New(store Store) *Service {
 	return &Service{store: store}
 }
 
-func (s *Service) Ingest(ctx context.Context, cluster event.Cluster, input io.Reader) error {
-	payload, err := observation.Read(input)
-	if err != nil {
-		return fmt.Errorf("%w: %w", event.ErrInvalidPayload, err)
+func (s *Service) Ingest(ctx context.Context, cluster event.Cluster, events []image.Event) error {
+	if cluster.OrganizationID == "" || cluster.ClusterID == "" {
+		return event.ErrInvalidPayload
 	}
 
-	return s.IngestObservation(ctx, cluster, payload)
-}
-
-func (s *Service) IngestObservation(ctx context.Context, cluster event.Cluster, input observation.Input) error {
-	events, err := input.Normalize(cluster.ClusterID)
-	if err != nil {
-		return fmt.Errorf("%w: %w", event.ErrInvalidPayload, err)
+	records := slices.Clone(events)
+	for i := range records {
+		records[i].ClusterID = cluster.ClusterID
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	return s.store.InsertImages(ctx, cluster.OrganizationID, events)
+	return s.store.InsertImages(ctx, cluster.OrganizationID, records)
 }
 
 func (s *Service) List(ctx context.Context, query image.Query) (event.Page[image.Event, image.Key], error) {

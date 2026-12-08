@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -8,15 +9,39 @@ import (
 
 	"cargowatch/internal/event"
 	"cargowatch/internal/event/process"
-	"cargowatch/internal/event/process/service"
+	"cargowatch/internal/event/process/tetragon"
 	"cargowatch/internal/httpx"
 )
 
-func Ingest(svc *service.Service, cluster event.Cluster, logger *zap.Logger) http.HandlerFunc {
+type Service interface {
+	Ingest(context.Context, event.Cluster, []process.Event) error
+	List(context.Context, process.Query) (event.Page[process.Event, process.Key], error)
+}
+
+func Ingest(svc Service, cluster event.Cluster, logger *zap.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		data := http.MaxBytesReader(w, r.Body, httpx.MaxWebhookBytes)
-		result, err := svc.Ingest(r.Context(), cluster, data, httpx.MaxWebhookBytes+1)
-		if err == nil && len(result.Rejected) > 0 && logger != nil {
+		batch, err := tetragon.Read(data, httpx.MaxWebhookBytes+1)
+		if err != nil {
+			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+				httpx.WriteError(w, http.StatusRequestEntityTooLarge, "runtime payload is too large")
+				return
+			}
+			httpx.WriteError(w, http.StatusBadRequest, "invalid Tetragon event batch")
+			return
+		}
+
+		if err := svc.Ingest(r.Context(), cluster, batch.Records); err != nil {
+			if errors.Is(err, event.ErrInvalidPayload) {
+				httpx.WriteError(w, http.StatusBadRequest, "invalid runtime event scope")
+				return
+			}
+			httpx.WriteError(w, http.StatusServiceUnavailable, "event store unavailable")
+			return
+		}
+
+		result := IngestResponse{Accepted: len(batch.Records), Filtered: batch.Filtered, Rejected: batch.Rejected}
+		if len(result.Rejected) > 0 && logger != nil {
 			logger.Warn(
 				"Tetragon batch contained rejected records",
 				zap.String("clusterId", cluster.ClusterID),
@@ -26,25 +51,17 @@ func Ingest(svc *service.Service, cluster event.Cluster, logger *zap.Logger) htt
 			)
 		}
 		switch {
-		case err == nil && len(result.Rejected) > 0 && result.Accepted == 0:
-			httpx.WriteJSON(w, http.StatusBadRequest, IngestResponse(result))
-		case err == nil && len(result.Rejected) > 0:
-			httpx.WriteJSON(w, http.StatusOK, IngestResponse(result))
-		case err == nil:
-			w.WriteHeader(http.StatusNoContent)
-		case errors.Is(err, event.ErrInvalidPayload):
-			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-				httpx.WriteError(w, http.StatusRequestEntityTooLarge, "runtime payload is too large")
-				return
-			}
-			httpx.WriteError(w, http.StatusBadRequest, "invalid Tetragon event batch")
+		case len(result.Rejected) > 0 && result.Accepted == 0:
+			httpx.WriteJSON(w, http.StatusBadRequest, result)
+		case len(result.Rejected) > 0:
+			httpx.WriteJSON(w, http.StatusOK, result)
 		default:
-			httpx.WriteError(w, http.StatusServiceUnavailable, "event store unavailable")
+			w.WriteHeader(http.StatusNoContent)
 		}
 	}
 }
 
-func List(svc *service.Service) http.HandlerFunc {
+func List(svc Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		query, err := parseListQuery(r)
 		if err != nil {

@@ -14,6 +14,7 @@ import (
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
 
+	clusterservice "cargowatch/internal/cluster/service"
 	auditservice "cargowatch/internal/event/audit/service"
 	execservice "cargowatch/internal/event/exec/service"
 	imageservice "cargowatch/internal/event/image/service"
@@ -22,6 +23,8 @@ import (
 	"cargowatch/internal/httpapi"
 	"cargowatch/internal/ingest"
 	"cargowatch/internal/ingest/nats"
+	ingestservice "cargowatch/internal/ingest/service"
+	organizationservice "cargowatch/internal/organization/service"
 	"cargowatch/internal/postgres"
 )
 
@@ -55,7 +58,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	var agents ingest.AgentRegistry
+	var agents *postgres.AgentStore
 	if dsn := os.Getenv("CARGOWATCH_POSTGRES_DSN"); dsn != "" {
 		registryDB, err := postgres.Open(dsn)
 		if err != nil {
@@ -63,8 +66,8 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		}
 		defer func() { _ = registryDB.Close() }()
 
-		clusters := postgres.NewClusterStore(registryDB)
-		config.Organizations = postgres.NewOrganizationStore(registryDB)
+		clusters := clusterservice.New(postgres.NewClusterStore(registryDB))
+		config.Organizations = organizationservice.New(postgres.NewOrganizationStore(registryDB))
 		config.Clusters = clusters
 		config.FindClusterOrganization = clusters.FindEnabledClusterOrganization
 		config.RegistryAuth = httpapi.RegistryAuthStub{}
@@ -98,7 +101,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 			CertificatePath: os.Getenv("CARGOWATCH_GRPC_CERT"),
 			KeyPath:         os.Getenv("CARGOWATCH_GRPC_KEY"),
 			ClientCAPath:    os.Getenv("CARGOWATCH_GRPC_CLIENT_CA"),
-		}, agents, broker, logger)
+		}, ingestservice.New(agents, broker), logger)
 		if err != nil {
 			return err
 		}

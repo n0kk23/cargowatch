@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	natsgo "github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/testcontainers/testcontainers-go"
@@ -25,7 +26,10 @@ import (
 	"cargowatch/internal/httpapi"
 	"cargowatch/internal/httpx"
 	"cargowatch/internal/ingest/nats"
+	"cargowatch/internal/ingest/service"
 	ingestv1 "cargowatch/internal/ingest/v1"
+	"cargowatch/internal/ingest/wire"
+	"cargowatch/internal/testpayload"
 )
 
 func TestConsumeLegacyStream(t *testing.T) {
@@ -65,10 +69,13 @@ func TestConsumeLegacyStream(t *testing.T) {
 	}
 	defer broker.Close()
 
-	batch := &ingestv1.AcceptedBatch{
-		OrganizationId: "00000000-0000-0000-0001-000000000001",
-		ClusterId:      "00000000-0000-0000-0002-000000000001",
-		Batch:          &ingestv1.Batch{Id: "00000000-0000-0000-0003-000000000001", Source: ingestv1.Source_SOURCE_KUBERNETES_AUDIT},
+	batch := service.AcceptedBatch{
+		OrganizationID: uuid.MustParse("00000000-0000-0000-0001-000000000001"),
+		ClusterID:      uuid.MustParse("00000000-0000-0000-0002-000000000001"),
+		Batch: service.Batch{
+			ID:      uuid.MustParse("00000000-0000-0000-0003-000000000001"),
+			Payload: []byte(testpayload.Audit(t)),
+		},
 	}
 	if _, err := broker.Publish(ctx, batch); err != nil {
 		t.Fatal(err)
@@ -85,8 +92,8 @@ func TestConsumeLegacyStream(t *testing.T) {
 	runCtx, stop := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() {
-		done <- worker.Run(runCtx, func(_ context.Context, accepted *ingestv1.AcceptedBatch) error {
-			if !proto.Equal(accepted, batch) {
+		done <- worker.Run(runCtx, func(_ context.Context, accepted service.AcceptedBatch) error {
+			if !proto.Equal(wire.EncodeAcceptedBatch(accepted), wire.EncodeAcceptedBatch(batch)) {
 				t.Errorf("unexpected accepted batch: %v", accepted)
 			}
 			return nil
@@ -164,7 +171,7 @@ func checkAuditPersistence(
 	unavailable, saved := make(chan error, 1), make(chan struct{}, 1)
 	stopped := make(chan error, 1)
 	go func() {
-		stopped <- worker.Run(runCtx, func(ctx context.Context, accepted *ingestv1.AcceptedBatch) error {
+		stopped <- worker.Run(runCtx, func(ctx context.Context, accepted service.AcceptedBatch) error {
 			err := processor.Process(ctx, accepted)
 			if err != nil {
 				select {

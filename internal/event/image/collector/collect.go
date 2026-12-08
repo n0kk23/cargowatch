@@ -19,13 +19,14 @@ import (
 	"k8s.io/client-go/util/workqueue"
 
 	"cargowatch/internal/event"
+	"cargowatch/internal/event/image"
 	"cargowatch/internal/event/image/observation"
 )
 
 func Run(
 	ctx context.Context,
 	client kubernetes.Interface,
-	ingest func(context.Context, observation.Input) error,
+	ingest func(context.Context, []image.Event) error,
 	logger *zap.Logger,
 ) error {
 	queue := workqueue.NewTypedRateLimitingQueue(workqueue.NewTypedItemExponentialFailureRateLimiter[*observation.Input](time.Second, time.Minute))
@@ -117,7 +118,7 @@ func process(
 	queue workqueue.TypedRateLimitingInterface[*observation.Input],
 	input *observation.Input,
 	pods corelisters.PodLister,
-	ingest func(context.Context, observation.Input) error,
+	ingest func(context.Context, []image.Event) error,
 	logger *zap.Logger,
 ) {
 	defer queue.Done(input)
@@ -132,7 +133,12 @@ func process(
 		}
 	}
 
-	err := ingest(ctx, *input)
+	records, err := input.Normalize()
+	if err != nil {
+		err = fmt.Errorf("%w: %w", event.ErrInvalidPayload, err)
+	} else {
+		err = ingest(ctx, records)
+	}
 	if err != nil && ctx.Err() == nil {
 		retry := !errors.Is(err, event.ErrInvalidPayload)
 		logger.Warn(

@@ -68,7 +68,7 @@ func TestPullHistoryDoesNotRequireCurrentPod(t *testing.T) {
 	pod.Name, pod.Namespace, pod.UID, pod.ResourceVersion = "app", "default", "original", "2"
 	for _, current := range []*corev1.Pod{nil, pod} {
 		input := Input{Pod: current, Events: []corev1.Event{evidence}}
-		records, err := input.Normalize("cluster")
+		records, err := input.Normalize()
 		if err != nil {
 			t.Fatal(err)
 		}

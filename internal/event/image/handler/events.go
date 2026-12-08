@@ -1,34 +1,50 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
 	"cargowatch/internal/event"
 	"cargowatch/internal/event/image"
-	"cargowatch/internal/event/image/service"
+	"cargowatch/internal/event/image/observation"
 	"cargowatch/internal/httpx"
 )
 
-func Ingest(svc *service.Service, cluster event.Cluster) http.HandlerFunc {
+type Service interface {
+	Ingest(context.Context, event.Cluster, []image.Event) error
+	List(context.Context, image.Query) (event.Page[image.Event, image.Key], error)
+}
+
+func Ingest(svc Service, cluster event.Cluster) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		err := svc.Ingest(r.Context(), cluster, http.MaxBytesReader(w, r.Body, httpx.MaxWebhookBytes))
-		switch {
-		case err == nil:
-			w.WriteHeader(http.StatusNoContent)
-		case errors.Is(err, event.ErrInvalidPayload):
+		input, err := observation.Read(http.MaxBytesReader(w, r.Body, httpx.MaxWebhookBytes))
+		if err != nil {
 			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 				httpx.WriteError(w, http.StatusRequestEntityTooLarge, "image observation is too large")
 				return
 			}
 			httpx.WriteError(w, http.StatusBadRequest, "invalid image observation")
+			return
+		}
+		records, err := input.Normalize()
+		if err != nil {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid image observation")
+			return
+		}
+
+		switch err := svc.Ingest(r.Context(), cluster, records); {
+		case err == nil:
+			w.WriteHeader(http.StatusNoContent)
+		case errors.Is(err, event.ErrInvalidPayload):
+			httpx.WriteError(w, http.StatusBadRequest, "invalid image event scope")
 		default:
 			httpx.WriteError(w, http.StatusServiceUnavailable, "event store unavailable")
 		}
 	}
 }
 
-func List(svc *service.Service) http.HandlerFunc {
+func List(svc Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		query, err := parseListQuery(r)
 		if err != nil {

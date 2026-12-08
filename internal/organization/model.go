@@ -7,8 +7,8 @@ import (
 )
 
 type Organization struct {
-	ID        uuid.UUID `json:"id"`
-	Version   int64     `json:"version"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	ID        uuid.UUID
+	Version   int64
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }

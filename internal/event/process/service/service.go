@@ -2,13 +2,11 @@ package service
 
 import (
 	"context"
-	"fmt"
-	"io"
+	"slices"
 	"time"
 
 	"cargowatch/internal/event"
 	"cargowatch/internal/event/process"
-	"cargowatch/internal/event/process/tetragon"
 )
 
 type Store interface {
@@ -24,20 +22,22 @@ func New(store Store) *Service {
 	return &Service{store: store}
 }
 
-func (s *Service) Ingest(ctx context.Context, cluster event.Cluster, input io.Reader, maxLineBytes int) (IngestResult, error) {
-	batch, err := tetragon.Read(input, cluster.ClusterID, maxLineBytes)
-	if err != nil {
-		return IngestResult{}, fmt.Errorf("%w: %w", event.ErrInvalidPayload, err)
+func (s *Service) Ingest(ctx context.Context, cluster event.Cluster, events []process.Event) error {
+	if cluster.OrganizationID == "" || cluster.ClusterID == "" {
+		return event.ErrInvalidPayload
+	}
+	if len(events) == 0 {
+		return nil
 	}
 
-	if len(batch.Records) != 0 {
-		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		if err := s.store.InsertRuntime(ctx, cluster.OrganizationID, batch.Records); err != nil {
-			return IngestResult{}, err
-		}
+	records := slices.Clone(events)
+	for i := range records {
+		records[i].ClusterID = cluster.ClusterID
 	}
-	return IngestResult{Accepted: len(batch.Records), Filtered: batch.Filtered, Rejected: batch.Rejected}, nil
+
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return s.store.InsertRuntime(ctx, cluster.OrganizationID, records)
 }
 
 func (s *Service) List(ctx context.Context, query process.Query) (event.Page[process.Event, process.Key], error) {

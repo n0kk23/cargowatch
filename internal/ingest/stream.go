@@ -13,24 +13,19 @@ import (
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 
+	"cargowatch/internal/event"
+	"cargowatch/internal/ingest/service"
 	ingestv1 "cargowatch/internal/ingest/v1"
+	"cargowatch/internal/ingest/wire"
 )
 
-const maxPayload = 900_000 // bytes, leaving room for the broker envelope
-
-type AgentRegistry interface {
-	FindEnabledAgentScope(context.Context, uuid.UUID) (organizationID, clusterID uuid.UUID, err error)
-}
-
-type Broker interface {
-	// Publish returns success after the broker confirms storage or recognizes a duplicate.
-	Publish(context.Context, *ingestv1.AcceptedBatch) (duplicate bool, err error)
+type BatchAcceptor interface {
+	Accept(context.Context, uuid.UUID, service.Batch) (duplicate bool, err error)
 }
 
 type streamServer struct {
 	ingestv1.UnimplementedIngestServer
-	registry AgentRegistry
-	broker   Broker
+	acceptor BatchAcceptor
 	logger   *zap.Logger
 }
 
@@ -61,58 +56,38 @@ func (s *streamServer) Stream(stream ingestv1.Ingest_StreamServer) error {
 		if time.Now().After(tlsInfo.State.PeerCertificates[0].NotAfter) {
 			return status.Error(codes.Unauthenticated, "agent certificate expired")
 		}
-		if err := validateBatch(batch); err != nil {
-			return err
+		input, err := wire.DecodeBatch(batch)
+		if err != nil {
+			return status.Error(codes.InvalidArgument, err.Error())
 		}
 
-		receipt, err := s.accept(ctx, agentID, batch)
+		duplicate, err := s.acceptor.Accept(ctx, agentID, input)
 		if err != nil {
-			return err
+			return s.acceptError(agentID, input.ID, err)
 		}
+		receipt := &ingestv1.Receipt{Id: batch.GetId(), Duplicate: duplicate}
 		if err := stream.Send(receipt); err != nil {
 			return err
 		}
 	}
 }
 
-func validateBatch(batch *ingestv1.Batch) error {
-	id, err := uuid.Parse(batch.GetId())
-	if err != nil || id == uuid.Nil || id.String() != batch.GetId() {
-		return status.Error(codes.InvalidArgument, "batch ID must be a canonical nonzero UUID")
-	}
-	if batch.GetSource() != ingestv1.Source_SOURCE_KUBERNETES_AUDIT {
-		return status.Error(codes.InvalidArgument, "only Kubernetes Audit batches are supported")
-	}
-	if len(batch.GetPayload()) == 0 {
-		return status.Error(codes.InvalidArgument, "empty payload")
-	}
-	if len(batch.GetPayload()) > maxPayload {
-		return status.Error(codes.ResourceExhausted, "payload too large")
-	}
-	return nil
-}
-
-func (s *streamServer) accept(ctx context.Context, agentID uuid.UUID, batch *ingestv1.Batch) (*ingestv1.Receipt, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-
-	organizationID, clusterID, err := s.registry.FindEnabledAgentScope(ctx, agentID)
-	if err != nil {
+func (s *streamServer) acceptError(agentID, batchID uuid.UUID, err error) error {
+	switch {
+	case errors.Is(err, service.ErrRegistryUnavailable):
 		s.logger.Warn("Agent lookup failed", zap.Stringer("agentId", agentID), zap.Error(err))
-		return nil, status.Error(codes.Unavailable, "agent registry unavailable")
+		return status.Error(codes.Unavailable, service.ErrRegistryUnavailable.Error())
+	case errors.Is(err, service.ErrBatchUnconfirmed):
+		s.logger.Warn("Batch publication failed", zap.Stringer("batchId", batchID), zap.Error(err))
+		return status.Error(codes.Unavailable, service.ErrBatchUnconfirmed.Error())
+	case errors.Is(err, service.ErrAgentUnavailable):
+		return status.Error(codes.PermissionDenied, service.ErrAgentUnavailable.Error())
+	case errors.Is(err, event.ErrInvalidPayload):
+		return status.Error(codes.InvalidArgument, "empty payload")
+	case errors.Is(err, service.ErrPayloadTooLarge):
+		return status.Error(codes.ResourceExhausted, service.ErrPayloadTooLarge.Error())
+	default:
+		s.logger.Warn("Batch intake failed", zap.Stringer("batchId", batchID), zap.Error(err))
+		return status.Error(codes.Unavailable, service.ErrBatchUnconfirmed.Error())
 	}
-	if organizationID == uuid.Nil || clusterID == uuid.Nil {
-		return nil, status.Error(codes.PermissionDenied, "agent or cluster disabled or missing")
-	}
-
-	duplicate, err := s.broker.Publish(ctx, &ingestv1.AcceptedBatch{
-		OrganizationId: organizationID.String(),
-		ClusterId:      clusterID.String(),
-		Batch:          batch,
-	})
-	if err != nil {
-		s.logger.Warn("Batch publication failed", zap.String("batchId", batch.GetId()), zap.Error(err))
-		return nil, status.Error(codes.Unavailable, "batch publication unconfirmed")
-	}
-	return &ingestv1.Receipt{Id: batch.GetId(), Duplicate: duplicate}, nil
 }

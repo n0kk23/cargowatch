@@ -16,7 +16,6 @@ import (
 
 	eventmodel "cargowatch/internal/event"
 	"cargowatch/internal/event/image"
-	"cargowatch/internal/event/image/observation"
 	imageservice "cargowatch/internal/event/image/service"
 )
 
@@ -61,12 +60,9 @@ func TestCollectImagesFromKubernetes(t *testing.T) {
 	client := fake.NewClientset(pod, event)
 	store := &collectStore{observed: make(chan []image.Event, 2)}
 	images := imageservice.New(store)
-	ingest := func(ctx context.Context, input observation.Input) error {
-		if input.Pod != nil && len(input.Pod.Spec.Containers[0].Env) != 0 {
-			t.Error("pod snapshot includes environment variables")
-		}
+	ingest := func(ctx context.Context, records []image.Event) error {
 		scope := eventmodel.Cluster{OrganizationID: "organization", ClusterID: "cluster"}
-		return images.IngestObservation(ctx, scope, input)
+		return images.Ingest(ctx, scope, records)
 	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -86,6 +82,9 @@ func TestCollectImagesFromKubernetes(t *testing.T) {
 		select {
 		case records := <-store.observed:
 			for _, record := range records {
+				if record.ClusterID != "cluster" {
+					t.Errorf("observed cluster %q, want cluster", record.ClusterID)
+				}
 				if record.PodUID != string(pod.UID) {
 					t.Errorf("observed Pod UID %q, want %q", record.PodUID, pod.UID)
 				}

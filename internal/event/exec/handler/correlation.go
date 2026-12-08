@@ -1,16 +1,20 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
 
 	"cargowatch/internal/event/exec"
-	"cargowatch/internal/event/exec/service"
 	"cargowatch/internal/httpx"
 )
 
-func Find(matcher *service.Matcher) http.HandlerFunc {
+type Matcher interface {
+	Find(context.Context, string, string, string) (exec.Result, error)
+}
+
+func Find(matcher Matcher) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		clusterID := strings.TrimSpace(r.URL.Query().Get("cluster_id"))
 		if clusterID == "" {

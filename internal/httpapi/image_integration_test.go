@@ -87,7 +87,12 @@ func checkImageAudit(
 	}
 
 	scope := event.Cluster{OrganizationID: testOrganizationID, ClusterID: clusterID}
-	if err := images.IngestObservation(t.Context(), scope, observation.Input{Pod: pod}); err != nil {
+	input := observation.Input{Pod: pod}
+	records, err := input.Normalize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := images.Ingest(t.Context(), scope, records); err != nil {
 		t.Fatal(err)
 	}
 	collected := get(url.Values{"pod_uid": {string(pod.UID)}})

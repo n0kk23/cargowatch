@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -29,17 +28,14 @@ func Create(registry Registry) http.HandlerFunc {
 			return
 		}
 
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-
-		created, err := registry.CreateCluster(ctx, organizationID)
+		created, err := registry.CreateCluster(r.Context(), organizationID)
 		switch {
 		case errors.Is(err, cluster.ErrOrganizationNotFound):
 			httpx.WriteError(w, http.StatusNotFound, err.Error())
 		case err != nil:
 			httpx.WriteError(w, http.StatusServiceUnavailable, "cluster registry unavailable")
 		default:
-			httpx.WriteJSON(w, http.StatusCreated, created)
+			httpx.WriteJSON(w, http.StatusCreated, clusterResponse(created))
 		}
 	}
 }
@@ -51,15 +47,16 @@ func List(registry Registry) http.HandlerFunc {
 			return
 		}
 
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-
-		clusters, err := registry.ListClusters(ctx, organizationID)
+		clusters, err := registry.ListClusters(r.Context(), organizationID)
 		if err != nil {
 			httpx.WriteError(w, http.StatusServiceUnavailable, "cluster registry unavailable")
 			return
 		}
-		httpx.WriteJSON(w, http.StatusOK, clusters)
+		items := make([]clusterResponse, len(clusters))
+		for i, registered := range clusters {
+			items[i] = clusterResponse(registered)
+		}
+		httpx.WriteJSON(w, http.StatusOK, items)
 	}
 }
 
@@ -79,16 +76,15 @@ func Update(registry Registry) http.HandlerFunc {
 		if !decodeRequest(w, r, &req, invalidRequest) {
 			return
 		}
-		if req.IsEnabled == nil || req.Version < 1 {
+		if req.IsEnabled == nil {
 			httpx.WriteError(w, http.StatusBadRequest, invalidRequest)
 			return
 		}
 
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-
-		err := registry.SetClusterEnabled(ctx, organizationID, clusterID, *req.IsEnabled, req.Version)
+		err := registry.SetClusterEnabled(r.Context(), organizationID, clusterID, *req.IsEnabled, req.Version)
 		switch {
+		case errors.Is(err, cluster.ErrInvalidVersion):
+			httpx.WriteError(w, http.StatusBadRequest, invalidRequest)
 		case errors.Is(err, cluster.ErrClusterNotFound):
 			httpx.WriteError(w, http.StatusNotFound, err.Error())
 		case errors.Is(err, cluster.ErrVersionConflict):
