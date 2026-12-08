@@ -1,9 +1,18 @@
 package keycloak
 
 import (
+	"crypto/ed25519"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 	"golang.org/x/oauth2"
 )
 
@@ -33,5 +42,145 @@ func TestAuthorizationURLAllowsExistingKeycloakSession(t *testing.T) {
 				t.Fatalf("unexpected authorization query: %v", query)
 			}
 		})
+	}
+}
+
+const (
+	testClientID  = "cargowatch-web"
+	discoveryPath = "/.well-known/openid-configuration"
+)
+
+func TestClientRetriesDiscoveryAndJWKS(t *testing.T) {
+	key := jose.JSONWebKey{Key: ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)), KeyID: "test-key"}
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.EdDSA, Key: key}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var discoveryCalls, keyCalls, tokenCalls atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+discoveryPath, func(w http.ResponseWriter, r *http.Request) {
+		if discoveryCalls.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		writeDiscovery(t, w, r)
+	})
+	mux.HandleFunc("GET /jwks", func(w http.ResponseWriter, _ *http.Request) {
+		if keyCalls.Add(1) == 1 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		writeTestJSON(t, w, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{key.Public()}})
+	})
+	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
+		tokenCalls.Add(1)
+		claims := jwt.Claims{
+			Issuer:   "http://" + r.Host,
+			Subject:  "test-user",
+			Audience: jwt.Audience{testClientID},
+			Expiry:   jwt.NewNumericDate(time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)),
+		}
+		token, err := jwt.Signed(signer).Claims(claims).Claims(struct {
+			Nonce string `json:"nonce"`
+		}{Nonce: "test-nonce"}).Serialize()
+		if err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		writeTestJSON(t, w, struct {
+			oauth2.Token
+			IDToken string `json:"id_token"`
+		}{AccessToken: "test-token", TokenType: "Bearer", IDToken: token})
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	client, _, err := New(t.Context(), Config{Issuer: server.URL, ClientID: testClientID, PublicURL: server.URL}, "/callback")
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, err := client.Exchange(t.Context(), "test-code", "test-nonce", "test-verifier")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if identity.Subject != "test-user" || discoveryCalls.Load() != 2 || keyCalls.Load() != 2 || tokenCalls.Load() != 1 {
+		t.Fatalf("subject = %q, requests: discovery=%d, jwks=%d, token=%d", identity.Subject, discoveryCalls.Load(), keyCalls.Load(), tokenCalls.Load())
+	}
+}
+
+func TestClientLimitsDiscoveryAttempts(t *testing.T) {
+	for _, test := range []struct{ status, attempts int }{
+		{status: http.StatusServiceUnavailable, attempts: 3},
+		{status: http.StatusNotFound, attempts: 1},
+	} {
+		t.Run(http.StatusText(test.status), func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(test.status)
+			}))
+			t.Cleanup(server.Close)
+			_, _, err := New(t.Context(), Config{Issuer: server.URL, ClientID: testClientID, PublicURL: server.URL}, "/callback")
+			if err == nil || int(calls.Load()) != test.attempts {
+				t.Fatalf("discovery calls = %d, want %d, error = %v", calls.Load(), test.attempts, err)
+			}
+		})
+	}
+}
+
+func TestExchangeDoesNotResendAuthorizationCode(t *testing.T) {
+	for _, status := range []int{http.StatusServiceUnavailable, http.StatusTemporaryRedirect} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			var tokenCalls atomic.Int32
+			mux := http.NewServeMux()
+			mux.HandleFunc("GET "+discoveryPath, func(w http.ResponseWriter, r *http.Request) { writeDiscovery(t, w, r) })
+			mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
+				tokenCalls.Add(1)
+				id, secret, ok := r.BasicAuth()
+				if !ok || id != testClientID || secret != "test-secret" {
+					t.Error("expected HTTP Basic client authentication")
+				}
+				w.Header().Set("Location", "/token")
+				w.WriteHeader(status)
+			})
+			server := httptest.NewServer(mux)
+			t.Cleanup(server.Close)
+			config := Config{
+				Issuer:       server.URL,
+				ClientID:     testClientID,
+				ClientSecret: "test-secret",
+				PublicURL:    server.URL,
+			}
+			client, _, err := New(t.Context(), config, "/callback")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = client.Exchange(t.Context(), "test-code", "test-nonce", "test-verifier")
+			if err == nil || tokenCalls.Load() != 1 {
+				t.Fatalf("token calls = %d, want 1, error = %v", tokenCalls.Load(), err)
+			}
+		})
+	}
+}
+
+func writeDiscovery(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	t.Helper()
+	issuer := "http://" + r.Host
+	writeTestJSON(t, w, oidc.ProviderConfig{
+		IssuerURL:  issuer,
+		AuthURL:    issuer + "/authorize",
+		TokenURL:   issuer + "/token",
+		JWKSURL:    issuer + "/jwks",
+		Algorithms: []string{string(jose.EdDSA)},
+	})
+}
+
+func writeTestJSON[T any](t *testing.T, w http.ResponseWriter, value T) {
+	t.Helper()
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(value); err != nil {
+		t.Error(err)
 	}
 }

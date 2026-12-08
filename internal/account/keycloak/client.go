@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/hashicorp/go-retryablehttp"
 	"golang.org/x/oauth2"
 
 	"cargowatch/internal/account"
@@ -21,9 +22,9 @@ type Config struct {
 }
 
 type Client struct {
-	oauth    oauth2.Config
-	verifier *oidc.IDTokenVerifier
-	http     *http.Client
+	oauth     oauth2.Config
+	verifier  *oidc.IDTokenVerifier
+	tokenHTTP *http.Client
 }
 
 func New(ctx context.Context, config Config, callbackPath string) (*Client, bool, error) {
@@ -39,11 +40,33 @@ func New(ctx context.Context, config Config, callbackPath string) (*Client, bool
 		return nil, false, errors.New("CARGOWATCH_OIDC_CLIENT_ID is required")
 	}
 
-	client := &http.Client{Timeout: 5 * time.Second}
-	provider, err := oidc.NewProvider(oidc.ClientContext(ctx, client), issuer.String())
+	const requestTimeout = 5 * time.Second
+	retries := retryablehttp.NewClient()
+	retries.RetryMax = 2
+	retries.RetryWaitMin = 100 * time.Millisecond
+	retries.RetryWaitMax = 500 * time.Millisecond
+	retries.Logger = nil
+	retries.ErrorHandler = retryablehttp.PassthroughErrorHandler
+	metadataHTTP := retries.StandardClient()
+	metadataHTTP.Timeout = requestTimeout
+	provider, err := oidc.NewProvider(oidc.ClientContext(ctx, metadataHTTP), issuer.String())
 	if err != nil {
 		return nil, false, err
 	}
+
+	// OAuth2 auth-style probing can exchange the same code twice after an error.
+	endpoint := provider.Endpoint()
+	endpoint.AuthStyle = oauth2.AuthStyleInHeader
+	if config.ClientSecret == "" {
+		endpoint.AuthStyle = oauth2.AuthStyleInParams
+	}
+	tokenHTTP := &http.Client{
+		Timeout: requestTimeout,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+
 	secure := public.Scheme == "https"
 	public.Path, public.RawPath = callbackPath, ""
 	return &Client{
@@ -51,11 +74,11 @@ func New(ctx context.Context, config Config, callbackPath string) (*Client, bool
 			ClientID:     config.ClientID,
 			ClientSecret: config.ClientSecret,
 			RedirectURL:  public.String(),
-			Endpoint:     provider.Endpoint(),
+			Endpoint:     endpoint,
 			Scopes:       []string{oidc.ScopeOpenID, "profile", "email"},
 		},
-		verifier: provider.Verifier(&oidc.Config{ClientID: config.ClientID}),
-		http:     client,
+		verifier:  provider.Verifier(&oidc.Config{ClientID: config.ClientID}),
+		tokenHTTP: tokenHTTP,
 	}, secure, nil
 }
 
@@ -69,7 +92,7 @@ func (c *Client) AuthorizationURL(state, nonce, verifier string, register bool) 
 }
 
 func (c *Client) Exchange(ctx context.Context, code, nonce, verifier string) (account.Identity, error) {
-	ctx = oidc.ClientContext(ctx, c.http)
+	ctx = oidc.ClientContext(ctx, c.tokenHTTP)
 	tokens, err := c.oauth.Exchange(ctx, code, oauth2.VerifierOption(verifier))
 	if err != nil {
 		return account.Identity{}, err
