@@ -133,6 +133,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		Addr:              *listen,
 		Handler:           httpapi.New(config),
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,
 		IdleTimeout:       30 * time.Second,
 	}
