@@ -14,6 +14,9 @@ import (
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
 
+	accounthandler "cargowatch/internal/account/handler"
+	"cargowatch/internal/account/keycloak"
+	accountservice "cargowatch/internal/account/service"
 	clusterservice "cargowatch/internal/cluster/service"
 	auditservice "cargowatch/internal/event/audit/service"
 	execservice "cargowatch/internal/event/exec/service"
@@ -58,6 +61,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	issuer := os.Getenv("CARGOWATCH_OIDC_ISSUER")
 	var agents *postgres.AgentStore
 	if dsn := os.Getenv("CARGOWATCH_POSTGRES_DSN"); dsn != "" {
 		registryDB, err := postgres.Open(dsn)
@@ -73,6 +77,22 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		config.RegistryAuth = httpapi.RegistryAuthStub{}
 		config.CheckRegistry = func(ctx context.Context) error { return postgres.CheckRegistry(ctx, registryDB) }
 		agents = postgres.NewAgentStore(registryDB)
+		if issuer != "" {
+			provider, secure, err := keycloak.New(ctx, keycloak.Config{
+				Issuer:       issuer,
+				ClientID:     os.Getenv("CARGOWATCH_OIDC_CLIENT_ID"),
+				ClientSecret: os.Getenv("CARGOWATCH_OIDC_CLIENT_SECRET"),
+				PublicURL:    os.Getenv("CARGOWATCH_PUBLIC_URL"),
+			}, accounthandler.CallbackPath)
+			if err != nil {
+				return err
+			}
+			accounts := postgres.NewAccountStore(registryDB)
+			config.Accounts = accounthandler.New(provider, accountservice.New(accounts), secure)
+			config.CheckAccounts = accounts.Check
+		}
+	} else if issuer != "" {
+		return errors.New("CARGOWATCH_OIDC_ISSUER requires CARGOWATCH_POSTGRES_DSN")
 	}
 
 	group, groupCtx := errgroup.WithContext(ctx)

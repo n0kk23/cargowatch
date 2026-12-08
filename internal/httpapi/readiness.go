@@ -9,7 +9,7 @@ import (
 )
 
 func readiness(config Config) http.HandlerFunc {
-	checks := []func(context.Context) error{config.CheckRegistry, config.CheckBroker}
+	checks := []func(context.Context) error{config.CheckRegistry, config.CheckAccounts, config.CheckBroker}
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()

@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
+	accounthandler "cargowatch/internal/account/handler"
 	clusterhandler "cargowatch/internal/cluster/handler"
 	"cargowatch/internal/event"
 	audithandler "cargowatch/internal/event/audit/handler"
@@ -43,8 +44,10 @@ type Config struct {
 	ExecMatcher             exechandler.Matcher
 	CheckReady              func(context.Context) error
 	CheckRegistry           func(context.Context) error
+	CheckAccounts           func(context.Context) error
 	CheckBroker             func(context.Context) error
 	Auth                    AuthMiddleware
+	Accounts                *accounthandler.Handler
 	Organizations           organizationhandler.Creator
 	Clusters                clusterhandler.Registry
 	RegistryAuth            RegistryAuthMiddleware
@@ -59,6 +62,13 @@ func New(config Config) http.Handler {
 	})
 	router.Get("/readyz", readiness(config))
 
+	if config.Accounts != nil {
+		router.Get("/auth/register", config.Accounts.Register)
+		router.Get("/auth/login", config.Accounts.Login)
+		router.Get(accounthandler.CallbackPath, config.Accounts.Callback)
+		router.With(http.NewCrossOriginProtection().Handler).Post("/auth/logout", config.Accounts.Logout)
+	}
+
 	router.Route("/v1", func(v1 chi.Router) {
 		readRoutes, ingestRoutes := v1.With(requireOrganization), v1
 		if config.Auth != nil {
@@ -66,23 +76,27 @@ func New(config Config) http.Handler {
 			ingestRoutes = v1.With(config.Auth.ProtectIngest)
 		}
 
-		readRoutes.Get("/organizations/{organization_id}/events", audithandler.List(config.Audit))
-		readRoutes.Get("/organizations/{organization_id}/runtime/events", processhandler.List(config.Runtime))
-		if config.Images != nil {
-			readRoutes.Get("/organizations/{organization_id}/images/events", imagehandler.List(config.Images))
-		}
-		if config.ExecMatcher != nil {
-			readRoutes.Get("/organizations/{organization_id}/events/{audit_id}/runtime", exechandler.Find(config.ExecMatcher))
-		}
-		if config.RegistryAuth != nil {
-			operator := v1.With(config.RegistryAuth.ProtectRegistry)
-			if config.Organizations != nil {
-				operator.Post("/organizations", organizationhandler.Create(config.Organizations))
+		if config.Accounts != nil {
+			v1.Get("/me", config.Accounts.Me)
+		} else {
+			readRoutes.Get("/organizations/{organization_id}/events", audithandler.List(config.Audit))
+			readRoutes.Get("/organizations/{organization_id}/runtime/events", processhandler.List(config.Runtime))
+			if config.Images != nil {
+				readRoutes.Get("/organizations/{organization_id}/images/events", imagehandler.List(config.Images))
 			}
-			if config.Clusters != nil {
-				operator.Post("/organizations/{organization_id}/clusters", clusterhandler.Create(config.Clusters))
-				operator.Get("/organizations/{organization_id}/clusters", clusterhandler.List(config.Clusters))
-				operator.Patch("/organizations/{organization_id}/clusters/{cluster_id}", clusterhandler.Update(config.Clusters))
+			if config.ExecMatcher != nil {
+				readRoutes.Get("/organizations/{organization_id}/events/{audit_id}/runtime", exechandler.Find(config.ExecMatcher))
+			}
+			if config.RegistryAuth != nil {
+				operator := v1.With(config.RegistryAuth.ProtectRegistry)
+				if config.Organizations != nil {
+					operator.Post("/organizations", organizationhandler.Create(config.Organizations))
+				}
+				if config.Clusters != nil {
+					operator.Post("/organizations/{organization_id}/clusters", clusterhandler.Create(config.Clusters))
+					operator.Get("/organizations/{organization_id}/clusters", clusterhandler.List(config.Clusters))
+					operator.Patch("/organizations/{organization_id}/clusters/{cluster_id}", clusterhandler.Update(config.Clusters))
+				}
 			}
 		}
 		if config.FindClusterOrganization != nil {

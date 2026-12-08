@@ -324,6 +324,9 @@ func TestPostgresClusterOrganizations(t *testing.T) {
 		t.Fatalf("expected both clusters for organization %s, got %+v", firstOrg, items)
 	}
 	checkList(secondClusterPath, secondOrg, secondCluster, true, 1)
+	t.Run("account sessions", func(t *testing.T) {
+		checkAccounts(t, ctx, db)
+	})
 }
 
 type auditHistory struct {
