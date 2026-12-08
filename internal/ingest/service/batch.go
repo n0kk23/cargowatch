@@ -20,9 +20,8 @@ type Batch struct {
 }
 
 type AcceptedBatch struct {
-	OrganizationID uuid.UUID
-	ClusterID      uuid.UUID
-	Batch          Batch
+	ClusterID uuid.UUID
+	Batch     Batch
 }
 
 func (b Batch) Validate() error {

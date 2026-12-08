@@ -27,7 +27,6 @@ import (
 	"cargowatch/internal/ingest"
 	"cargowatch/internal/ingest/nats"
 	ingestservice "cargowatch/internal/ingest/service"
-	organizationservice "cargowatch/internal/organization/service"
 	"cargowatch/internal/postgres"
 )
 
@@ -71,9 +70,8 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		defer func() { _ = registryDB.Close() }()
 
 		clusters := clusterservice.New(postgres.NewClusterStore(registryDB))
-		config.Organizations = organizationservice.New(postgres.NewOrganizationStore(registryDB))
 		config.Clusters = clusters
-		config.FindClusterOrganization = clusters.FindEnabledClusterOrganization
+		config.IsClusterEnabled = clusters.IsClusterEnabled
 		config.RegistryAuth = httpapi.RegistryAuthStub{}
 		config.CheckRegistry = func(ctx context.Context) error { return postgres.CheckRegistry(ctx, registryDB) }
 		agents = postgres.NewAgentStore(registryDB)

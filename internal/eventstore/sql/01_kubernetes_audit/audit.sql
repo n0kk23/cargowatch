@@ -1,8 +1,7 @@
 -- name: ListEvents :many
 SELECT payload
-FROM cargowatch_audit_events FINAL
-WHERE organization_id = {organization_id:String}
-  AND ({filter_cluster:String} = '' OR cluster_id = {filter_cluster:String})
+FROM cargowatch_cluster_audit_events FINAL
+WHERE ({filter_cluster:String} = '' OR cluster_id = {filter_cluster:String})
   AND ({filter_actor:String} = '' OR actor = {filter_actor:String})
   AND ({filter_namespace:String} = '' OR namespace = {filter_namespace:String})
   AND ({filter_outcome:String} = '' OR outcome = {filter_outcome:String})
@@ -20,4 +19,4 @@ ORDER BY requested_us DESC, cluster_id DESC, audit_id DESC, stage DESC
 LIMIT {page_limit:UInt64};
 
 -- name: CheckEvents :one
-SELECT count() AS row_count FROM (SELECT organization_id FROM cargowatch_audit_events LIMIT 0);
+SELECT count() AS row_count FROM (SELECT cluster_id FROM cargowatch_cluster_audit_events LIMIT 0);

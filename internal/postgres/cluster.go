@@ -3,10 +3,8 @@ package postgres
 import (
 	"context"
 	"database/sql"
-	"errors"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"cargowatch/internal/cluster"
 	"cargowatch/internal/postgres/queries"
@@ -20,16 +18,13 @@ func NewClusterStore(db *sql.DB) *ClusterStore {
 	return &ClusterStore{queries: queries.New(db)}
 }
 
-func (s *ClusterStore) CreateCluster(ctx context.Context, organizationID uuid.UUID) (cluster.Cluster, error) {
-	row, err := s.queries.CreateCluster(ctx, organizationID)
-	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.ConstraintName == "kubernetes_clusters_organization_id_fkey" {
-		return cluster.Cluster{}, cluster.ErrOrganizationNotFound
-	}
+func (s *ClusterStore) CreateCluster(ctx context.Context) (cluster.Cluster, error) {
+	row, err := s.queries.CreateCluster(ctx)
 	return cluster.Cluster(row), err
 }
 
-func (s *ClusterStore) ListClusters(ctx context.Context, organizationID uuid.UUID) ([]cluster.Cluster, error) {
-	rows, err := s.queries.ListClusters(ctx, organizationID)
+func (s *ClusterStore) ListClusters(ctx context.Context) ([]cluster.Cluster, error) {
+	rows, err := s.queries.ListClusters(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -41,10 +36,9 @@ func (s *ClusterStore) ListClusters(ctx context.Context, organizationID uuid.UUI
 	return clusters, nil
 }
 
-func (s *ClusterStore) SetClusterEnabled(ctx context.Context, organizationID, clusterID uuid.UUID, isEnabled bool, expectedVersion int64) error {
+func (s *ClusterStore) SetClusterEnabled(ctx context.Context, clusterID uuid.UUID, isEnabled bool, expectedVersion int64) error {
 	result, err := s.queries.SetClusterEnabled(ctx, queries.SetClusterEnabledParams{
 		IsEnabled:       isEnabled,
-		OrganizationID:  organizationID,
 		ID:              clusterID,
 		ExpectedVersion: expectedVersion,
 	})
@@ -60,10 +54,6 @@ func (s *ClusterStore) SetClusterEnabled(ctx context.Context, organizationID, cl
 	return cluster.ErrClusterNotFound
 }
 
-func (s *ClusterStore) FindEnabledClusterOrganization(ctx context.Context, clusterID uuid.UUID) (string, error) {
-	organizationID, err := s.queries.FindEnabledClusterOrganization(ctx, clusterID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return organizationID, err
+func (s *ClusterStore) IsClusterEnabled(ctx context.Context, clusterID uuid.UUID) (bool, error) {
+	return s.queries.IsClusterEnabled(ctx, clusterID)
 }

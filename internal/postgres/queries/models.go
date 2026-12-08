@@ -17,17 +17,8 @@ type IngestAgent struct {
 }
 
 type KubernetesCluster struct {
-	ID             uuid.UUID
-	OrganizationID uuid.UUID
-	KubeconfigPath string
-	IsEnabled      bool
-	Version        int64
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-}
-
-type Organization struct {
 	ID        uuid.UUID
+	IsEnabled bool
 	Version   int64
 	CreatedAt time.Time
 	UpdatedAt time.Time

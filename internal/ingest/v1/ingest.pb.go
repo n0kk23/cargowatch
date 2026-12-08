@@ -191,12 +191,11 @@ func (x *Receipt) GetDuplicate() bool {
 // Published only by the backend. Routing identifiers come from the registry
 // and the authenticated certificate rather than from batch fields.
 type AcceptedBatch struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	OrganizationId string                 `protobuf:"bytes,1,opt,name=organization_id,json=organizationId,proto3" json:"organization_id,omitempty"`
-	ClusterId      string                 `protobuf:"bytes,2,opt,name=cluster_id,json=clusterId,proto3" json:"cluster_id,omitempty"`
-	Batch          *Batch                 `protobuf:"bytes,3,opt,name=batch,proto3" json:"batch,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ClusterId     string                 `protobuf:"bytes,2,opt,name=cluster_id,json=clusterId,proto3" json:"cluster_id,omitempty"`
+	Batch         *Batch                 `protobuf:"bytes,3,opt,name=batch,proto3" json:"batch,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AcceptedBatch) Reset() {
@@ -229,13 +228,6 @@ func (*AcceptedBatch) Descriptor() ([]byte, []int) {
 	return file_internal_ingest_v1_ingest_proto_rawDescGZIP(), []int{2}
 }
 
-func (x *AcceptedBatch) GetOrganizationId() string {
-	if x != nil {
-		return x.OrganizationId
-	}
-	return ""
-}
-
 func (x *AcceptedBatch) GetClusterId() string {
 	if x != nil {
 		return x.ClusterId
@@ -261,12 +253,11 @@ const file_internal_ingest_v1_ingest_proto_rawDesc = "" +
 	"\apayload\x18\x03 \x01(\fR\apayload\"7\n" +
 	"\aReceipt\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
-	"\tduplicate\x18\x02 \x01(\bR\tduplicate\"\x8a\x01\n" +
-	"\rAcceptedBatch\x12'\n" +
-	"\x0forganization_id\x18\x01 \x01(\tR\x0eorganizationId\x12\x1d\n" +
+	"\tduplicate\x18\x02 \x01(\bR\tduplicate\"x\n" +
+	"\rAcceptedBatch\x12\x1d\n" +
 	"\n" +
 	"cluster_id\x18\x02 \x01(\tR\tclusterId\x121\n" +
-	"\x05batch\x18\x03 \x01(\v2\x1b.cargowatch.ingest.v1.BatchR\x05batch*l\n" +
+	"\x05batch\x18\x03 \x01(\v2\x1b.cargowatch.ingest.v1.BatchR\x05batchJ\x04\b\x01\x10\x02R\x0forganization_id*l\n" +
 	"\x06Source\x12\x16\n" +
 	"\x12SOURCE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17SOURCE_KUBERNETES_AUDIT\x10\x01\x12\x13\n" +

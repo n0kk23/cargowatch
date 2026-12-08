@@ -64,12 +64,12 @@ func List(svc Service) http.HandlerFunc {
 func parseListQuery(r *http.Request) (image.Query, error) {
 	params := r.URL.Query()
 	query := image.Query{
-		OrganizationID: r.PathValue("organization_id"),
-		ClusterID:      params.Get("cluster_id"),
-		Node:           params.Get("node"),
-		PodUID:         params.Get("pod_uid"),
-		ImageID:        params.Get("image_id"),
-		Kind:           image.Kind(params.Get("kind")),
+
+		ClusterID: params.Get("cluster_id"),
+		Node:      params.Get("node"),
+		PodUID:    params.Get("pod_uid"),
+		ImageID:   params.Get("image_id"),
+		Kind:      image.Kind(params.Get("kind")),
 	}
 
 	limit, err := httpx.ParsePageLimit(params.Get("limit"))

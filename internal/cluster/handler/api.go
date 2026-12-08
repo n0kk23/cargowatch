@@ -16,22 +16,15 @@ import (
 const maxRequestBytes = 1_024 // 1 KiB
 
 type Registry interface {
-	CreateCluster(context.Context, uuid.UUID) (cluster.Cluster, error)
-	ListClusters(context.Context, uuid.UUID) ([]cluster.Cluster, error)
-	SetClusterEnabled(context.Context, uuid.UUID, uuid.UUID, bool, int64) error
+	CreateCluster(context.Context) (cluster.Cluster, error)
+	ListClusters(context.Context) ([]cluster.Cluster, error)
+	SetClusterEnabled(context.Context, uuid.UUID, bool, int64) error
 }
 
 func Create(registry Registry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		organizationID, ok := pathID(w, r, "organization_id")
-		if !ok {
-			return
-		}
-
-		created, err := registry.CreateCluster(r.Context(), organizationID)
+		created, err := registry.CreateCluster(r.Context())
 		switch {
-		case errors.Is(err, cluster.ErrOrganizationNotFound):
-			httpx.WriteError(w, http.StatusNotFound, err.Error())
 		case err != nil:
 			httpx.WriteError(w, http.StatusServiceUnavailable, "cluster registry unavailable")
 		default:
@@ -42,12 +35,7 @@ func Create(registry Registry) http.HandlerFunc {
 
 func List(registry Registry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		organizationID, ok := pathID(w, r, "organization_id")
-		if !ok {
-			return
-		}
-
-		clusters, err := registry.ListClusters(r.Context(), organizationID)
+		clusters, err := registry.ListClusters(r.Context())
 		if err != nil {
 			httpx.WriteError(w, http.StatusServiceUnavailable, "cluster registry unavailable")
 			return
@@ -62,10 +50,6 @@ func List(registry Registry) http.HandlerFunc {
 
 func Update(registry Registry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		organizationID, ok := pathID(w, r, "organization_id")
-		if !ok {
-			return
-		}
 		clusterID, ok := pathID(w, r, "cluster_id")
 		if !ok {
 			return
@@ -81,7 +65,7 @@ func Update(registry Registry) http.HandlerFunc {
 			return
 		}
 
-		err := registry.SetClusterEnabled(r.Context(), organizationID, clusterID, *req.IsEnabled, req.Version)
+		err := registry.SetClusterEnabled(r.Context(), clusterID, *req.IsEnabled, req.Version)
 		switch {
 		case errors.Is(err, cluster.ErrInvalidVersion):
 			httpx.WriteError(w, http.StatusBadRequest, invalidRequest)

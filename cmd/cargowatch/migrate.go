@@ -15,15 +15,19 @@ import (
 func migrate(args []string, diagnostics io.Writer) error {
 	flags := flag.NewFlagSet("migrate", flag.ContinueOnError)
 	flags.SetOutput(diagnostics)
+	timeout := flags.Duration("timeout", 30*time.Second, "maximum time for both database migrations")
 
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 {
-		return errors.New("usage: cargowatch migrate")
+		return errors.New("usage: cargowatch migrate [-timeout DURATION]")
+	}
+	if *timeout <= 0 {
+		return errors.New("migration timeout must be positive")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
 	if err := eventstore.Migrate(ctx, os.Getenv("CARGOWATCH_CLICKHOUSE_DSN")); err != nil {
 		return err

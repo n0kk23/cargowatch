@@ -1,17 +1,15 @@
 -- name: FindAccessEvent :one
 SELECT payload
-FROM cargowatch_audit_events FINAL
-WHERE organization_id = {organization_id:String}
-  AND cluster_id = {arg_cluster:String}
+FROM cargowatch_cluster_audit_events FINAL
+WHERE cluster_id = {arg_cluster:String}
   AND audit_id = {arg_audit_id:String}
 ORDER BY requested_us DESC, multiIf(stage = 'Panic', 0, stage = 'ResponseComplete', 1, stage = 'ResponseStarted', 2, 3)
 LIMIT 1;
 
 -- name: FindExecProcesses :many
 SELECT payload
-FROM cargowatch_runtime_events FINAL
-WHERE organization_id = {organization_id:String}
-  AND cluster_id = {arg_cluster:String}
+FROM cargowatch_cluster_runtime_events FINAL
+WHERE cluster_id = {arg_cluster:String}
   AND namespace = {arg_namespace:String}
   AND pod = {arg_pod:String}
   AND ({arg_pod_uid:String} = '' OR JSONExtractString(payload, 'podUid') = {arg_pod_uid:String})
@@ -29,9 +27,8 @@ FROM (
     FROM (
         SELECT audit_id, namespace, outcome, verb, stage, requested_us, payload,
                toUnixTimestamp64Micro(parseDateTime64BestEffortOrNull(JSONExtractString(payload, 'observedAt'), 6, 'UTC')) AS observed_us
-        FROM cargowatch_audit_events FINAL
-        WHERE organization_id = {organization_id:String}
-          AND cluster_id = {arg_cluster:String}
+        FROM cargowatch_cluster_audit_events FINAL
+        WHERE cluster_id = {arg_cluster:String}
           AND audit_id != {arg_audit_id:String}
           AND requested_us >= {arg_from:Int64}
           AND requested_us <= {arg_through:Int64}

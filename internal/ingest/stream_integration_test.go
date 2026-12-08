@@ -72,12 +72,10 @@ func TestStreamDelivery(t *testing.T) {
 	}
 
 	first := agentScope{
-		organization: uuid.MustParse("00000000-0000-0000-0001-000000000001"),
-		cluster:      uuid.MustParse("00000000-0000-0000-0002-000000000001"),
+		cluster: uuid.MustParse("00000000-0000-0000-0002-000000000001"),
 	}
 	second := agentScope{
-		organization: uuid.MustParse("00000000-0000-0000-0001-000000000002"),
-		cluster:      uuid.MustParse("00000000-0000-0000-0002-000000000002"),
+		cluster: uuid.MustParse("00000000-0000-0000-0002-000000000002"),
 	}
 	registry := testRegistry{uuid.MustParse(firstAgent): first, uuid.MustParse(secondAgent): second}
 	replicaA, stopA := startReplica(t, ctx, config, registry, brokerURL)
@@ -125,8 +123,8 @@ func TestStreamDelivery(t *testing.T) {
 		if err := proto.Unmarshal(stored.Data, &accepted); err != nil {
 			t.Fatal(err)
 		}
-		if accepted.GetOrganizationId() != scope.organization.String() || accepted.GetClusterId() != scope.cluster.String() ||
-			!proto.Equal(accepted.GetBatch(), batch) || stored.Subject != "cargowatch.ingest.v1."+scope.organization.String()+"."+scope.cluster.String() {
+		if accepted.GetClusterId() != scope.cluster.String() ||
+			!proto.Equal(accepted.GetBatch(), batch) || stored.Subject != "cargowatch.ingest.v1.audit."+scope.cluster.String() {
 			t.Fatalf("unexpected message for scope %v: %v", scope, &accepted)
 		}
 	}
@@ -150,15 +148,14 @@ func TestStreamDelivery(t *testing.T) {
 }
 
 type agentScope struct {
-	organization uuid.UUID
-	cluster      uuid.UUID
+	cluster uuid.UUID
 }
 
 type testRegistry map[uuid.UUID]agentScope
 
-func (r testRegistry) FindEnabledAgentScope(_ context.Context, id uuid.UUID) (uuid.UUID, uuid.UUID, error) {
+func (r testRegistry) FindEnabledAgentCluster(_ context.Context, id uuid.UUID) (uuid.UUID, error) {
 	scope := r[id]
-	return scope.organization, scope.cluster, nil
+	return scope.cluster, nil
 }
 
 func startReplica(t *testing.T, ctx context.Context, config Config, registry service.AgentRegistry, brokerURL string) (string, func()) {

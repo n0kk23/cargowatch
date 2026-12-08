@@ -26,20 +26,20 @@ func (testAuthMiddleware) ProtectIngest(http.Handler) http.Handler {
 
 func TestAuthMiddlewareRoutes(t *testing.T) {
 	handler := New(Config{
-		FindClusterOrganization: testIngestCluster,
-		ExecMatcher:             execservice.New(nil),
-		CheckReady:              testReader{}.Check,
-		Auth:                    testAuthMiddleware{},
+		IsClusterEnabled: testIngestCluster,
+		ExecMatcher:      execservice.New(nil),
+		CheckReady:       testReader{}.Check,
+		Auth:             testAuthMiddleware{},
 	})
 	tests := []struct {
 		method string
 		path   string
 		want   int
 	}{
-		{http.MethodGet, testOrganizationPath + "/events", http.StatusUnauthorized},
-		{http.MethodHead, testOrganizationPath + "/events", http.StatusUnauthorized},
-		{http.MethodGet, testOrganizationPath + "/runtime/events", http.StatusUnauthorized},
-		{http.MethodGet, testOrganizationPath + "/events/request/runtime", http.StatusUnauthorized},
+		{http.MethodGet, testAPIPath + "/events", http.StatusUnauthorized},
+		{http.MethodHead, testAPIPath + "/events", http.StatusUnauthorized},
+		{http.MethodGet, testAPIPath + "/runtime/events", http.StatusUnauthorized},
+		{http.MethodGet, testAPIPath + "/events/request/runtime", http.StatusUnauthorized},
 		{http.MethodPost, "/v1/ingest/" + testClusterID + "/kubernetes-audit", http.StatusForbidden},
 		{http.MethodPost, "/v1/ingest/" + testClusterID + "/tetragon", http.StatusForbidden},
 		{http.MethodGet, "/healthz", http.StatusOK},
@@ -57,11 +57,11 @@ func TestAuthMiddlewareRoutes(t *testing.T) {
 }
 
 func TestIngestRequiresEnabledCluster(t *testing.T) {
-	handler := New(Config{FindClusterOrganization: func(_ context.Context, id string) (string, error) {
+	handler := New(Config{IsClusterEnabled: func(_ context.Context, id string) (bool, error) {
 		if id == "unavailable" {
-			return "", errors.New("database unavailable")
+			return false, errors.New("database unavailable")
 		}
-		return "", nil
+		return false, nil
 	}})
 	for _, tc := range []struct {
 		clusterID string

@@ -10,7 +10,7 @@ import (
 )
 
 type Store interface {
-	InsertImages(context.Context, string, []image.Event) error
+	InsertImages(context.Context, []image.Event) error
 	ListImages(context.Context, image.Query) ([]image.Event, error)
 }
 
@@ -23,7 +23,7 @@ func New(store Store) *Service {
 }
 
 func (s *Service) Ingest(ctx context.Context, cluster event.Cluster, events []image.Event) error {
-	if cluster.OrganizationID == "" || cluster.ClusterID == "" {
+	if cluster.ClusterID == "" {
 		return event.ErrInvalidPayload
 	}
 
@@ -34,7 +34,7 @@ func (s *Service) Ingest(ctx context.Context, cluster event.Cluster, events []im
 
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	return s.store.InsertImages(ctx, cluster.OrganizationID, records)
+	return s.store.InsertImages(ctx, records)
 }
 
 func (s *Service) List(ctx context.Context, query image.Query) (event.Page[image.Event, image.Key], error) {

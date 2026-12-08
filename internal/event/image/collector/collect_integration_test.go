@@ -61,7 +61,7 @@ func TestCollectImagesFromKubernetes(t *testing.T) {
 	store := &collectStore{observed: make(chan []image.Event, 2)}
 	images := imageservice.New(store)
 	ingest := func(ctx context.Context, records []image.Event) error {
-		scope := eventmodel.Cluster{OrganizationID: "organization", ClusterID: "cluster"}
+		scope := eventmodel.Cluster{ClusterID: "cluster"}
 		return images.Ingest(ctx, scope, records)
 	}
 
@@ -116,7 +116,7 @@ type collectStore struct {
 	failed   bool
 }
 
-func (s *collectStore) InsertImages(ctx context.Context, _ string, records []image.Event) error {
+func (s *collectStore) InsertImages(ctx context.Context, records []image.Event) error {
 	if !s.failed {
 		s.failed = true
 		return errors.New("temporary write failure")

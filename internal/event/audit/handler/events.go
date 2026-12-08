@@ -60,12 +60,12 @@ func List(svc Service) http.HandlerFunc {
 func parseListQuery(r *http.Request) (audit.Query, error) {
 	params := r.URL.Query()
 	query := audit.Query{
-		OrganizationID: r.PathValue("organization_id"),
-		ClusterID:      params.Get("cluster_id"),
-		Actor:          params.Get("actor"),
-		Namespace:      params.Get("namespace"),
-		Outcome:        audit.Outcome(params.Get("outcome")),
-		Verb:           params.Get("verb"),
+
+		ClusterID: params.Get("cluster_id"),
+		Actor:     params.Get("actor"),
+		Namespace: params.Get("namespace"),
+		Outcome:   audit.Outcome(params.Get("outcome")),
+		Verb:      params.Get("verb"),
 	}
 
 	limit, err := httpx.ParsePageLimit(params.Get("limit"))

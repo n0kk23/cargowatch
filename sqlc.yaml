@@ -13,11 +13,11 @@ sql:
         out: "internal/eventstore/queries"
         sql_package: "database/sql"
         emit_empty_slices: true
+        omit_unused_structs: true
         query_parameter_limit: 0
   - engine: "postgresql"
     schema: "internal/postgres/sql/migrations"
     queries:
-      - "internal/postgres/sql/organizations.sql"
       - "internal/postgres/sql/clusters.sql"
       - "internal/postgres/sql/agents.sql"
       - "internal/postgres/sql/accounts.sql"

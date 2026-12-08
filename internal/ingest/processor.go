@@ -24,7 +24,7 @@ func NewProcessor(audit AuditIngester) *Processor {
 }
 
 func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch) error {
-	cluster := event.Cluster{OrganizationID: accepted.OrganizationID.String(), ClusterID: accepted.ClusterID.String()}
+	cluster := event.Cluster{ClusterID: accepted.ClusterID.String()}
 	records, err := kubernetes.Read(bytes.NewReader(accepted.Batch.Payload))
 	if err != nil {
 		return fmt.Errorf("%w: %w", event.ErrInvalidPayload, err)

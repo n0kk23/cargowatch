@@ -89,9 +89,9 @@ func (p *Broker) Publish(ctx context.Context, batch service.AcceptedBatch) (bool
 		return false, fmt.Errorf("marshal accepted batch: %w", err)
 	}
 
-	scope := batch.OrganizationID.String() + "." + batch.ClusterID.String()
-	id := scope + "." + batch.Batch.ID.String()
-	ack, err := p.client.Publish(ctx, subjectPrefix+scope, payload, jetstream.WithMsgID(id), jetstream.WithExpectStream(streamName))
+	clusterID := batch.ClusterID.String()
+	id := clusterID + "." + batch.Batch.ID.String()
+	ack, err := p.client.Publish(ctx, subjectPrefix+"audit."+clusterID, payload, jetstream.WithMsgID(id), jetstream.WithExpectStream(streamName))
 	if err != nil {
 		return false, err
 	}

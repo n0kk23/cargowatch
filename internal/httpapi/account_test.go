@@ -70,10 +70,10 @@ func TestBrowserRegistrationAndSession(t *testing.T) {
 		body.ID != testProfileID || body.Email != "user@example.test" {
 		t.Fatalf("unexpected profile: %d %s", profile.Code, profile.Body)
 	}
-	if got := request(http.MethodGet, testOrganizationPath+"/events", session, false).Code; got != http.StatusNotFound {
-		t.Fatalf("profile with no organization can reach events: %d", got)
+	if got := request(http.MethodGet, testAPIPath+"/events", session, false).Code; got != http.StatusNotFound {
+		t.Fatalf("profile without operator permissions can reach events: %d", got)
 	}
-	if got := request(http.MethodPost, testOrganizationPath+"/clusters", session, false).Code; got != http.StatusNotFound {
+	if got := request(http.MethodPost, testAPIPath+"/clusters", session, false).Code; got != http.StatusNotFound {
 		t.Fatalf("profile with no subscription can reach cluster registration: %d", got)
 	}
 	if got := request(http.MethodPost, "/auth/logout", session, true).Code; got != http.StatusForbidden || !sessions.active {

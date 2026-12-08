@@ -14,10 +14,7 @@ import (
 //go:embed sql/02_runtime_events/insert.sql
 var runtimeInsert string
 
-func (db *ClickHouse) InsertRuntime(ctx context.Context, organizationID string, records []process.Event) error {
-	if organizationID == "" {
-		return errors.New("organization is required")
-	}
+func (db *ClickHouse) InsertRuntime(ctx context.Context, records []process.Event) error {
 	if len(records) == 0 {
 		return nil
 	}
@@ -32,7 +29,6 @@ func (db *ClickHouse) InsertRuntime(ctx context.Context, organizationID string, 
 			key := process.KeyOf(record)
 			if _, err := statement.ExecContext(
 				ctx,
-				organizationID,
 				key.OccurredUS,
 				key.ClusterID,
 				key.Node,
@@ -51,15 +47,12 @@ func (db *ClickHouse) InsertRuntime(ctx context.Context, organizationID string, 
 }
 
 func (db *ClickHouse) ListRuntime(ctx context.Context, query process.Query) ([]process.Event, error) {
-	if query.OrganizationID == "" {
-		return nil, errors.New("organization is required")
-	}
 	if query.Limit < 1 || query.Limit > 501 {
 		return nil, errors.New("invalid ClickHouse query limit")
 	}
 
 	params := queries.ListRuntimeEventsParams{
-		OrganizationID:  query.OrganizationID,
+
 		FilterCluster:   query.ClusterID,
 		FilterNamespace: query.Namespace,
 		FilterPod:       query.Pod,

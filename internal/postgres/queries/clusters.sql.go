@@ -7,31 +7,20 @@ package queries
 
 import (
 	"context"
-	"time"
 
 	"github.com/google/uuid"
 )
 
 const createCluster = `-- name: CreateCluster :one
-INSERT INTO kubernetes_clusters (organization_id) VALUES ($1)
-RETURNING id, organization_id, is_enabled, version, created_at, updated_at
+INSERT INTO kubernetes_clusters DEFAULT VALUES
+RETURNING id, is_enabled, version, created_at, updated_at
 `
 
-type CreateClusterRow struct {
-	ID             uuid.UUID
-	OrganizationID uuid.UUID
-	IsEnabled      bool
-	Version        int64
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-}
-
-func (q *Queries) CreateCluster(ctx context.Context, organizationID uuid.UUID) (CreateClusterRow, error) {
-	row := q.db.QueryRowContext(ctx, createCluster, organizationID)
-	var i CreateClusterRow
+func (q *Queries) CreateCluster(ctx context.Context) (KubernetesCluster, error) {
+	row := q.db.QueryRowContext(ctx, createCluster)
+	var i KubernetesCluster
 	err := row.Scan(
 		&i.ID,
-		&i.OrganizationID,
 		&i.IsEnabled,
 		&i.Version,
 		&i.CreatedAt,
@@ -40,47 +29,34 @@ func (q *Queries) CreateCluster(ctx context.Context, organizationID uuid.UUID) (
 	return i, err
 }
 
-const findEnabledClusterOrganization = `-- name: FindEnabledClusterOrganization :one
-SELECT organization_id::text AS organization_id
-FROM kubernetes_clusters
-WHERE id = $1 AND is_enabled
+const isClusterEnabled = `-- name: IsClusterEnabled :one
+SELECT EXISTS(SELECT 1 FROM kubernetes_clusters WHERE id = $1 AND is_enabled) AS enabled
 `
 
-func (q *Queries) FindEnabledClusterOrganization(ctx context.Context, id uuid.UUID) (string, error) {
-	row := q.db.QueryRowContext(ctx, findEnabledClusterOrganization, id)
-	var organization_id string
-	err := row.Scan(&organization_id)
-	return organization_id, err
+func (q *Queries) IsClusterEnabled(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRowContext(ctx, isClusterEnabled, id)
+	var enabled bool
+	err := row.Scan(&enabled)
+	return enabled, err
 }
 
 const listClusters = `-- name: ListClusters :many
-SELECT id, organization_id, is_enabled, version, created_at, updated_at
+SELECT id, is_enabled, version, created_at, updated_at
 FROM kubernetes_clusters
-WHERE organization_id = $1
 ORDER BY id
 `
 
-type ListClustersRow struct {
-	ID             uuid.UUID
-	OrganizationID uuid.UUID
-	IsEnabled      bool
-	Version        int64
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-}
-
-func (q *Queries) ListClusters(ctx context.Context, organizationID uuid.UUID) ([]ListClustersRow, error) {
-	rows, err := q.db.QueryContext(ctx, listClusters, organizationID)
+func (q *Queries) ListClusters(ctx context.Context) ([]KubernetesCluster, error) {
+	rows, err := q.db.QueryContext(ctx, listClusters)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListClustersRow{}
+	items := []KubernetesCluster{}
 	for rows.Next() {
-		var i ListClustersRow
+		var i KubernetesCluster
 		if err := rows.Scan(
 			&i.ID,
-			&i.OrganizationID,
 			&i.IsEnabled,
 			&i.Version,
 			&i.CreatedAt,
@@ -105,21 +81,19 @@ WITH updated AS (
     SET is_enabled = $1,
         updated_at = CURRENT_TIMESTAMP,
         version = kubernetes_clusters.version + 1
-    WHERE kubernetes_clusters.organization_id = $2
-      AND kubernetes_clusters.id = $3
-      AND kubernetes_clusters.version = $4
+    WHERE kubernetes_clusters.id = $2
+      AND kubernetes_clusters.version = $3
     RETURNING kubernetes_clusters.id
 )
 SELECT EXISTS(SELECT 1 FROM updated) AS applied,
        EXISTS(
            SELECT 1 FROM kubernetes_clusters AS cluster
-           WHERE cluster.organization_id = $2 AND cluster.id = $3
+           WHERE cluster.id = $2
        ) AS found
 `
 
 type SetClusterEnabledParams struct {
 	IsEnabled       bool
-	OrganizationID  uuid.UUID
 	ID              uuid.UUID
 	ExpectedVersion int64
 }
@@ -130,12 +104,7 @@ type SetClusterEnabledRow struct {
 }
 
 func (q *Queries) SetClusterEnabled(ctx context.Context, arg SetClusterEnabledParams) (SetClusterEnabledRow, error) {
-	row := q.db.QueryRowContext(ctx, setClusterEnabled,
-		arg.IsEnabled,
-		arg.OrganizationID,
-		arg.ID,
-		arg.ExpectedVersion,
-	)
+	row := q.db.QueryRowContext(ctx, setClusterEnabled, arg.IsEnabled, arg.ID, arg.ExpectedVersion)
 	var i SetClusterEnabledRow
 	err := row.Scan(&i.Applied, &i.Found)
 	return i, err

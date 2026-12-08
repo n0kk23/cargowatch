@@ -13,11 +13,11 @@ import (
 	"cargowatch/internal/eventstore/queries"
 )
 
-func (db *ClickHouse) FindAccessEvent(ctx context.Context, organizationID, clusterID, auditID string) (audit.Event, error) {
+func (db *ClickHouse) FindAccessEvent(ctx context.Context, clusterID, auditID string) (audit.Event, error) {
 	payload, err := db.queries.FindAccessEvent(ctx, queries.FindAccessEventParams{
-		OrganizationID: organizationID,
-		ArgCluster:     clusterID,
-		ArgAuditID:     auditID,
+
+		ArgCluster: clusterID,
+		ArgAuditID: auditID,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return audit.Event{}, exec.ErrEventNotFound
@@ -35,15 +35,15 @@ func (db *ClickHouse) FindAccessEvent(ctx context.Context, organizationID, clust
 
 func (db *ClickHouse) FindExecProcesses(ctx context.Context, search exec.Search) ([]process.Event, error) {
 	payloads, err := db.queries.FindExecProcesses(ctx, queries.FindExecProcessesParams{
-		OrganizationID: search.OrganizationID,
-		ArgCluster:     search.ClusterID,
-		ArgNamespace:   search.Namespace,
-		ArgPod:         search.Pod,
-		ArgPodUid:      search.PodUID,
-		ArgContainer:   search.Container,
-		ArgFrom:        search.From.UnixMicro(),
-		ArgThrough:     search.Through.UnixMicro(),
-		ArgLimit:       search.Limit,
+
+		ArgCluster:   search.ClusterID,
+		ArgNamespace: search.Namespace,
+		ArgPod:       search.Pod,
+		ArgPodUid:    search.PodUID,
+		ArgContainer: search.Container,
+		ArgFrom:      search.From.UnixMicro(),
+		ArgThrough:   search.Through.UnixMicro(),
+		ArgLimit:     search.Limit,
 	})
 	if err != nil {
 		return nil, err
@@ -53,7 +53,7 @@ func (db *ClickHouse) FindExecProcesses(ctx context.Context, search exec.Search)
 
 func (db *ClickHouse) HasCompetingExec(ctx context.Context, auditID string, search exec.Search, completedAfter time.Time) (bool, error) {
 	count, err := db.queries.CountCompetingExec(ctx, queries.CountCompetingExecParams{
-		OrganizationID:    search.OrganizationID,
+
 		ArgCluster:        search.ClusterID,
 		ArgNamespace:      search.Namespace,
 		ArgAuditID:        auditID,

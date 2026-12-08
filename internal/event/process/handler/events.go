@@ -81,13 +81,13 @@ func List(svc Service) http.HandlerFunc {
 func parseListQuery(r *http.Request) (process.Query, error) {
 	params := r.URL.Query()
 	query := process.Query{
-		OrganizationID: r.PathValue("organization_id"),
-		ClusterID:      params.Get("cluster_id"),
-		Namespace:      params.Get("namespace"),
-		Pod:            params.Get("pod"),
-		Container:      params.Get("container"),
-		Type:           process.Type(params.Get("type")),
-		ExecID:         params.Get("exec_id"),
+
+		ClusterID: params.Get("cluster_id"),
+		Namespace: params.Get("namespace"),
+		Pod:       params.Get("pod"),
+		Container: params.Get("container"),
+		Type:      process.Type(params.Get("type")),
+		ExecID:    params.Get("exec_id"),
 	}
 
 	limit, err := httpx.ParsePageLimit(params.Get("limit"))

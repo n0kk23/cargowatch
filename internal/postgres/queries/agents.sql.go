@@ -11,21 +11,16 @@ import (
 	"github.com/google/uuid"
 )
 
-const findEnabledAgentScope = `-- name: FindEnabledAgentScope :one
-SELECT cluster.organization_id, cluster.id AS cluster_id
+const findEnabledAgentCluster = `-- name: FindEnabledAgentCluster :one
+SELECT cluster.id AS cluster_id
 FROM ingest_agents AS agent
 JOIN kubernetes_clusters AS cluster ON cluster.id = agent.cluster_id
 WHERE agent.id = $1 AND agent.is_enabled AND cluster.is_enabled
 `
 
-type FindEnabledAgentScopeRow struct {
-	OrganizationID uuid.UUID
-	ClusterID      uuid.UUID
-}
-
-func (q *Queries) FindEnabledAgentScope(ctx context.Context, id uuid.UUID) (FindEnabledAgentScopeRow, error) {
-	row := q.db.QueryRowContext(ctx, findEnabledAgentScope, id)
-	var i FindEnabledAgentScopeRow
-	err := row.Scan(&i.OrganizationID, &i.ClusterID)
-	return i, err
+func (q *Queries) FindEnabledAgentCluster(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, findEnabledAgentCluster, id)
+	var cluster_id uuid.UUID
+	err := row.Scan(&cluster_id)
+	return cluster_id, err
 }

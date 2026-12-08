@@ -10,7 +10,7 @@ import (
 )
 
 type Store interface {
-	InsertRuntime(context.Context, string, []process.Event) error
+	InsertRuntime(context.Context, []process.Event) error
 	ListRuntime(context.Context, process.Query) ([]process.Event, error)
 }
 
@@ -23,7 +23,7 @@ func New(store Store) *Service {
 }
 
 func (s *Service) Ingest(ctx context.Context, cluster event.Cluster, events []process.Event) error {
-	if cluster.OrganizationID == "" || cluster.ClusterID == "" {
+	if cluster.ClusterID == "" {
 		return event.ErrInvalidPayload
 	}
 	if len(events) == 0 {
@@ -37,7 +37,7 @@ func (s *Service) Ingest(ctx context.Context, cluster event.Cluster, events []pr
 
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	return s.store.InsertRuntime(ctx, cluster.OrganizationID, records)
+	return s.store.InsertRuntime(ctx, records)
 }
 
 func (s *Service) List(ctx context.Context, query process.Query) (event.Page[process.Event, process.Key], error) {

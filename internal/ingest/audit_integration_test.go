@@ -18,6 +18,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/modules/clickhouse"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"go.uber.org/zap"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
 	"cargowatch/internal/event/audit"
@@ -70,14 +71,22 @@ func TestConsumeLegacyStream(t *testing.T) {
 	defer broker.Close()
 
 	batch := service.AcceptedBatch{
-		OrganizationID: uuid.MustParse("00000000-0000-0000-0001-000000000001"),
-		ClusterID:      uuid.MustParse("00000000-0000-0000-0002-000000000001"),
+		ClusterID: uuid.MustParse("00000000-0000-0000-0002-000000000001"),
 		Batch: service.Batch{
 			ID:      uuid.MustParse("00000000-0000-0000-0003-000000000001"),
 			Payload: []byte(testpayload.Audit(t)),
 		},
 	}
-	if _, err := broker.Publish(ctx, batch); err != nil {
+	const legacyOrganization = "00000000-0000-0000-0001-000000000001"
+	envelope := wire.EncodeAcceptedBatch(batch)
+	legacyField := protowire.AppendTag(nil, 1, protowire.BytesType)
+	envelope.ProtoReflect().SetUnknown(protowire.AppendString(legacyField, legacyOrganization))
+	payload, err := proto.Marshal(envelope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject := "cargowatch.ingest.v1." + legacyOrganization + "." + batch.ClusterID.String()
+	if _, err := client.Publish(ctx, subject, payload); err != nil {
 		t.Fatal(err)
 	}
 	worker, err := broker.OpenConsumer(ctx)
@@ -270,7 +279,7 @@ func checkAuditPersistence(
 	handler := httpapi.New(httpapi.Config{Audit: auditservice.New(db), CheckReady: db.Check})
 	for _, scope := range []agentScope{first, second} {
 		w := httptest.NewRecorder()
-		path := "/v1/organizations/" + scope.organization.String() + "/events"
+		path := "/v1/events?cluster_id=" + scope.cluster.String()
 		handler.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil))
 		var page httpx.EventPage[audit.Event]
 		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
@@ -278,7 +287,7 @@ func checkAuditPersistence(
 		}
 		if w.Code != http.StatusOK || len(page.Items) != 1 ||
 			page.Items[0].AuditID != "audit-a" || page.Items[0].ClusterID != scope.cluster.String() {
-			t.Fatalf("unexpected audit history for %s: %d %s", scope.organization, w.Code, w.Body)
+			t.Fatalf("unexpected audit history for %s: %d %s", scope.cluster, w.Code, w.Body)
 		}
 	}
 }

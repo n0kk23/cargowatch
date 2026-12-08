@@ -32,7 +32,7 @@ func verifyExecCorrelation(t *testing.T, handler http.Handler, clusterID string)
 	}
 	read := func(id string) exec.Result {
 		response := httptest.NewRecorder()
-		path := testOrganizationPath + "/events/" + id + "/runtime?cluster_id=" + url.QueryEscape(clusterID)
+		path := testAPIPath + "/events/" + id + "/runtime?cluster_id=" + url.QueryEscape(clusterID)
 		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 		if response.Code != http.StatusOK {
 			t.Fatalf("match status = %d, body = %q", response.Code, response.Body)

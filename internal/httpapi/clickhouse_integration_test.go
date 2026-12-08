@@ -73,7 +73,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = provider.Close() })
 	if err := db.Check(ctx); err == nil {
-		t.Fatal("unexpected readiness before the organization migration")
+		t.Fatal("unexpected readiness on the old schema")
 	}
 
 	if _, err := provider.UpTo(ctx, 4); err != nil {
@@ -81,7 +81,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	}
 	seedPreviousImageObservations(t, previous)
 	if err := db.Check(ctx); err == nil {
-		t.Fatal("unexpected readiness before the image observation migration")
+		t.Fatal("unexpected readiness before the cluster-scoped migration")
 	}
 
 	for range 2 {
@@ -98,12 +98,12 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		t.Helper()
 		var versions uint64
 		if err := migrationDB.QueryRowContext(ctx,
-			"SELECT count() FROM goose_db_version WHERE version_id IN (1, 2, 3, 4, 5)",
+			"SELECT count() FROM goose_db_version WHERE version_id IN (1, 2, 3, 4, 5, 6)",
 		).Scan(&versions); err != nil {
 			t.Fatal(err)
 		}
-		if versions != 5 {
-			t.Fatalf("recorded migration versions = %d, want 5", versions)
+		if versions != 6 {
+			t.Fatalf("recorded migration versions = %d, want 6", versions)
 		}
 	}
 	checkMigrationVersions()
@@ -120,14 +120,14 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	}
 	handler := New(config)
 	checkMigratedImageObservations(t, db)
-	for _, path := range []string{"/healthz", "/readyz", testOrganizationPath + "/events", testOrganizationPath + "/runtime/events", testOrganizationPath + "/images/events"} {
+	for _, path := range []string{"/healthz", "/readyz", testAPIPath + "/events", testAPIPath + "/runtime/events", testAPIPath + "/images/events"} {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 		if response.Code != http.StatusOK {
 			t.Fatalf("GET %s: status = %d, body = %q", path, response.Code, response.Body)
 		}
 	}
-	if page := getPage(t, handler, testOrganizationPath+"/events"); len(page.Items) != 0 {
+	if page := getPage(t, handler, testAPIPath+"/events"); len(page.Items) != 0 {
 		t.Fatalf("expected empty audit page, got %+v", page)
 	}
 	for _, path := range []string{"/v1/ingest/" + testClusterID + "/kubernetes-audit", "/v1/ingest/" + testClusterID + "/tetragon", "/v1/ingest/" + testClusterID + "/image-observations"} {
@@ -148,7 +148,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	secondEvent := firstEvent
 	secondEvent.AuditID = "a"
 	list := testpayload.Audit(t, firstEvent, secondEvent)
-	config.FindClusterOrganization = testIngestCluster
+	config.IsClusterEnabled = testIngestCluster
 	handler = New(config)
 	for range 2 {
 		request := httptest.NewRequest(http.MethodPost, "/v1/ingest/"+testClusterID+"/kubernetes-audit", strings.NewReader(list))
@@ -178,14 +178,14 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 
 	images := imageservice.New(reader)
 	handler = New(Config{
-		FindClusterOrganization: testIngestCluster,
-		Audit:                   auditservice.New(reader),
-		Runtime:                 processservice.New(reader),
-		ExecMatcher:             execservice.New(reader),
-		Images:                  images,
-		CheckReady:              reader.Check,
+		IsClusterEnabled: testIngestCluster,
+		Audit:            auditservice.New(reader),
+		Runtime:          processservice.New(reader),
+		ExecMatcher:      execservice.New(reader),
+		Images:           images,
+		CheckReady:       reader.Check,
 	})
-	path := testOrganizationPath + "/events?" + url.Values{
+	path := testAPIPath + "/events?" + url.Values{
 		"actor":      {"O'Neil"},
 		"cluster_id": {clusterID},
 		"namespace":  {"demo"},
@@ -212,45 +212,44 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	t.Run("image audit", func(t *testing.T) {
 		checkImageAudit(t, handler, images, clusterID)
 	})
-	t.Run("organization scopes", func(t *testing.T) {
-		const otherOrganization = "00000000-0000-0000-0000-000000000012"
-		const otherPath = "/v1/organizations/" + otherOrganization
+	t.Run("cluster filters", func(t *testing.T) {
+		const otherCluster = "00000000-0000-0000-0000-000000000012"
 		otherEvent := firstEvent
 		otherEvent.User.Username = "other"
 		otherHandler := New(Config{
 			Audit: auditservice.New(reader),
-			FindClusterOrganization: func(context.Context, string) (string, error) {
-				return otherOrganization, nil
+			IsClusterEnabled: func(_ context.Context, id string) (bool, error) {
+				return id == otherCluster, nil
 			},
 		})
 		payload := testpayload.Audit(t, otherEvent)
 		response := httptest.NewRecorder()
-		request := httptest.NewRequest(http.MethodPost, "/v1/ingest/"+clusterID+"/kubernetes-audit", strings.NewReader(payload))
+		request := httptest.NewRequest(http.MethodPost, "/v1/ingest/"+otherCluster+"/kubernetes-audit", strings.NewReader(payload))
 		otherHandler.ServeHTTP(response, request)
 		if response.Code != http.StatusNoContent {
-			t.Fatalf("ingest second organization: status = %d, body = %s", response.Code, response.Body)
+			t.Fatalf("ingest second cluster: status = %d, body = %s", response.Code, response.Body)
 		}
 
-		foreign := getPage(t, handler, otherPath+"/events?cluster_id="+clusterID)
+		foreign := getPage(t, handler, testAPIPath+"/events?cluster_id="+otherCluster)
 		if len(foreign.Items) != 1 || foreign.Items[0].Actor.Username != "other" {
-			t.Fatalf("unexpected second organization page: %+v", foreign)
+			t.Fatalf("unexpected second cluster page: %+v", foreign)
 		}
-		original := getPage(t, handler, testOrganizationPath+"/events?cluster_id="+clusterID)
-		if len(original.Items) < 2 || len(getPage(t, handler, testOrganizationPath+"/events?actor=other").Items) != 0 {
-			t.Fatalf("unexpected first organization page: %+v", original)
+		original := getPage(t, handler, testAPIPath+"/events?cluster_id="+clusterID)
+		if len(original.Items) < 2 || len(getPage(t, handler, testAPIPath+"/events?actor=other&cluster_id="+clusterID).Items) != 0 {
+			t.Fatalf("unexpected first cluster page: %+v", original)
 		}
 
 		for _, association := range []string{"/runtime/events", "/images/events"} {
 			response := httptest.NewRecorder()
-			handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, otherPath+association, nil))
+			handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, testAPIPath+association+"?cluster_id="+otherCluster, nil))
 			if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != `{"items":[]}` {
 				t.Errorf("%s: status = %d, body = %s", association, response.Code, response.Body)
 			}
 		}
 		response = httptest.NewRecorder()
-		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, otherPath+"/events/first-exec/runtime?cluster_id="+clusterID, nil))
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, testAPIPath+"/events/first-exec/runtime?cluster_id="+otherCluster, nil))
 		if response.Code != http.StatusNotFound {
-			t.Errorf("correlation across organizations: status = %d, want %d", response.Code, http.StatusNotFound)
+			t.Errorf("correlation across clusters: status = %d, want %d", response.Code, http.StatusNotFound)
 		}
 	})
 
@@ -289,7 +288,7 @@ func verifyTetragonRoundTrip(t *testing.T, handler http.Handler, clusterID strin
 		}
 	}
 
-	path := testOrganizationPath + "/runtime/events?" + url.Values{
+	path := testAPIPath + "/runtime/events?" + url.Values{
 		"cluster_id": {clusterID},
 		"namespace":  {"default"},
 		"pod":        {"demo"},

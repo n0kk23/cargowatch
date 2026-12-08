@@ -18,10 +18,10 @@ func NewAgentStore(db *sql.DB) *AgentStore {
 	return &AgentStore{queries: queries.New(db)}
 }
 
-func (s *AgentStore) FindEnabledAgentScope(ctx context.Context, agentID uuid.UUID) (organizationID, clusterID uuid.UUID, err error) {
-	row, err := s.queries.FindEnabledAgentScope(ctx, agentID)
+func (s *AgentStore) FindEnabledAgentCluster(ctx context.Context, agentID uuid.UUID) (uuid.UUID, error) {
+	clusterID, err := s.queries.FindEnabledAgentCluster(ctx, agentID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return uuid.Nil, uuid.Nil, nil
+		return uuid.Nil, nil
 	}
-	return row.OrganizationID, row.ClusterID, err
+	return clusterID, err
 }

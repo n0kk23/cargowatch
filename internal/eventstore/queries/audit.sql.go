@@ -11,7 +11,7 @@ import (
 )
 
 const checkEvents = `-- name: CheckEvents :one
-SELECT count() AS row_count FROM (SELECT organization_id FROM cargowatch_audit_events LIMIT 0);
+SELECT count() AS row_count FROM (SELECT cluster_id FROM cargowatch_cluster_audit_events LIMIT 0);
 `
 
 func (q *Queries) CheckEvents(ctx context.Context) (uint64, error) {
@@ -23,9 +23,8 @@ func (q *Queries) CheckEvents(ctx context.Context) (uint64, error) {
 
 const listEvents = `-- name: ListEvents :many
 SELECT payload
-FROM cargowatch_audit_events FINAL
-WHERE organization_id = {organization_id:String}
-  AND ({filter_cluster:String} = '' OR cluster_id = {filter_cluster:String})
+FROM cargowatch_cluster_audit_events FINAL
+WHERE ({filter_cluster:String} = '' OR cluster_id = {filter_cluster:String})
   AND ({filter_actor:String} = '' OR actor = {filter_actor:String})
   AND ({filter_namespace:String} = '' OR namespace = {filter_namespace:String})
   AND ({filter_outcome:String} = '' OR outcome = {filter_outcome:String})
@@ -44,7 +43,6 @@ LIMIT {page_limit:UInt64};
 `
 
 type ListEventsParams struct {
-	OrganizationID  string
 	FilterCluster   string
 	FilterActor     string
 	FilterNamespace string
@@ -60,7 +58,6 @@ type ListEventsParams struct {
 
 func (q *Queries) ListEvents(ctx context.Context, arg ListEventsParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, listEvents,
-		sql.Named("organization_id", arg.OrganizationID),
 		sql.Named("filter_cluster", arg.FilterCluster),
 		sql.Named("filter_actor", arg.FilterActor),
 		sql.Named("filter_namespace", arg.FilterNamespace),

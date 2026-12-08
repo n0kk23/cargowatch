@@ -11,7 +11,7 @@ import (
 )
 
 const checkRuntimeEvents = `-- name: CheckRuntimeEvents :one
-SELECT count() AS row_count FROM (SELECT organization_id FROM cargowatch_runtime_events LIMIT 0);
+SELECT count() AS row_count FROM (SELECT cluster_id FROM cargowatch_cluster_runtime_events LIMIT 0);
 `
 
 func (q *Queries) CheckRuntimeEvents(ctx context.Context) (uint64, error) {
@@ -23,9 +23,8 @@ func (q *Queries) CheckRuntimeEvents(ctx context.Context) (uint64, error) {
 
 const listRuntimeEvents = `-- name: ListRuntimeEvents :many
 SELECT payload
-FROM cargowatch_runtime_events FINAL
-WHERE organization_id = {organization_id:String}
-  AND ({filter_cluster:String} = '' OR cluster_id = {filter_cluster:String})
+FROM cargowatch_cluster_runtime_events FINAL
+WHERE ({filter_cluster:String} = '' OR cluster_id = {filter_cluster:String})
   AND ({filter_namespace:String} = '' OR namespace = {filter_namespace:String})
   AND ({filter_pod:String} = '' OR pod = {filter_pod:String})
   AND ({filter_container:String} = '' OR container = {filter_container:String})
@@ -47,7 +46,6 @@ LIMIT {page_limit:UInt64};
 `
 
 type ListRuntimeEventsParams struct {
-	OrganizationID  string
 	FilterCluster   string
 	FilterNamespace string
 	FilterPod       string
@@ -65,7 +63,6 @@ type ListRuntimeEventsParams struct {
 
 func (q *Queries) ListRuntimeEvents(ctx context.Context, arg ListRuntimeEventsParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, listRuntimeEvents,
-		sql.Named("organization_id", arg.OrganizationID),
 		sql.Named("filter_cluster", arg.FilterCluster),
 		sql.Named("filter_namespace", arg.FilterNamespace),
 		sql.Named("filter_pod", arg.FilterPod),

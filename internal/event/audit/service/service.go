@@ -11,7 +11,7 @@ import (
 )
 
 type Store interface {
-	InsertAudit(context.Context, string, []audit.Event) error
+	InsertAudit(context.Context, []audit.Event) error
 	ListAudit(context.Context, audit.Query) ([]audit.Event, error)
 }
 
@@ -25,7 +25,7 @@ func New(store Store) *Service {
 
 func (s *Service) Ingest(ctx context.Context, cluster event.Cluster, events []audit.Event) error {
 	clusterID := strings.TrimSpace(cluster.ClusterID)
-	if cluster.OrganizationID == "" || clusterID == "" {
+	if clusterID == "" {
 		return event.ErrInvalidPayload
 	}
 
@@ -36,7 +36,7 @@ func (s *Service) Ingest(ctx context.Context, cluster event.Cluster, events []au
 
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	return s.store.InsertAudit(ctx, cluster.OrganizationID, records)
+	return s.store.InsertAudit(ctx, records)
 }
 
 func (s *Service) List(ctx context.Context, query audit.Query) (event.Page[audit.Event, audit.Key], error) {

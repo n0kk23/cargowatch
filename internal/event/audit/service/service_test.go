@@ -12,23 +12,23 @@ import (
 func TestIngestBindsRegisteredScope(t *testing.T) {
 	store := &auditStore{}
 	svc := New(store)
-	cluster := event.Cluster{OrganizationID: "org", ClusterID: "registered"}
+	cluster := event.Cluster{ClusterID: "registered"}
 	events := []audit.Event{{AuditID: "request", ClusterID: "foreign"}}
 
 	if err := svc.Ingest(t.Context(), cluster, events); err != nil {
 		t.Fatal(err)
 	}
-	if store.organizationID != cluster.OrganizationID || len(store.records) != 1 ||
+	if len(store.records) != 1 ||
 		store.records[0].ClusterID != cluster.ClusterID || store.records[0].AuditID != events[0].AuditID {
-		t.Fatalf("unexpected organization %q and records %+v", store.organizationID, store.records)
+		t.Fatalf("unexpected records %+v", store.records)
 	}
 	if events[0].ClusterID != "foreign" {
 		t.Fatalf("input was modified: %+v", events)
 	}
 }
 
-func TestIngestRequiresOrganizationAndCluster(t *testing.T) {
-	for _, cluster := range []event.Cluster{{OrganizationID: "org"}, {ClusterID: "registered"}} {
+func TestIngestRequiresCluster(t *testing.T) {
+	for _, cluster := range []event.Cluster{{}, {ClusterID: " "}} {
 		store := &auditStore{}
 		err := New(store).Ingest(t.Context(), cluster, []audit.Event{{AuditID: "request"}})
 		if !errors.Is(err, event.ErrInvalidPayload) || store.records != nil {
@@ -38,12 +38,10 @@ func TestIngestRequiresOrganizationAndCluster(t *testing.T) {
 }
 
 type auditStore struct {
-	organizationID string
-	records        []audit.Event
+	records []audit.Event
 }
 
-func (s *auditStore) InsertAudit(_ context.Context, organizationID string, records []audit.Event) error {
-	s.organizationID = organizationID
+func (s *auditStore) InsertAudit(_ context.Context, records []audit.Event) error {
 	s.records = records
 	return nil
 }

@@ -16,7 +16,7 @@ var (
 )
 
 type AgentRegistry interface {
-	FindEnabledAgentScope(context.Context, uuid.UUID) (organizationID, clusterID uuid.UUID, err error)
+	FindEnabledAgentCluster(context.Context, uuid.UUID) (uuid.UUID, error)
 }
 
 type Broker interface {
@@ -41,18 +41,18 @@ func (s *Service) Accept(ctx context.Context, agentID uuid.UUID, batch Batch) (b
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	organizationID, clusterID, err := s.registry.FindEnabledAgentScope(ctx, agentID)
+	clusterID, err := s.registry.FindEnabledAgentCluster(ctx, agentID)
 	if err != nil {
 		return false, fmt.Errorf("%w: %w", ErrRegistryUnavailable, err)
 	}
-	if organizationID == uuid.Nil || clusterID == uuid.Nil {
+	if clusterID == uuid.Nil {
 		return false, ErrAgentUnavailable
 	}
 
 	duplicate, err := s.broker.Publish(ctx, AcceptedBatch{
-		OrganizationID: organizationID,
-		ClusterID:      clusterID,
-		Batch:          batch,
+
+		ClusterID: clusterID,
+		Batch:     batch,
 	})
 	if err != nil {
 		return false, fmt.Errorf("%w: %w", ErrBatchUnconfirmed, err)

@@ -10,10 +10,10 @@ import (
 )
 
 type Store interface {
-	CreateCluster(context.Context, uuid.UUID) (cluster.Cluster, error)
-	ListClusters(context.Context, uuid.UUID) ([]cluster.Cluster, error)
-	SetClusterEnabled(context.Context, uuid.UUID, uuid.UUID, bool, int64) error
-	FindEnabledClusterOrganization(context.Context, uuid.UUID) (string, error)
+	CreateCluster(context.Context) (cluster.Cluster, error)
+	ListClusters(context.Context) ([]cluster.Cluster, error)
+	SetClusterEnabled(context.Context, uuid.UUID, bool, int64) error
+	IsClusterEnabled(context.Context, uuid.UUID) (bool, error)
 }
 
 type Service struct {
@@ -24,33 +24,33 @@ func New(store Store) *Service {
 	return &Service{store: store}
 }
 
-func (s *Service) CreateCluster(ctx context.Context, organizationID uuid.UUID) (cluster.Cluster, error) {
+func (s *Service) CreateCluster(ctx context.Context) (cluster.Cluster, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	return s.store.CreateCluster(ctx, organizationID)
+	return s.store.CreateCluster(ctx)
 }
 
-func (s *Service) ListClusters(ctx context.Context, organizationID uuid.UUID) ([]cluster.Cluster, error) {
+func (s *Service) ListClusters(ctx context.Context) ([]cluster.Cluster, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	return s.store.ListClusters(ctx, organizationID)
+	return s.store.ListClusters(ctx)
 }
 
-func (s *Service) SetClusterEnabled(ctx context.Context, organizationID, clusterID uuid.UUID, enabled bool, version int64) error {
+func (s *Service) SetClusterEnabled(ctx context.Context, clusterID uuid.UUID, enabled bool, version int64) error {
 	if version < 1 {
 		return cluster.ErrInvalidVersion
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	return s.store.SetClusterEnabled(ctx, organizationID, clusterID, enabled, version)
+	return s.store.SetClusterEnabled(ctx, clusterID, enabled, version)
 }
 
-func (s *Service) FindEnabledClusterOrganization(ctx context.Context, rawID string) (string, error) {
+func (s *Service) IsClusterEnabled(ctx context.Context, rawID string) (bool, error) {
 	id, err := uuid.Parse(rawID)
 	if err != nil || id == uuid.Nil || id.String() != rawID {
-		return "", nil
+		return false, nil
 	}
 
-	return s.store.FindEnabledClusterOrganization(ctx, id)
+	return s.store.IsClusterEnabled(ctx, id)
 }

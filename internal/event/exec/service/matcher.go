@@ -18,7 +18,7 @@ const (
 )
 
 type Store interface {
-	FindAccessEvent(context.Context, string, string, string) (audit.Event, error)
+	FindAccessEvent(context.Context, string, string) (audit.Event, error)
 	FindExecProcesses(context.Context, exec.Search) ([]process.Event, error)
 	HasCompetingExec(context.Context, string, exec.Search, time.Time) (bool, error)
 }
@@ -31,11 +31,11 @@ func New(store Store) *Matcher {
 	return &Matcher{store: store}
 }
 
-func (m *Matcher) Find(ctx context.Context, organizationID, clusterID, auditID string) (exec.Result, error) {
+func (m *Matcher) Find(ctx context.Context, clusterID, auditID string) (exec.Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	event, err := m.store.FindAccessEvent(ctx, organizationID, clusterID, auditID)
+	event, err := m.store.FindAccessEvent(ctx, clusterID, auditID)
 	if err != nil {
 		return exec.Result{}, err
 	}
@@ -52,15 +52,15 @@ func (m *Matcher) Find(ctx context.Context, organizationID, clusterID, auditID s
 	}
 
 	search := exec.Search{
-		OrganizationID: organizationID,
-		ClusterID:      clusterID,
-		Namespace:      target.Namespace,
-		Pod:            target.Name,
-		PodUID:         target.UID,
-		Container:      event.ExecContainer,
-		From:           event.RequestedAt.Add(-clockSkew),
-		Through:        event.RequestedAt.Add(startWindow),
-		Limit:          candidateLimit + 1,
+
+		ClusterID: clusterID,
+		Namespace: target.Namespace,
+		Pod:       target.Name,
+		PodUID:    target.UID,
+		Container: event.ExecContainer,
+		From:      event.RequestedAt.Add(-clockSkew),
+		Through:   event.RequestedAt.Add(startWindow),
+		Limit:     candidateLimit + 1,
 	}
 	observedThrough := event.ObservedAt.Add(clockSkew)
 	if event.Stage == auditv1.StageResponseComplete && !event.ObservedAt.Before(event.RequestedAt) &&

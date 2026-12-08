@@ -23,10 +23,8 @@ func DecodeBatch(message *ingestv1.Batch) (service.Batch, error) {
 }
 
 func DecodeAcceptedBatch(message *ingestv1.AcceptedBatch) (service.AcceptedBatch, error) {
-	organizationID, organizationErr := uuid.Parse(message.GetOrganizationId())
 	clusterID, clusterErr := uuid.Parse(message.GetClusterId())
-	if organizationErr != nil || organizationID == uuid.Nil || organizationID.String() != message.GetOrganizationId() ||
-		clusterErr != nil || clusterID == uuid.Nil || clusterID.String() != message.GetClusterId() {
+	if clusterErr != nil || clusterID == uuid.Nil || clusterID.String() != message.GetClusterId() {
 		return service.AcceptedBatch{}, errors.New("invalid batch scope")
 	}
 
@@ -37,13 +35,13 @@ func DecodeAcceptedBatch(message *ingestv1.AcceptedBatch) (service.AcceptedBatch
 	if err := batch.Validate(); err != nil {
 		return service.AcceptedBatch{}, err
 	}
-	return service.AcceptedBatch{OrganizationID: organizationID, ClusterID: clusterID, Batch: batch}, nil
+	return service.AcceptedBatch{ClusterID: clusterID, Batch: batch}, nil
 }
 
 func EncodeAcceptedBatch(accepted service.AcceptedBatch) *ingestv1.AcceptedBatch {
 	return &ingestv1.AcceptedBatch{
-		OrganizationId: accepted.OrganizationID.String(),
-		ClusterId:      accepted.ClusterID.String(),
+
+		ClusterId: accepted.ClusterID.String(),
 		Batch: &ingestv1.Batch{
 			Id:      accepted.Batch.ID.String(),
 			Source:  ingestv1.Source_SOURCE_KUBERNETES_AUDIT,
