@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -14,6 +15,8 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 	"golang.org/x/oauth2"
+
+	"cargowatch/internal/secret"
 )
 
 func TestAuthorizationURLAllowsExistingKeycloakSession(t *testing.T) {
@@ -31,7 +34,7 @@ func TestAuthorizationURLAllowsExistingKeycloakSession(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			const verifier = "01234567890123456789012345678901234567890123456789"
-			target, err := url.Parse(client.AuthorizationURL("state", "nonce", verifier, test.register))
+			target, err := url.Parse(client.AuthorizationURL(secret.New("state"), secret.New("nonce"), secret.New(verifier), test.register).Reveal())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -101,7 +104,7 @@ func TestClientRetriesDiscoveryAndJWKS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	identity, err := client.Exchange(t.Context(), "test-code", "test-nonce", "test-verifier")
+	identity, err := client.Exchange(t.Context(), secret.New("test-code"), secret.New("test-nonce"), secret.New("test-verifier"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,6 +114,7 @@ func TestClientRetriesDiscoveryAndJWKS(t *testing.T) {
 }
 
 func TestClientLimitsDiscoveryAttempts(t *testing.T) {
+	const upstreamDetail = "test-private-discovery-response"
 	for _, test := range []struct{ status, attempts int }{
 		{status: http.StatusServiceUnavailable, attempts: 3},
 		{status: http.StatusNotFound, attempts: 1},
@@ -120,17 +124,22 @@ func TestClientLimitsDiscoveryAttempts(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				calls.Add(1)
 				w.WriteHeader(test.status)
+				_, _ = w.Write([]byte(upstreamDetail))
 			}))
 			t.Cleanup(server.Close)
 			_, _, err := New(t.Context(), Config{Issuer: server.URL, ClientID: testClientID, PublicURL: server.URL}, "/callback")
 			if err == nil || int(calls.Load()) != test.attempts {
 				t.Fatalf("discovery calls = %d, want %d, error = %v", calls.Load(), test.attempts, err)
 			}
+			if !strings.Contains(err.Error(), "[Hidden]") || strings.Contains(err.Error(), upstreamDetail) {
+				t.Fatal("discovery error did not redact the upstream response")
+			}
 		})
 	}
 }
 
 func TestExchangeDoesNotResendAuthorizationCode(t *testing.T) {
+	const upstreamDetail = "test-private-token-response"
 	for _, status := range []int{http.StatusServiceUnavailable, http.StatusTemporaryRedirect} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			var tokenCalls atomic.Int32
@@ -144,22 +153,26 @@ func TestExchangeDoesNotResendAuthorizationCode(t *testing.T) {
 				}
 				w.Header().Set("Location", "/token")
 				w.WriteHeader(status)
+				_, _ = w.Write([]byte(upstreamDetail))
 			})
 			server := httptest.NewServer(mux)
 			t.Cleanup(server.Close)
 			config := Config{
 				Issuer:       server.URL,
 				ClientID:     testClientID,
-				ClientSecret: "test-secret",
+				ClientSecret: secret.New("test-secret"),
 				PublicURL:    server.URL,
 			}
 			client, _, err := New(t.Context(), config, "/callback")
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = client.Exchange(t.Context(), "test-code", "test-nonce", "test-verifier")
+			_, err = client.Exchange(t.Context(), secret.New("test-code"), secret.New("test-nonce"), secret.New("test-verifier"))
 			if err == nil || tokenCalls.Load() != 1 {
 				t.Fatalf("token calls = %d, want 1, error = %v", tokenCalls.Load(), err)
+			}
+			if !strings.Contains(err.Error(), "[Hidden]") || strings.Contains(err.Error(), upstreamDetail) {
+				t.Fatal("token exchange error did not redact the upstream response")
 			}
 		})
 	}

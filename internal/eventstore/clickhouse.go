@@ -8,6 +8,7 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2"
 
 	"cargowatch/internal/eventstore/queries"
+	"cargowatch/internal/secret"
 )
 
 //go:generate go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.2-0.20261009151430-8a2671373bf8 generate -f ../../sqlc.yaml
@@ -17,7 +18,7 @@ type ClickHouse struct {
 	queries *queries.Queries
 }
 
-func Open(dsn string) (*ClickHouse, error) {
+func Open(dsn secret.Secret) (*ClickHouse, error) {
 	conn, err := openConnection(dsn)
 	if err != nil {
 		return nil, err
@@ -25,15 +26,16 @@ func Open(dsn string) (*ClickHouse, error) {
 	return &ClickHouse{conn: conn, queries: queries.New(conn)}, nil
 }
 
-func openConnection(dsn string) (*sql.DB, error) {
-	if dsn == "" {
+func openConnection(dsn secret.Secret) (*sql.DB, error) {
+	if dsn.IsEmpty() {
 		return nil, errors.New("CARGOWATCH_CLICKHOUSE_DSN is required")
 	}
-	options, err := clickhouse.ParseDSN(dsn)
+	options, err := clickhouse.ParseDSN(dsn.Reveal())
 	if err != nil {
 		return nil, errors.New("invalid CARGOWATCH_CLICKHOUSE_DSN")
 	}
 
+	options.Debug = false
 	return clickhouse.OpenDB(options), nil
 }
 

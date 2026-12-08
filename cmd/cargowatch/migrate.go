@@ -10,6 +10,7 @@ import (
 
 	"cargowatch/internal/eventstore"
 	"cargowatch/internal/postgres"
+	"cargowatch/internal/secret"
 )
 
 func migrate(args []string, diagnostics io.Writer) error {
@@ -29,10 +30,10 @@ func migrate(args []string, diagnostics io.Writer) error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
-	if err := eventstore.Migrate(ctx, os.Getenv("CARGOWATCH_CLICKHOUSE_DSN")); err != nil {
+	if err := eventstore.Migrate(ctx, secret.New(os.Getenv("CARGOWATCH_CLICKHOUSE_DSN"))); err != nil {
 		return err
 	}
-	if dsn := os.Getenv("CARGOWATCH_POSTGRES_DSN"); dsn != "" {
+	if dsn := secret.New(os.Getenv("CARGOWATCH_POSTGRES_DSN")); !dsn.IsEmpty() {
 		return postgres.Migrate(ctx, dsn)
 	}
 	return nil

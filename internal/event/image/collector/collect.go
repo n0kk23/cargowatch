@@ -21,6 +21,7 @@ import (
 	"cargowatch/internal/event"
 	"cargowatch/internal/event/image"
 	"cargowatch/internal/event/image/observation"
+	"cargowatch/internal/secret"
 )
 
 func Run(
@@ -144,7 +145,7 @@ func process(
 		logger.Warn(
 			"image observation ingestion failed",
 			zap.Bool("retry", retry),
-			zap.Error(err),
+			zap.Error(secret.RedactError(err)),
 		)
 		if retry {
 			queue.AddRateLimited(input)

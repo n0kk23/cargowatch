@@ -12,6 +12,7 @@ import (
 
 	"cargowatch/internal/account"
 	accounthandler "cargowatch/internal/account/handler"
+	"cargowatch/internal/secret"
 )
 
 func TestBrowserRegistrationAndSession(t *testing.T) {
@@ -35,8 +36,8 @@ func TestBrowserRegistrationAndSession(t *testing.T) {
 		t.Fatalf("anonymous profile status = %d", got)
 	}
 	registration := request(http.MethodGet, "/auth/register", nil, false)
-	if registration.Code != http.StatusSeeOther || !identity.register || identity.state == "" ||
-		identity.nonce == "" || identity.verifier == "" || registration.Header().Get("Location") != "https://login.example/register" {
+	if registration.Code != http.StatusSeeOther || !identity.register || identity.state.IsEmpty() ||
+		identity.nonce.IsEmpty() || identity.verifier.IsEmpty() || registration.Header().Get("Location") != "https://login.example/register" {
 		t.Fatalf("unexpected registration response: %d %v", registration.Code, registration.Header())
 	}
 	cookies := registration.Result().Cookies()
@@ -48,7 +49,7 @@ func TestBrowserRegistrationAndSession(t *testing.T) {
 	if invalid.Code != http.StatusBadRequest || identity.exchanged {
 		t.Fatalf("invalid state reached exchange: %d, exchanged=%v", invalid.Code, identity.exchanged)
 	}
-	callback := request(http.MethodGet, accounthandler.CallbackPath+"?code=code&state="+url.QueryEscape(identity.state), cookies[0], false)
+	callback := request(http.MethodGet, accounthandler.CallbackPath+"?code=code&state="+url.QueryEscape(identity.state.Reveal()), cookies[0], false)
 	if callback.Code != http.StatusSeeOther || callback.Header().Get("Location") != "/v1/me" || !identity.exchanged {
 		t.Fatalf("unexpected callback: %d %v", callback.Code, callback.Header())
 	}
@@ -90,18 +91,18 @@ func TestBrowserRegistrationAndSession(t *testing.T) {
 var testProfileID = uuid.MustParse("00000000-0000-0000-0000-000000000007")
 
 type testIdentityProvider struct {
-	state, nonce, verifier string
+	state, nonce, verifier secret.Secret
 	register, exchanged    bool
 }
 
-func (p *testIdentityProvider) AuthorizationURL(state, nonce, verifier string, register bool) string {
+func (p *testIdentityProvider) AuthorizationURL(state, nonce, verifier secret.Secret, register bool) secret.Secret {
 	p.state, p.nonce, p.verifier, p.register = state, nonce, verifier, register
-	return "https://login.example/register"
+	return secret.New("https://login.example/register")
 }
 
-func (p *testIdentityProvider) Exchange(_ context.Context, code, nonce, verifier string) (account.Identity, error) {
+func (p *testIdentityProvider) Exchange(_ context.Context, code, nonce, verifier secret.Secret) (account.Identity, error) {
 	p.exchanged = true
-	if code != "code" || nonce != p.nonce || verifier != p.verifier {
+	if code.Reveal() != "code" || nonce.Reveal() != p.nonce.Reveal() || verifier.Reveal() != p.verifier.Reveal() {
 		return account.Identity{}, account.ErrSessionNotFound
 	}
 	return account.Identity{Issuer: "https://login.example", Subject: "first", Email: "user@example.test"}, nil
@@ -111,20 +112,20 @@ type testSessions struct {
 	active bool
 }
 
-func (s *testSessions) SignIn(_ context.Context, identity account.Identity) (string, error) {
+func (s *testSessions) SignIn(_ context.Context, identity account.Identity) (secret.Secret, error) {
 	s.active = identity.Subject == "first"
-	return "token", nil
+	return secret.New("token"), nil
 }
 
-func (s *testSessions) Profile(_ context.Context, token string) (account.Profile, error) {
-	if !s.active || token != "token" {
+func (s *testSessions) Profile(_ context.Context, token secret.Secret) (account.Profile, error) {
+	if !s.active || token.Reveal() != "token" {
 		return account.Profile{}, account.ErrSessionNotFound
 	}
 	return account.Profile{ID: testProfileID, Email: "user@example.test"}, nil
 }
 
-func (s *testSessions) SignOut(_ context.Context, token string) error {
-	if token == "token" {
+func (s *testSessions) SignOut(_ context.Context, token secret.Secret) error {
+	if token.Reveal() == "token" {
 		s.active = false
 	}
 	return nil

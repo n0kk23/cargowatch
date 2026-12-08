@@ -29,6 +29,7 @@ import (
 	"cargowatch/internal/ingest/nats"
 	ingestservice "cargowatch/internal/ingest/service"
 	"cargowatch/internal/postgres"
+	"cargowatch/internal/secret"
 )
 
 func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
@@ -43,7 +44,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		return errors.New("usage: cargowatch [-listen ADDRESS]")
 	}
 
-	db, err := eventstore.Open(os.Getenv("CARGOWATCH_CLICKHOUSE_DSN"))
+	db, err := eventstore.Open(secret.New(os.Getenv("CARGOWATCH_CLICKHOUSE_DSN")))
 	if err != nil {
 		return err
 	}
@@ -64,7 +65,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	defer stop()
 	issuer := os.Getenv("CARGOWATCH_OIDC_ISSUER")
 	var agents *postgres.AgentStore
-	if dsn := os.Getenv("CARGOWATCH_POSTGRES_DSN"); dsn != "" {
+	if dsn := secret.New(os.Getenv("CARGOWATCH_POSTGRES_DSN")); !dsn.IsEmpty() {
 		registryDB, err := postgres.Open(dsn)
 		if err != nil {
 			return err
@@ -81,7 +82,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 			provider, secure, err := keycloak.New(ctx, keycloak.Config{
 				Issuer:       issuer,
 				ClientID:     os.Getenv("CARGOWATCH_OIDC_CLIENT_ID"),
-				ClientSecret: os.Getenv("CARGOWATCH_OIDC_CLIENT_SECRET"),
+				ClientSecret: secret.New(os.Getenv("CARGOWATCH_OIDC_CLIENT_SECRET")),
 				PublicURL:    os.Getenv("CARGOWATCH_PUBLIC_URL"),
 			}, accounthandler.CallbackPath)
 			if err != nil {
@@ -96,7 +97,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	}
 
 	group, groupCtx := errgroup.WithContext(ctx)
-	if brokerURL := os.Getenv("CARGOWATCH_BROKER_URL"); brokerURL != "" {
+	if brokerURL := secret.New(os.Getenv("CARGOWATCH_BROKER_URL")); !brokerURL.IsEmpty() {
 		grpcAddress := os.Getenv("CARGOWATCH_GRPC_ADDR")
 		if grpcAddress == "" {
 			return errors.New("CARGOWATCH_BROKER_URL requires CARGOWATCH_GRPC_ADDR")
@@ -105,7 +106,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 			return errors.New("CARGOWATCH_BROKER_URL requires CARGOWATCH_POSTGRES_DSN")
 		}
 
-		broker, err := nats.Open(groupCtx, brokerURL, os.Getenv("CARGOWATCH_BROKER_CREDENTIALS"))
+		broker, err := nats.Open(groupCtx, brokerURL, secret.New(os.Getenv("CARGOWATCH_BROKER_CREDENTIALS")), logger)
 		if err != nil {
 			return err
 		}
@@ -119,7 +120,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		transport, err := ingest.Open(groupCtx, ingest.Config{
 			Address:         grpcAddress,
 			CertificatePath: os.Getenv("CARGOWATCH_GRPC_CERT"),
-			KeyPath:         os.Getenv("CARGOWATCH_GRPC_KEY"),
+			KeyPath:         secret.New(os.Getenv("CARGOWATCH_GRPC_KEY")),
 			ClientCAPath:    os.Getenv("CARGOWATCH_GRPC_CLIENT_CA"),
 		}, ingestservice.New(agents, broker), logger)
 		if err != nil {

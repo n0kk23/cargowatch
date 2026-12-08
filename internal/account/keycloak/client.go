@@ -3,6 +3,7 @@ package keycloak
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"time"
@@ -12,19 +13,21 @@ import (
 	"golang.org/x/oauth2"
 
 	"cargowatch/internal/account"
+	"cargowatch/internal/secret"
 )
 
 type Config struct {
 	Issuer       string
 	ClientID     string
-	ClientSecret string
+	ClientSecret secret.Secret
 	PublicURL    string
 }
 
 type Client struct {
-	oauth     oauth2.Config
-	verifier  *oidc.IDTokenVerifier
-	tokenHTTP *http.Client
+	oauth        oauth2.Config
+	clientSecret secret.Secret
+	verifier     *oidc.IDTokenVerifier
+	tokenHTTP    *http.Client
 }
 
 func New(ctx context.Context, config Config, callbackPath string) (*Client, bool, error) {
@@ -51,13 +54,13 @@ func New(ctx context.Context, config Config, callbackPath string) (*Client, bool
 	metadataHTTP.Timeout = requestTimeout
 	provider, err := oidc.NewProvider(oidc.ClientContext(ctx, metadataHTTP), issuer.String())
 	if err != nil {
-		return nil, false, err
+		return nil, false, fmt.Errorf("discover Keycloak provider: %w", secret.RedactError(err))
 	}
 
 	// OAuth2 auth-style probing can exchange the same code twice after an error.
 	endpoint := provider.Endpoint()
 	endpoint.AuthStyle = oauth2.AuthStyleInHeader
-	if config.ClientSecret == "" {
+	if config.ClientSecret.IsEmpty() {
 		endpoint.AuthStyle = oauth2.AuthStyleInParams
 	}
 	tokenHTTP := &http.Client{
@@ -71,41 +74,45 @@ func New(ctx context.Context, config Config, callbackPath string) (*Client, bool
 	public.Path, public.RawPath = callbackPath, ""
 	return &Client{
 		oauth: oauth2.Config{
-			ClientID:     config.ClientID,
-			ClientSecret: config.ClientSecret,
-			RedirectURL:  public.String(),
-			Endpoint:     endpoint,
-			Scopes:       []string{oidc.ScopeOpenID, "profile", "email"},
+			ClientID:    config.ClientID,
+			RedirectURL: public.String(),
+			Endpoint:    endpoint,
+			Scopes:      []string{oidc.ScopeOpenID, "profile", "email"},
 		},
-		verifier:  provider.Verifier(&oidc.Config{ClientID: config.ClientID}),
-		tokenHTTP: tokenHTTP,
+		clientSecret: config.ClientSecret,
+		verifier:     provider.Verifier(&oidc.Config{ClientID: config.ClientID}),
+		tokenHTTP:    tokenHTTP,
 	}, secure, nil
 }
 
-func (c *Client) AuthorizationURL(state, nonce, verifier string, register bool) string {
-	options := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(verifier), oidc.Nonce(nonce)}
+func (c *Client) AuthorizationURL(state, nonce, verifier secret.Secret, register bool) secret.Secret {
+	options := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(verifier.Reveal()), oidc.Nonce(nonce.Reveal())}
 	if register {
 		options = append(options, oauth2.SetAuthURLParam("prompt", "create"))
 	}
 
-	return c.oauth.AuthCodeURL(state, options...)
+	return secret.New(c.oauth.AuthCodeURL(state.Reveal(), options...))
 }
 
-func (c *Client) Exchange(ctx context.Context, code, nonce, verifier string) (account.Identity, error) {
+func (c *Client) Exchange(ctx context.Context, code, nonce, verifier secret.Secret) (account.Identity, error) {
 	ctx = oidc.ClientContext(ctx, c.tokenHTTP)
-	tokens, err := c.oauth.Exchange(ctx, code, oauth2.VerifierOption(verifier))
+	config := c.oauth
+	config.ClientSecret = c.clientSecret.Reveal()
+	tokens, err := config.Exchange(ctx, code.Reveal(), oauth2.VerifierOption(verifier.Reveal()))
 	if err != nil {
-		return account.Identity{}, err
+		return account.Identity{}, fmt.Errorf("exchange Keycloak authorization code: %w", secret.RedactError(err))
 	}
+	// The OAuth SDK exposes provider-specific token fields through Extra.
 	raw, ok := tokens.Extra("id_token").(string)
 	if !ok || raw == "" {
 		return account.Identity{}, errors.New("missing ID token")
 	}
-	verified, err := c.verifier.Verify(ctx, raw)
+	idToken := secret.New(raw)
+	verified, err := c.verifier.Verify(ctx, idToken.Reveal())
 	if err != nil {
-		return account.Identity{}, err
+		return account.Identity{}, fmt.Errorf("verify Keycloak ID token: %w", secret.RedactError(err))
 	}
-	if verified.Subject == "" || verified.Nonce != nonce {
+	if verified.Subject == "" || verified.Nonce != nonce.Reveal() {
 		return account.Identity{}, errors.New("invalid ID token subject or nonce")
 	}
 
@@ -115,7 +122,7 @@ func (c *Client) Exchange(ctx context.Context, code, nonce, verifier string) (ac
 		Name          string `json:"name"`
 	}
 	if err := verified.Claims(&claims); err != nil {
-		return account.Identity{}, err
+		return account.Identity{}, fmt.Errorf("decode Keycloak claims: %w", secret.RedactError(err))
 	}
 	return account.Identity{
 		Issuer:        verified.Issuer,

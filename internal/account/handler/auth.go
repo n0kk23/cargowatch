@@ -12,6 +12,7 @@ import (
 
 	"cargowatch/internal/account"
 	"cargowatch/internal/httpx"
+	"cargowatch/internal/secret"
 )
 
 const (
@@ -22,14 +23,14 @@ const (
 )
 
 type IdentityProvider interface {
-	AuthorizationURL(state, nonce, verifier string, register bool) string
-	Exchange(ctx context.Context, code, nonce, verifier string) (account.Identity, error)
+	AuthorizationURL(state, nonce, verifier secret.Secret, register bool) secret.Secret
+	Exchange(ctx context.Context, code, nonce, verifier secret.Secret) (account.Identity, error)
 }
 
 type Sessions interface {
-	SignIn(context.Context, account.Identity) (string, error)
-	Profile(context.Context, string) (account.Profile, error)
-	SignOut(context.Context, string) error
+	SignIn(context.Context, account.Identity) (secret.Secret, error)
+	Profile(context.Context, secret.Secret) (account.Profile, error)
+	SignOut(context.Context, secret.Secret) error
 }
 
 type Handler struct {
@@ -51,33 +52,37 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) start(w http.ResponseWriter, r *http.Request, register bool) {
-	state, nonce, verifier := oauth2.GenerateVerifier(), oauth2.GenerateVerifier(), oauth2.GenerateVerifier()
-	h.setCookie(w, loginCookie, state+"."+nonce+"."+verifier, int(loginLifetime/time.Second))
+	state := secret.New(oauth2.GenerateVerifier())
+	nonce := secret.New(oauth2.GenerateVerifier())
+	verifier := secret.New(oauth2.GenerateVerifier())
+	login := secret.New(strings.Join([]string{state.Reveal(), nonce.Reveal(), verifier.Reveal()}, "."))
+	h.setCookie(w, loginCookie, login, int(loginLifetime/time.Second))
 	w.Header().Set("Cache-Control", "no-store")
 	url := h.provider.AuthorizationURL(state, nonce, verifier, register)
-	http.Redirect(w, r, url, http.StatusSeeOther)
+	http.Redirect(w, r, url.Reveal(), http.StatusSeeOther)
 }
 
 func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	flow := strings.Split(h.readCookie(r, loginCookie), ".")
+	login := h.readCookie(r, loginCookie)
+	flow := strings.Split(login.Reveal(), ".")
 	query := r.URL.Query()
 	if len(flow) != 3 || flow[0] == "" || flow[1] == "" || flow[2] == "" ||
 		subtle.ConstantTimeCompare([]byte(flow[0]), []byte(query.Get("state"))) != 1 {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid login state")
 		return
 	}
-	h.setCookie(w, loginCookie, "", -1)
-	code := query.Get("code")
-	if code == "" || query.Has("error") {
+	h.setCookie(w, loginCookie, secret.Secret{}, -1)
+	code := secret.New(query.Get("code"))
+	if code.IsEmpty() || query.Has("error") {
 		httpx.WriteError(w, http.StatusUnauthorized, "sign-in was not completed")
 		return
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	identity, err := h.provider.Exchange(ctx, code, flow[1], flow[2])
+	identity, err := h.provider.Exchange(ctx, code, secret.New(flow[1]), secret.New(flow[2]))
 	if err != nil {
 		httpx.WriteError(w, http.StatusUnauthorized, "sign-in could not be verified")
 		return
@@ -113,7 +118,7 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.setCookie(w, sessionCookie, "", -1)
+	h.setCookie(w, sessionCookie, secret.Secret{}, -1)
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -125,10 +130,10 @@ func (h *Handler) cookieName(name string) string {
 	return name
 }
 
-func (h *Handler) setCookie(w http.ResponseWriter, name, value string, maxAge int) {
+func (h *Handler) setCookie(w http.ResponseWriter, name string, value secret.Secret, maxAge int) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     h.cookieName(name),
-		Value:    value,
+		Value:    value.Reveal(),
 		Path:     "/",
 		MaxAge:   maxAge,
 		HttpOnly: true,
@@ -137,10 +142,10 @@ func (h *Handler) setCookie(w http.ResponseWriter, name, value string, maxAge in
 	})
 }
 
-func (h *Handler) readCookie(r *http.Request, name string) string {
+func (h *Handler) readCookie(r *http.Request, name string) secret.Secret {
 	cookie, err := r.Cookie(h.cookieName(name))
 	if err != nil {
-		return ""
+		return secret.Secret{}
 	}
-	return cookie.Value
+	return secret.New(cookie.Value)
 }

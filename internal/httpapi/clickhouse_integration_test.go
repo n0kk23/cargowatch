@@ -31,6 +31,7 @@ import (
 	processservice "cargowatch/internal/event/process/service"
 	"cargowatch/internal/eventstore"
 	"cargowatch/internal/httpx"
+	"cargowatch/internal/secret"
 	"cargowatch/internal/testpayload"
 )
 
@@ -55,7 +56,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := eventstore.Open(dsn)
+	db, err := eventstore.Open(secret.New(dsn))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +93,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	}
 
 	for range 2 {
-		if err := eventstore.Migrate(ctx, dsn); err != nil {
+		if err := eventstore.Migrate(ctx, secret.New(dsn)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -170,7 +171,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	if _, err := migrationDB.ExecContext(ctx, "DROP TABLE goose_db_version"); err != nil {
 		t.Fatal(err)
 	}
-	if err := eventstore.Migrate(ctx, dsn); err != nil {
+	if err := eventstore.Migrate(ctx, secret.New(dsn)); err != nil {
 		t.Fatal(err)
 	}
 	checkMigrationVersions()
@@ -178,7 +179,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reader, err := eventstore.Open(dsn)
+	reader, err := eventstore.Open(secret.New(dsn))
 	if err != nil {
 		t.Fatal(err)
 	}

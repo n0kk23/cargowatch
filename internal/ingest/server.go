@@ -12,12 +12,13 @@ import (
 
 	"cargowatch/internal/ingest/service"
 	ingestv1 "cargowatch/internal/ingest/v1"
+	"cargowatch/internal/secret"
 )
 
 type Config struct {
 	Address         string
 	CertificatePath string
-	KeyPath         string
+	KeyPath         secret.Secret
 	ClientCAPath    string
 }
 

@@ -12,9 +12,11 @@ import (
 	"github.com/moby/moby/client"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
+	"go.uber.org/zap"
 
 	"cargowatch/internal/httpapi"
 	"cargowatch/internal/ingest/nats"
+	"cargowatch/internal/secret"
 )
 
 func TestJetStreamReadiness(t *testing.T) {
@@ -34,7 +36,7 @@ func TestJetStreamReadiness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	broker, err := nats.Open(ctx, url, "")
+	broker, err := nats.Open(ctx, secret.New(url), secret.Secret{}, zap.NewNop())
 	if err != nil {
 		t.Fatal(err)
 	}

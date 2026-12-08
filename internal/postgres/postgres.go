@@ -4,26 +4,33 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"fmt"
 	"io/fs"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 
 	"cargowatch/internal/postgres/queries"
+	"cargowatch/internal/secret"
 )
 
 //go:embed sql/migrations/*.sql
 var migrationFiles embed.FS
 
-func Open(dsn string) (*sql.DB, error) {
-	return sql.Open("pgx", dsn)
+func Open(dsn secret.Secret) (*sql.DB, error) {
+	config, err := pgx.ParseConfig(dsn.Reveal())
+	if err != nil {
+		return nil, fmt.Errorf("parse CARGOWATCH_POSTGRES_DSN: %w", secret.RedactError(err))
+	}
+	return stdlib.OpenDB(*config), nil
 }
 
 func CheckRegistry(ctx context.Context, db *sql.DB) error {
 	return queries.New(db).CheckRegistry(ctx)
 }
 
-func Migrate(ctx context.Context, dsn string) error {
+func Migrate(ctx context.Context, dsn secret.Secret) error {
 	migrations, err := fs.Sub(migrationFiles, "sql/migrations")
 	if err != nil {
 		return err
@@ -40,5 +47,8 @@ func Migrate(ctx context.Context, dsn string) error {
 	}
 
 	_, err = provider.Up(ctx)
-	return err
+	if err != nil {
+		return fmt.Errorf("migrate PostgreSQL: %w", secret.RedactError(err))
+	}
+	return nil
 }

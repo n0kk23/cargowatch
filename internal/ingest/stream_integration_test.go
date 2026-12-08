@@ -35,6 +35,7 @@ import (
 	"cargowatch/internal/ingest/nats"
 	"cargowatch/internal/ingest/service"
 	ingestv1 "cargowatch/internal/ingest/v1"
+	"cargowatch/internal/secret"
 	"cargowatch/internal/testpayload"
 )
 
@@ -56,7 +57,7 @@ func TestStreamDelivery(t *testing.T) {
 	config := Config{
 		Address:         "127.0.0.1:0",
 		CertificatePath: writeFixture(t, dir, "server.pem", serverCert),
-		KeyPath:         writeFixture(t, dir, "server-key.pem", serverKey),
+		KeyPath:         secret.New(writeFixture(t, dir, "server-key.pem", serverKey)),
 		ClientCAPath:    writeFixture(t, dir, "ca.pem", ca.pem),
 	}
 
@@ -161,7 +162,7 @@ func (r testRegistry) FindEnabledAgentCluster(_ context.Context, id uuid.UUID) (
 func startReplica(t *testing.T, ctx context.Context, config Config, registry service.AgentRegistry, brokerURL string) (string, func()) {
 	t.Helper()
 
-	broker, err := nats.Open(ctx, brokerURL, "")
+	broker, err := nats.Open(ctx, secret.New(brokerURL), secret.Secret{}, zap.NewNop())
 	if err != nil {
 		t.Fatal(err)
 	}

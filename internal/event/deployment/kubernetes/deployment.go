@@ -10,6 +10,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/equality"
 
 	"cargowatch/internal/event/deployment"
+	"cargowatch/internal/secret"
 )
 
 // Compare describes the net environment change between two observed generations.
@@ -48,7 +49,9 @@ func compareContainers(before, after []corev1.Container, init bool) []deployment
 		oldEnv, newEnv := variablesByName(oldContainer.Env), variablesByName(newContainer.Env)
 		for _, variable := range sortedNames(oldEnv, newEnv) {
 			oldValues, newValues := oldEnv[variable], newEnv[variable]
-			if equality.Semantic.DeepEqual(oldValues, newValues) {
+			if slices.EqualFunc(oldValues, newValues, func(old, current envValue) bool {
+				return old.literal.Reveal() == current.literal.Reveal() && equality.Semantic.DeepEqual(old.source, current.source)
+			}) {
 				continue
 			}
 			changes = append(changes, deployment.Change{
@@ -96,10 +99,15 @@ func containersByName(containers []corev1.Container) map[string]corev1.Container
 	return result
 }
 
-func variablesByName(variables []corev1.EnvVar) map[string][]corev1.EnvVar {
-	result := make(map[string][]corev1.EnvVar, len(variables))
+type envValue struct {
+	literal secret.Secret
+	source  *corev1.EnvVarSource
+}
+
+func variablesByName(variables []corev1.EnvVar) map[string][]envValue {
+	result := make(map[string][]envValue, len(variables))
 	for _, variable := range variables {
-		result[variable.Name] = append(result[variable.Name], variable)
+		result[variable.Name] = append(result[variable.Name], envValue{literal: secret.New(variable.Value), source: variable.ValueFrom})
 	}
 	return result
 }
@@ -115,10 +123,10 @@ func sortedNames[V any](before, after map[string]V) []string {
 	return names
 }
 
-func envReferences(values []corev1.EnvVar) []deployment.Reference {
+func envReferences(values []envValue) []deployment.Reference {
 	var references []deployment.Reference
 	for _, value := range values {
-		source := value.ValueFrom
+		source := value.source
 		if source == nil {
 			continue
 		}

@@ -12,6 +12,7 @@ import (
 	"cargowatch/internal/account"
 	accountservice "cargowatch/internal/account/service"
 	"cargowatch/internal/postgres"
+	"cargowatch/internal/secret"
 )
 
 func checkAccounts(t *testing.T, ctx context.Context, db *sql.DB) {
@@ -22,7 +23,7 @@ func checkAccounts(t *testing.T, ctx context.Context, db *sql.DB) {
 		t.Fatal(err)
 	}
 	service := accountservice.New(store)
-	signIn := func(identity account.Identity) (string, account.Profile) {
+	signIn := func(identity account.Identity) (secret.Secret, account.Profile) {
 		t.Helper()
 		token, err := service.SignIn(ctx, identity)
 		if err != nil {
@@ -40,7 +41,7 @@ func checkAccounts(t *testing.T, ctx context.Context, db *sql.DB) {
 	identity.Email = "updated@example.test"
 	identity.EmailVerified = true
 	secondToken, secondProfile := signIn(identity)
-	if firstToken == secondToken || firstProfile.ID != secondProfile.ID || secondProfile.Email != identity.Email || !secondProfile.EmailVerified {
+	if firstToken.Reveal() == secondToken.Reveal() || firstProfile.ID != secondProfile.ID || secondProfile.Email != identity.Email || !secondProfile.EmailVerified {
 		t.Fatalf("identity or email was not carried over correctly: %v %v", firstProfile, secondProfile)
 	}
 	identity.Issuer = "https://keycloak.example/realms/another"
@@ -55,7 +56,7 @@ func checkAccounts(t *testing.T, ctx context.Context, db *sql.DB) {
 	if _, err := service.Profile(ctx, secondToken); !errors.Is(err, account.ErrSessionNotFound) {
 		t.Fatalf("signed-out session returned %v", err)
 	}
-	hash := sha256.Sum256([]byte(firstToken))
+	hash := sha256.Sum256([]byte(firstToken.Reveal()))
 	result, err := db.ExecContext(ctx, `UPDATE user_sessions SET expires_at = '2000-01-01T00:00:00Z' WHERE token_hash = $1`, hash[:])
 	if err != nil {
 		t.Fatal(err)

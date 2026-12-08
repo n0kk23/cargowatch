@@ -30,6 +30,7 @@ import (
 	"cargowatch/internal/ingest/service"
 	ingestv1 "cargowatch/internal/ingest/v1"
 	"cargowatch/internal/ingest/wire"
+	"cargowatch/internal/secret"
 	"cargowatch/internal/testpayload"
 )
 
@@ -64,7 +65,7 @@ func TestConsumeLegacyStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	broker, err := nats.Open(ctx, url, "")
+	broker, err := nats.Open(ctx, secret.New(url), secret.Secret{}, zap.NewNop())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,14 +150,14 @@ func checkAuditPersistence(
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := eventstore.Open(dsn)
+	db, err := eventstore.Open(secret.New(dsn))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
 	processor := NewProcessor(auditservice.New(db))
-	broker, err := nats.Open(ctx, brokerURL, "")
+	broker, err := nats.Open(ctx, secret.New(brokerURL), secret.Secret{}, zap.NewNop())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +206,7 @@ func checkAuditPersistence(
 	if info, err := stream.Info(ctx); err != nil || info.State.Msgs != 2 {
 		t.Fatalf("expected both messages to remain pending: %v %v", info, err)
 	}
-	if err := eventstore.Migrate(ctx, dsn); err != nil {
+	if err := eventstore.Migrate(ctx, secret.New(dsn)); err != nil {
 		t.Fatal(err)
 	}
 	select {

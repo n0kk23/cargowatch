@@ -9,10 +9,12 @@ import (
 
 	natsgo "github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"go.uber.org/zap"
 	"google.golang.org/protobuf/proto"
 
 	"cargowatch/internal/ingest/service"
 	"cargowatch/internal/ingest/wire"
+	"cargowatch/internal/secret"
 )
 
 const (
@@ -25,14 +27,20 @@ type Broker struct {
 	client     jetstream.JetStream
 }
 
-func Open(ctx context.Context, url, credentialsPath string) (*Broker, error) {
-	options := []natsgo.Option{natsgo.Timeout(5 * time.Second), natsgo.MaxReconnects(-1)}
-	if credentialsPath != "" {
-		options = append(options, natsgo.UserCredentials(credentialsPath))
+func Open(ctx context.Context, url, credentialsPath secret.Secret, logger *zap.Logger) (*Broker, error) {
+	options := []natsgo.Option{
+		natsgo.Timeout(5 * time.Second),
+		natsgo.MaxReconnects(-1),
+		natsgo.ErrorHandler(func(_ *natsgo.Conn, _ *natsgo.Subscription, err error) {
+			logger.Warn("NATS asynchronous error", zap.Error(secret.RedactError(err)))
+		}),
 	}
-	conn, err := natsgo.Connect(url, options...)
+	if !credentialsPath.IsEmpty() {
+		options = append(options, natsgo.UserCredentials(credentialsPath.Reveal()))
+	}
+	conn, err := natsgo.Connect(url.Reveal(), options...)
 	if err != nil {
-		return nil, fmt.Errorf("connect ingest to NATS: %w", err)
+		return nil, fmt.Errorf("connect ingest to NATS: %w", secret.RedactError(err))
 	}
 	client, err := jetstream.New(conn)
 	if err != nil {
@@ -63,7 +71,7 @@ func prepareStream(ctx context.Context, client jetstream.JetStream) error {
 		})
 	}
 	if err != nil {
-		return fmt.Errorf("open JetStream stream %s: %w", streamName, err)
+		return fmt.Errorf("open JetStream stream %s: %w", streamName, secret.RedactError(err))
 	}
 	config := stream.CachedInfo().Config
 	if config.NoAck || config.Storage != jetstream.FileStorage || config.Duplicates < 2*time.Minute ||

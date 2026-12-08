@@ -17,6 +17,7 @@ import (
 	"cargowatch/internal/ingest/service"
 	ingestv1 "cargowatch/internal/ingest/v1"
 	"cargowatch/internal/ingest/wire"
+	"cargowatch/internal/secret"
 )
 
 type BatchAcceptor interface {
@@ -75,10 +76,10 @@ func (s *streamServer) Stream(stream ingestv1.Ingest_StreamServer) error {
 func (s *streamServer) acceptError(agentID, batchID uuid.UUID, err error) error {
 	switch {
 	case errors.Is(err, service.ErrRegistryUnavailable):
-		s.logger.Warn("Agent lookup failed", zap.Stringer("agentId", agentID), zap.Error(err))
+		s.logger.Warn("Agent lookup failed", zap.Stringer("agentId", agentID), zap.Error(secret.RedactError(err)))
 		return status.Error(codes.Unavailable, service.ErrRegistryUnavailable.Error())
 	case errors.Is(err, service.ErrBatchUnconfirmed):
-		s.logger.Warn("Batch publication failed", zap.Stringer("batchId", batchID), zap.Error(err))
+		s.logger.Warn("Batch publication failed", zap.Stringer("batchId", batchID), zap.Error(secret.RedactError(err)))
 		return status.Error(codes.Unavailable, service.ErrBatchUnconfirmed.Error())
 	case errors.Is(err, service.ErrAgentUnavailable):
 		return status.Error(codes.PermissionDenied, service.ErrAgentUnavailable.Error())
@@ -87,7 +88,7 @@ func (s *streamServer) acceptError(agentID, batchID uuid.UUID, err error) error 
 	case errors.Is(err, service.ErrPayloadTooLarge):
 		return status.Error(codes.ResourceExhausted, service.ErrPayloadTooLarge.Error())
 	default:
-		s.logger.Warn("Batch intake failed", zap.Stringer("batchId", batchID), zap.Error(err))
+		s.logger.Warn("Batch intake failed", zap.Stringer("batchId", batchID), zap.Error(secret.RedactError(err)))
 		return status.Error(codes.Unavailable, service.ErrBatchUnconfirmed.Error())
 	}
 }

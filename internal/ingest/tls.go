@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"cargowatch/internal/secret"
 )
 
 const agentURIPrefix = "urn:cargowatch:agent:"
@@ -27,9 +29,9 @@ func agentIdentity(cert *x509.Certificate) (uuid.UUID, error) {
 }
 
 func loadTLS(config Config) (*tls.Config, error) {
-	serverCert, err := tls.LoadX509KeyPair(config.CertificatePath, config.KeyPath)
+	serverCert, err := tls.LoadX509KeyPair(config.CertificatePath, config.KeyPath.Reveal())
 	if err != nil {
-		return nil, fmt.Errorf("load ingest server certificate: %w", err)
+		return nil, fmt.Errorf("load ingest server certificate and key: %w", secret.RedactError(err))
 	}
 
 	ca, err := os.ReadFile(config.ClientCAPath)

@@ -16,6 +16,7 @@ import (
 	"cargowatch/internal/ingest/service"
 	ingestv1 "cargowatch/internal/ingest/v1"
 	"cargowatch/internal/ingest/wire"
+	"cargowatch/internal/secret"
 )
 
 const (
@@ -37,7 +38,7 @@ func (p *Broker) OpenConsumer(ctx context.Context) (*Consumer, error) {
 
 	stream, err := p.client.Stream(ctx, streamName)
 	if err != nil {
-		return nil, fmt.Errorf("open ingest stream: %w", err)
+		return nil, fmt.Errorf("open ingest stream: %w", secret.RedactError(err))
 	}
 	_, err = p.client.CreateStream(ctx, jetstream.StreamConfig{
 		Name:              quarantineStream,
@@ -49,7 +50,7 @@ func (p *Broker) OpenConsumer(ctx context.Context) (*Consumer, error) {
 		MaxAge:            7 * 24 * time.Hour,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("open ingest quarantine: %w", err)
+		return nil, fmt.Errorf("open ingest quarantine: %w", secret.RedactError(err))
 	}
 	consumer, err := stream.CreateConsumer(ctx, jetstream.ConsumerConfig{
 		Durable:       consumerName,
@@ -59,7 +60,7 @@ func (p *Broker) OpenConsumer(ctx context.Context) (*Consumer, error) {
 		MaxDeliver:    -1,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("open ingest consumer: %w", err)
+		return nil, fmt.Errorf("open ingest consumer: %w", secret.RedactError(err))
 	}
 
 	return &Consumer{client: p.client, stream: stream, consumer: consumer}, nil
@@ -76,7 +77,7 @@ func (c *Consumer) Check(ctx context.Context) error {
 func (c *Consumer) Run(ctx context.Context, process func(context.Context, service.AcceptedBatch) error, logger *zap.Logger) error {
 	messages, err := c.consumer.Messages(jetstream.PullMaxMessages(1), jetstream.WithMessagesErrOnMissingHeartbeat(false))
 	if err != nil {
-		return fmt.Errorf("subscribe to ingest stream: %w", err)
+		return fmt.Errorf("subscribe to ingest stream: %w", secret.RedactError(err))
 	}
 	defer messages.Stop()
 
@@ -86,7 +87,7 @@ func (c *Consumer) Run(ctx context.Context, process func(context.Context, servic
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("receive ingest message: %w", err)
+			return fmt.Errorf("receive ingest message: %w", secret.RedactError(err))
 		}
 
 		err = c.process(ctx, msg, process, logger)
@@ -94,9 +95,9 @@ func (c *Consumer) Run(ctx context.Context, process func(context.Context, servic
 			return nil
 		}
 		if err != nil {
-			logger.Warn("Telemetry processing will be retried", zap.Error(err))
+			logger.Warn("Telemetry processing will be retried", zap.Error(secret.RedactError(err)))
 			if err := msg.NakWithDelay(retryDelay); err != nil {
-				logger.Warn("Telemetry retry signal failed", zap.Error(err))
+				logger.Warn("Telemetry retry signal failed", zap.Error(secret.RedactError(err)))
 			}
 		}
 	}

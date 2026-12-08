@@ -29,6 +29,7 @@ import (
 	"cargowatch/internal/httpapi"
 	"cargowatch/internal/httpx"
 	"cargowatch/internal/postgres"
+	"cargowatch/internal/secret"
 	"cargowatch/internal/testpayload"
 )
 
@@ -68,7 +69,7 @@ func TestPostgresClusterRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	dsn := connectionString(endpoint)
-	db, err := postgres.Open(dsn)
+	db, err := postgres.Open(secret.New(dsn))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +90,7 @@ func TestPostgresClusterRegistry(t *testing.T) {
 
 	checkReady(http.StatusServiceUnavailable)
 
-	legacy, err := postgres.Open(dsn)
+	legacy, err := postgres.Open(secret.New(dsn))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +117,7 @@ func TestPostgresClusterRegistry(t *testing.T) {
 	}
 
 	for range 2 {
-		if err := postgres.Migrate(ctx, dsn); err != nil {
+		if err := postgres.Migrate(ctx, secret.New(dsn)); err != nil {
 			t.Fatal(err)
 		}
 	}
