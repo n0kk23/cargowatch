@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/randfill"
 
 	auditservice "cargowatch/internal/event/audit/service"
+	deploymentservice "cargowatch/internal/event/deployment/service"
 	execservice "cargowatch/internal/event/exec/service"
 	imageservice "cargowatch/internal/event/image/service"
 	"cargowatch/internal/event/process"
@@ -83,6 +84,12 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	if err := db.Check(ctx); err == nil {
 		t.Fatal("unexpected readiness before the cluster-scoped migration")
 	}
+	if _, err := provider.UpTo(ctx, 6); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Check(ctx); err == nil {
+		t.Fatal("unexpected readiness before the deployment change migration")
+	}
 
 	for range 2 {
 		if err := eventstore.Migrate(ctx, dsn); err != nil {
@@ -98,12 +105,12 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		t.Helper()
 		var versions uint64
 		if err := migrationDB.QueryRowContext(ctx,
-			"SELECT count() FROM goose_db_version WHERE version_id IN (1, 2, 3, 4, 5, 6)",
+			"SELECT count() FROM goose_db_version WHERE version_id IN (1, 2, 3, 4, 5, 6, 7)",
 		).Scan(&versions); err != nil {
 			t.Fatal(err)
 		}
-		if versions != 6 {
-			t.Fatalf("recorded migration versions = %d, want 6", versions)
+		if versions != 7 {
+			t.Fatalf("recorded migration versions = %d, want 7", versions)
 		}
 	}
 	checkMigrationVersions()
@@ -120,6 +127,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	}
 	handler := New(config)
 	checkMigratedImageObservations(t, db)
+	checkDeploymentChanges(t, deploymentservice.New(db))
 	for _, path := range []string{"/healthz", "/readyz", testAPIPath + "/events", testAPIPath + "/runtime/events", testAPIPath + "/images/events"} {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))

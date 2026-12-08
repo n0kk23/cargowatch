@@ -7,6 +7,7 @@ sql:
       - "internal/eventstore/sql/02_runtime_events/runtime.sql"
       - "internal/eventstore/sql/03_exec_correlation/exec_correlation.sql"
       - "internal/eventstore/sql/04_image_audit/images.sql"
+      - "internal/eventstore/sql/05_deployment_changes/changes.sql"
     gen:
       go:
         package: "queries"

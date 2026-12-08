@@ -13,6 +13,7 @@ import (
 	clusterhandler "cargowatch/internal/cluster/handler"
 	"cargowatch/internal/event"
 	audithandler "cargowatch/internal/event/audit/handler"
+	deploymenthandler "cargowatch/internal/event/deployment/handler"
 	exechandler "cargowatch/internal/event/exec/handler"
 	imagehandler "cargowatch/internal/event/image/handler"
 	processhandler "cargowatch/internal/event/process/handler"
@@ -39,6 +40,7 @@ type Config struct {
 	Audit            audithandler.Service
 	Runtime          processhandler.Service
 	Images           imagehandler.Service
+	Deployments      deploymenthandler.Service
 	ExecMatcher      exechandler.Matcher
 	CheckReady       func(context.Context) error
 	CheckRegistry    func(context.Context) error
@@ -81,6 +83,9 @@ func New(config Config) http.Handler {
 			if config.Images != nil {
 				readRoutes.Get("/images/events", imagehandler.List(config.Images))
 			}
+			if config.Deployments != nil {
+				readRoutes.Get("/deployments/changes", deploymenthandler.List(config.Deployments))
+			}
 			if config.ExecMatcher != nil {
 				readRoutes.Get("/events/{audit_id}/runtime", exechandler.Find(config.ExecMatcher))
 			}
@@ -103,6 +108,11 @@ func New(config Config) http.Handler {
 			if config.Images != nil {
 				ingestRoutes.Post("/ingest/{cluster_id}/image-observations", ingest(config.IsClusterEnabled, func(cluster event.Cluster) http.HandlerFunc {
 					return imagehandler.Ingest(config.Images, cluster)
+				}))
+			}
+			if config.Deployments != nil {
+				ingestRoutes.Post("/ingest/{cluster_id}/deployment-changes", ingest(config.IsClusterEnabled, func(cluster event.Cluster) http.HandlerFunc {
+					return deploymenthandler.Ingest(config.Deployments, cluster)
 				}))
 			}
 		}

@@ -19,6 +19,7 @@ import (
 	accountservice "cargowatch/internal/account/service"
 	clusterservice "cargowatch/internal/cluster/service"
 	auditservice "cargowatch/internal/event/audit/service"
+	deploymentservice "cargowatch/internal/event/deployment/service"
 	execservice "cargowatch/internal/event/exec/service"
 	imageservice "cargowatch/internal/event/image/service"
 	processservice "cargowatch/internal/event/process/service"
@@ -54,6 +55,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		Audit:       audit,
 		Runtime:     processservice.New(db),
 		Images:      images,
+		Deployments: deploymentservice.New(db),
 		ExecMatcher: execservice.New(db),
 		CheckReady:  db.Check,
 	}
