@@ -9,6 +9,7 @@ import (
 const hidden = "[Hidden]"
 
 // Secret keeps a credential redacted until a caller explicitly reveals it.
+// Use New to wrap values read from external input.
 type Secret struct {
 	// A pointer keeps fmt from rendering the string even through unexported fields.
 	value *string
@@ -46,9 +47,4 @@ func (Secret) LogValue() slog.Value {
 
 func (Secret) MarshalText() ([]byte, error) {
 	return []byte(hidden), nil
-}
-
-func (s *Secret) UnmarshalText(data []byte) error {
-	*s = New(string(data))
-	return nil
 }

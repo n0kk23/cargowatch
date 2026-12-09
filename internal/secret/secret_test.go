@@ -68,15 +68,15 @@ func TestSecretRedactsOutput(t *testing.T) {
 	}
 }
 
-func TestSecretDecodesInput(t *testing.T) {
+func TestSecretRequiresExplicitConstruction(t *testing.T) {
 	var value secret.Secret
 	if !value.IsEmpty() || value.Reveal() != "" || value.String() != "[Hidden]" {
 		t.Fatal("zero value should be empty and redact on output")
 	}
-	if err := json.Unmarshal([]byte(`"private-value"`), &value); err != nil || value.Reveal() != "private-value" {
-		t.Fatal("JSON input did not retain the credential")
+	if err := json.Unmarshal([]byte(`"private-value"`), &value); err == nil || !value.IsEmpty() {
+		t.Fatal("JSON input should require explicit construction")
 	}
-	if err := json.Unmarshal([]byte(`""`), &value); err != nil || !value.IsEmpty() {
-		t.Fatal("empty JSON string did not clear the credential")
+	if empty := secret.New(""); !empty.IsEmpty() {
+		t.Fatal("constructing from an empty string should give an empty secret")
 	}
 }
