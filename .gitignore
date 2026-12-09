@@ -5,3 +5,4 @@
 /.cargowatch-git/
 /bin/
 /coverage.out
+/agent/target/
