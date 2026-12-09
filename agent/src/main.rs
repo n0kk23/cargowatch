@@ -2,6 +2,7 @@ mod cli;
 mod deployment;
 mod grpc;
 mod ingest;
+mod secret;
 mod tetragon;
 mod webhook;
 

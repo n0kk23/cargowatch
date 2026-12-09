@@ -5,6 +5,7 @@ use k8s_openapi::api::apps::v1::Deployment;
 use k8s_openapi::api::core::v1::{Container, EnvFromSource, EnvVarSource};
 
 use crate::deployment::change::{Change, ChangeKind, Field, Reference, SourceKind, Transition};
+use crate::secret::Secret;
 
 pub(super) struct Snapshot {
     pub(super) uid: String,
@@ -27,10 +28,9 @@ struct Environment {
     sources: Vec<Reference>,
 }
 
-// Literal values are only used for equality and have no serialization or formatting.
 #[derive(PartialEq)]
 struct EnvValue {
-    literal: String,
+    literal: Secret<String>,
     source: Option<EnvVarSource>,
 }
 
@@ -107,7 +107,7 @@ impl Environment {
         let mut variables = BTreeMap::<_, Vec<_>>::new();
         for variable in container.env.into_iter().flatten() {
             variables.entry(variable.name).or_default().push(EnvValue {
-                literal: variable.value.unwrap_or_default(),
+                literal: Secret::new(variable.value.unwrap_or_default()),
                 source: variable.value_from,
             });
         }

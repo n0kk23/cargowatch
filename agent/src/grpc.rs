@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use crate::ingest::batch::{Batch, Source};
 use crate::ingest::delivery::{Publisher, Receipt};
+use crate::secret::Secret;
 
 mod proto {
     tonic::include_proto!("cargowatch.ingest.v1");
@@ -110,10 +111,10 @@ impl GrpcPublisher {
     ) -> Result<Self, GrpcError> {
         let ca = fs::read(ca).map_err(GrpcError::CaFile)?;
         let certificate = fs::read(certificate).map_err(GrpcError::CertificateFile)?;
-        let key = fs::read(key).map_err(GrpcError::KeyFile)?;
+        let key = Secret::new(fs::read(key).map_err(GrpcError::KeyFile)?);
         let tls = ClientTlsConfig::new()
             .ca_certificate(Certificate::from_pem(ca))
-            .identity(Identity::from_pem(certificate, key));
+            .identity(Identity::from_pem(certificate, key.reveal()));
 
         let endpoint = Endpoint::from_shared(address).map_err(|_| GrpcError::InvalidEndpoint)?;
         if endpoint.uri().scheme_str() != Some("https") || endpoint.uri().host().is_none() {
