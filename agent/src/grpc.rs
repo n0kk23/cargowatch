@@ -151,6 +151,7 @@ impl Publisher for GrpcPublisher {
         } = batch;
         let (source, backoff) = match source {
             Source::KubernetesAudit => (proto::Source::KubernetesAudit, RETRY_BACKOFF),
+            Source::Tetragon => (proto::Source::Tetragon, RETRY_BACKOFF.without_max_times()),
             Source::DeploymentChange => (
                 proto::Source::KubernetesDeploymentChange,
                 RETRY_BACKOFF.without_max_times(),

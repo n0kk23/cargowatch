@@ -31,11 +31,11 @@ pub(crate) struct Args {
     pub(crate) key: PathBuf,
 
     /// Kubernetes Audit v1 EventList file
-    #[arg(long, required_unless_present_any = ["listen", "watch_deployments"], conflicts_with_all = ["listen", "watch_deployments"])]
+    #[arg(long, required_unless_present_any = ["listen", "watch_deployments", "tetragon_export"], conflicts_with_all = ["listen", "watch_deployments", "tetragon_export"])]
     payload: Option<PathBuf>,
 
     /// UUID to reuse when resending the same payload
-    #[arg(long, required_unless_present_any = ["listen", "watch_deployments"], conflicts_with_all = ["listen", "watch_deployments"])]
+    #[arg(long, required_unless_present_any = ["listen", "watch_deployments", "tetragon_export"], conflicts_with_all = ["listen", "watch_deployments", "tetragon_export"])]
     batch_id: Option<Uuid>,
 
     /// Listen address of the Kubernetes Audit HTTP webhook
@@ -45,12 +45,17 @@ pub(crate) struct Args {
     /// Watch Deployments in this namespace using kubeconfig or in-cluster credentials. Repeat to add namespaces.
     #[arg(long, value_name = "NAMESPACE", conflicts_with = "listen", value_parser = parse_namespace)]
     watch_deployments: Vec<String>,
+
+    /// Follow the node's Tetragon JSON export file from the beginning.
+    #[arg(long, value_name = "PATH", conflicts_with_all = ["listen", "watch_deployments"])]
+    tetragon_export: Option<PathBuf>,
 }
 
 pub(crate) enum Input {
     File(Batch),
     Webhook(SocketAddr),
     WatchDeployments(Vec<String>),
+    Tetragon(PathBuf),
 }
 
 #[derive(Debug, Error)]
@@ -65,6 +70,9 @@ pub(crate) enum InputError {
 
 impl Args {
     pub(crate) fn input(&mut self) -> Result<Input, InputError> {
+        if let Some(path) = self.tetragon_export.take() {
+            return Ok(Input::Tetragon(path));
+        }
         if let Some(address) = self.listen {
             return Ok(Input::Webhook(address));
         }

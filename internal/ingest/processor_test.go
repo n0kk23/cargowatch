@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 
 	"cargowatch/internal/event"
 	"cargowatch/internal/event/deployment"
@@ -52,7 +53,7 @@ func TestProcessDeploymentBatch(t *testing.T) {
 	}
 
 	target := &deploymentRecorder{}
-	processor := NewProcessor(nil, target)
+	processor := NewProcessor(nil, target, nil, zap.NewNop())
 	if err := processor.Process(t.Context(), accepted); err != nil {
 		t.Fatal(err)
 	}

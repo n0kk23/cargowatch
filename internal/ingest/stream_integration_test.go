@@ -135,12 +135,10 @@ func TestStreamDelivery(t *testing.T) {
 	checkStreamError(t, b, distinct, codes.Unavailable)
 
 	checkStreamError(t, openStream(t, ctx, replicaB, roots, nil), batch, codes.Unavailable)
-	distinct.Source = ingestv1.Source_SOURCE_TETRAGON
-	checkStreamError(t, openStream(t, ctx, replicaB, roots, firstCert), distinct, codes.InvalidArgument)
 	distinct.Source = ingestv1.Source_SOURCE_CILIUM_HUBBLE
 	checkStreamError(t, openStream(t, ctx, replicaB, roots, firstCert), distinct, codes.InvalidArgument)
 
-	t.Run("audit persistence", func(t *testing.T) {
+	t.Run("event persistence", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 		defer cancel()
 		stream := openStream(t, ctx, replicaB, roots, firstCert)

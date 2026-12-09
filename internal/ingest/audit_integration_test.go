@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cilium/tetragon/api/v1/tetragon"
 	"github.com/google/uuid"
 	natsgo "github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -20,10 +21,15 @@ import (
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+	"google.golang.org/protobuf/types/known/wrapperspb"
+	"sigs.k8s.io/randfill"
 
 	"cargowatch/internal/event/audit"
 	auditservice "cargowatch/internal/event/audit/service"
 	deploymentservice "cargowatch/internal/event/deployment/service"
+	"cargowatch/internal/event/process"
+	processservice "cargowatch/internal/event/process/service"
 	"cargowatch/internal/eventstore"
 	"cargowatch/internal/httpapi"
 	"cargowatch/internal/httpx"
@@ -158,7 +164,8 @@ func checkAuditPersistence(
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
-	processor := NewProcessor(auditservice.New(db), deploymentservice.New(db))
+	processes := processservice.New(db)
+	processor := NewProcessor(auditservice.New(db), deploymentservice.New(db), processes, zap.NewNop())
 	broker, err := nats.Open(ctx, secret.New(brokerURL), secret.Secret{}, zap.NewNop())
 	if err != nil {
 		t.Fatal(err)
@@ -279,7 +286,7 @@ func checkAuditPersistence(
 	checkReceipt(t, sender, following, false)
 	waitForStreamMessages(t, ctx, stream, 0)
 
-	handler := httpapi.New(httpapi.Config{Audit: auditservice.New(db), CheckReady: db.Check})
+	handler := httpapi.New(httpapi.Config{Audit: auditservice.New(db), Runtime: processes, CheckReady: db.Check})
 	for _, scope := range []agentScope{first, second} {
 		w := httptest.NewRecorder()
 		path := "/v1/events?cluster_id=" + scope.cluster.String()
@@ -291,6 +298,66 @@ func checkAuditPersistence(
 		if w.Code != http.StatusOK || len(page.Items) != 1 ||
 			page.Items[0].AuditID != "audit-a" || page.Items[0].ClusterID != scope.cluster.String() {
 			t.Fatalf("unexpected audit history for %s: %d %s", scope.cluster, w.Code, w.Body)
+		}
+	}
+	checkRuntimePersistence(t, ctx, stream, sender, handler, first, second)
+}
+
+func checkRuntimePersistence(t *testing.T, ctx context.Context, stream jetstream.Stream, sender ingestv1.Ingest_StreamClient, handler http.Handler, first, second agentScope) {
+	t.Helper()
+
+	at := time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC)
+	pod := &tetragon.Pod{Namespace: "default", Name: "example", Uid: "pod-uid"}
+	proc := testpayload.NewProcess(randfill.NewWithSeed(2), "exec-a", pod)
+	proc.Binary = "/bin/example"
+	proc.Pid = wrapperspb.UInt32(42)
+	exec := testpayload.ProcessExec("worker-a", at, proc)
+	exit := &tetragon.GetEventsResponse{
+		NodeName: "worker-a",
+		Time:     timestamppb.New(at.Add(time.Second)),
+		Event: &tetragon.GetEventsResponse_ProcessExit{
+			ProcessExit: &tetragon.ProcessExit{Process: proc, Status: 7},
+		},
+	}
+	batch := &ingestv1.Batch{
+		Id:      "00000000-0000-0000-0003-000000000005",
+		Source:  ingestv1.Source_SOURCE_TETRAGON,
+		Payload: []byte(testpayload.Tetragon(t, exec, exit)),
+	}
+	checkReceipt(t, sender, batch, false)
+	waitForStreamMessages(t, ctx, stream, 0)
+	// A new transport batch holding the same events also deduplicates in ClickHouse.
+	replay := proto.CloneOf(batch)
+	replay.Id = "00000000-0000-0000-0003-000000000006"
+	checkReceipt(t, sender, replay, false)
+	waitForStreamMessages(t, ctx, stream, 0)
+
+	for _, scope := range []agentScope{first, second} {
+		w := httptest.NewRecorder()
+		path := "/v1/runtime/events?cluster_id=" + scope.cluster.String()
+		handler.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil))
+		var page httpx.EventPage[process.Event]
+		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		if w.Code != http.StatusOK {
+			t.Fatalf("unexpected runtime status: %d %s", w.Code, w.Body)
+		}
+		if scope == second {
+			if len(page.Items) != 0 {
+				t.Fatalf("runtime events leaked to the second cluster: %s", w.Body)
+			}
+			continue
+		}
+		if len(page.Items) != 2 || page.Items[0].Type != process.Exit || page.Items[1].Type != process.Exec ||
+			page.Items[0].ExitStatus == nil || *page.Items[0].ExitStatus != 7 {
+			t.Fatalf("unexpected runtime history: %s", w.Body)
+		}
+		for _, item := range page.Items {
+			if item.ClusterID != scope.cluster.String() || item.ExecID != "exec-a" || item.Node != "worker-a" ||
+				item.PodUID != pod.Uid || item.Binary != proc.Binary || item.PID == nil || *item.PID != 42 {
+				t.Fatalf("unexpected runtime record: %+v", item)
+			}
 		}
 	}
 }

@@ -5,6 +5,7 @@ pub(crate) const MAX_PAYLOAD_BYTES: usize = 900_000;
 #[derive(Clone, Copy)]
 pub(crate) enum Source {
     KubernetesAudit,
+    Tetragon,
     DeploymentChange,
 }
 

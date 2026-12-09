@@ -2,6 +2,7 @@ mod cli;
 mod deployment;
 mod grpc;
 mod ingest;
+mod tetragon;
 mod webhook;
 
 use std::io;
@@ -26,6 +27,8 @@ enum RunError {
     Webhook(#[from] io::Error),
     #[error(transparent)]
     Deployment(#[from] deployment::WatchError<GrpcError>),
+    #[error(transparent)]
+    Tetragon(#[from] tetragon::CollectError<GrpcError>),
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -59,6 +62,7 @@ async fn run(mut args: Args) -> Result<(), RunError> {
         }
         Input::Webhook(address) => webhook::serve(address, publisher).await?,
         Input::WatchDeployments(namespaces) => deployment::watch(namespaces, &publisher).await?,
+        Input::Tetragon(path) => tetragon::collect(&path, &publisher).await?,
     }
     Ok(())
 }
