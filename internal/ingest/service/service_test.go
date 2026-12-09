@@ -13,7 +13,7 @@ import (
 func TestAcceptUsesRegisteredScope(t *testing.T) {
 	agentID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
 	clusterID := uuid.MustParse("00000000-0000-0000-0000-000000000003")
-	batch := Batch{ID: uuid.MustParse("00000000-0000-0000-0000-000000000004"), Payload: []byte(testpayload.Audit(t))}
+	batch := Batch{ID: uuid.MustParse("00000000-0000-0000-0000-000000000004"), Source: Audit, Payload: []byte(testpayload.Audit(t))}
 	registry := agentLookup(func(_ context.Context, id uuid.UUID) (uuid.UUID, error) {
 		if id != agentID {
 			t.Errorf("lookup for agent %s, want %s", id, agentID)
@@ -41,7 +41,7 @@ func TestAcceptUsesRegisteredScope(t *testing.T) {
 
 func TestAcceptRejectsAgentWithoutActiveScope(t *testing.T) {
 	agentID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
-	batch := Batch{ID: uuid.MustParse("00000000-0000-0000-0000-000000000004"), Payload: []byte(testpayload.Audit(t))}
+	batch := Batch{ID: uuid.MustParse("00000000-0000-0000-0000-000000000004"), Source: Audit, Payload: []byte(testpayload.Audit(t))}
 	registry := agentLookup(func(context.Context, uuid.UUID) (uuid.UUID, error) {
 		return uuid.Nil, nil
 	})

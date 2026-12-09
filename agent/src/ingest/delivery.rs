@@ -30,7 +30,7 @@ pub(crate) async fn deliver<P: Publisher>(
     publisher: &P,
     batch: Batch,
 ) -> Result<Receipt, DeliveryError<P::Error>> {
-    let id = batch.id();
+    let id = batch.id;
     let receipt = publisher.publish(batch).await?;
     if receipt.batch_id != id {
         return Err(DeliveryError::ReceiptMismatch);
@@ -60,13 +60,13 @@ mod tests {
     #[tokio::test]
     async fn accepts_a_matching_receipt_and_rejects_a_mismatch() {
         let id = Uuid::from_u128(1);
-        let batch_id = id.try_into().unwrap();
-        let batch = Batch::new(batch_id, vec![0]).unwrap();
+        let source = crate::ingest::batch::Source::KubernetesAudit;
+        let batch = Batch::new(source, id, vec![0]).unwrap();
         let receipt = deliver(&PublisherStub(id), batch).await.unwrap();
         assert_eq!(receipt.batch_id, id);
         assert!(receipt.duplicate);
 
-        let batch = Batch::new(batch_id, vec![0]).unwrap();
+        let batch = Batch::new(source, id, vec![0]).unwrap();
         let result = deliver(&PublisherStub(Uuid::from_u128(2)), batch).await;
         assert!(matches!(result, Err(DeliveryError::ReceiptMismatch)));
     }

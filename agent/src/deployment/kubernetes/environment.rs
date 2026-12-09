@@ -1,0 +1,332 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use jiff::Timestamp;
+use k8s_openapi::api::apps::v1::Deployment;
+use k8s_openapi::api::core::v1::{Container, EnvFromSource, EnvVarSource};
+
+use crate::deployment::change::{Change, ChangeKind, Field, Reference, SourceKind, Transition};
+
+pub(super) struct Snapshot {
+    pub(super) uid: String,
+    name: String,
+    namespace: String,
+    created_at: Timestamp,
+    generation: i64,
+    containers: BTreeMap<ContainerKey, Environment>,
+}
+
+#[derive(Eq, Ord, PartialEq, PartialOrd)]
+struct ContainerKey {
+    init: bool,
+    name: String,
+}
+
+#[derive(Default)]
+struct Environment {
+    variables: BTreeMap<String, Vec<EnvValue>>,
+    sources: Vec<Reference>,
+}
+
+// Literal values are only used for equality and have no serialization or formatting.
+#[derive(PartialEq)]
+struct EnvValue {
+    literal: String,
+    source: Option<EnvVarSource>,
+}
+
+impl Snapshot {
+    pub(super) fn from_deployment(deployment: Deployment) -> Option<Self> {
+        let metadata = deployment.metadata;
+        let pod = deployment.spec?.template.spec?;
+        let containers = pod
+            .containers
+            .into_iter()
+            .map(|container| (false, container))
+            .chain(
+                pod.init_containers
+                    .into_iter()
+                    .flatten()
+                    .map(|container| (true, container)),
+            )
+            .map(|(init, container)| {
+                let name = container.name.clone();
+                (
+                    ContainerKey { init, name },
+                    Environment::from_container(container),
+                )
+            })
+            .collect();
+
+        Some(Self {
+            uid: metadata.uid?,
+            name: metadata.name?,
+            namespace: metadata.namespace?,
+            created_at: metadata.creation_timestamp?.0,
+            generation: metadata.generation?,
+            containers,
+        })
+    }
+
+    pub(super) fn compare(&self, current: &Self, observed_at: Timestamp) -> Option<Transition> {
+        if self.uid != current.uid || self.generation <= 0 || self.generation >= current.generation
+        {
+            return None;
+        }
+
+        let empty = Environment::default();
+        let mut changes = Vec::new();
+        for key in self
+            .containers
+            .keys()
+            .chain(current.containers.keys())
+            .collect::<BTreeSet<_>>()
+        {
+            let before = self.containers.get(key).unwrap_or(&empty);
+            let after = current.containers.get(key).unwrap_or(&empty);
+            before.compare(after, key, &mut changes);
+        }
+
+        if changes.is_empty() {
+            return None;
+        }
+        Some(Transition {
+            namespace: current.namespace.clone(),
+            deployment: current.name.clone(),
+            deployment_uid: current.uid.clone(),
+            created_at: current.created_at,
+            observed_at,
+            previous_generation: self.generation,
+            generation: current.generation,
+            changes,
+        })
+    }
+}
+
+impl Environment {
+    fn from_container(container: Container) -> Self {
+        let mut variables = BTreeMap::<_, Vec<_>>::new();
+        for variable in container.env.into_iter().flatten() {
+            variables.entry(variable.name).or_default().push(EnvValue {
+                literal: variable.value.unwrap_or_default(),
+                source: variable.value_from,
+            });
+        }
+
+        Self {
+            variables,
+            sources: container
+                .env_from
+                .into_iter()
+                .flatten()
+                .filter_map(env_from_reference)
+                .collect(),
+        }
+    }
+
+    fn compare(&self, current: &Self, key: &ContainerKey, changes: &mut Vec<Change>) {
+        for variable in self
+            .variables
+            .keys()
+            .chain(current.variables.keys())
+            .collect::<BTreeSet<_>>()
+        {
+            let before = self.variables.get(variable).map_or(&[][..], Vec::as_slice);
+            let after = current
+                .variables
+                .get(variable)
+                .map_or(&[][..], Vec::as_slice);
+            if before == after {
+                continue;
+            }
+            changes.push(Change {
+                container: key.name.clone(),
+                init: key.init,
+                field: Field::Env {
+                    variable: variable.clone(),
+                },
+                kind: ChangeKind::between(before, after),
+                before: references(before),
+                after: references(after),
+            });
+        }
+
+        if self.sources != current.sources {
+            changes.push(Change {
+                container: key.name.clone(),
+                init: key.init,
+                field: Field::EnvFrom,
+                kind: ChangeKind::between(&self.sources, &current.sources),
+                before: self.sources.clone(),
+                after: current.sources.clone(),
+            });
+        }
+    }
+}
+
+fn references(values: &[EnvValue]) -> Vec<Reference> {
+    values
+        .iter()
+        .filter_map(|value| {
+            let source = value.source.as_ref()?;
+            if let Some(reference) = &source.config_map_key_ref {
+                Some(Reference {
+                    kind: SourceKind::ConfigMap,
+                    name: reference.name.clone(),
+                    key: Some(reference.key.clone()),
+                    prefix: None,
+                    optional: reference.optional.unwrap_or_default(),
+                })
+            } else {
+                let reference = source.secret_key_ref.as_ref()?;
+                Some(Reference {
+                    kind: SourceKind::Secret,
+                    name: reference.name.clone(),
+                    key: Some(reference.key.clone()),
+                    prefix: None,
+                    optional: reference.optional.unwrap_or_default(),
+                })
+            }
+        })
+        .collect()
+}
+
+fn env_from_reference(source: EnvFromSource) -> Option<Reference> {
+    let (kind, name, optional) = if let Some(reference) = source.config_map_ref {
+        (SourceKind::ConfigMap, reference.name, reference.optional)
+    } else {
+        let reference = source.secret_ref?;
+        (SourceKind::Secret, reference.name, reference.optional)
+    };
+
+    Some(Reference {
+        kind,
+        name,
+        key: None,
+        prefix: source.prefix.filter(|prefix| !prefix.is_empty()),
+        optional: optional.unwrap_or_default(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use k8s_openapi::api::apps::v1::DeploymentSpec;
+    use k8s_openapi::api::core::v1::{
+        ConfigMapEnvSource, EnvVar, PodSpec, PodTemplateSpec, SecretKeySelector,
+    };
+    use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, Time};
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn reports_redacted_changes_in_both_container_kinds() {
+        let at = "2026-12-09T10:00:00Z".parse().unwrap();
+        let before = Snapshot::from_deployment(deployment(1, "uid", at, "before-literal")).unwrap();
+        let mut updated = deployment(2, "uid", at, "after-literal");
+        let pod = updated
+            .spec
+            .as_mut()
+            .unwrap()
+            .template
+            .spec
+            .as_mut()
+            .unwrap();
+        pod.containers[0].env.as_mut().unwrap().push(EnvVar {
+            name: "TOKEN".into(),
+            value_from: Some(EnvVarSource {
+                secret_key_ref: Some(SecretKeySelector {
+                    name: "credentials".into(),
+                    key: "token".into(),
+                    optional: Some(true),
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        pod.init_containers.as_mut().unwrap()[0].env_from = None;
+
+        let updated = Snapshot::from_deployment(updated).unwrap();
+        let change = before.compare(&updated, at).unwrap();
+        let payload = serde_json::to_value(change).unwrap();
+
+        assert_eq!(
+            payload,
+            json!({
+                "namespace": "default",
+                "deployment": "example",
+                "deploymentUid": "uid",
+                "createdAt": "2026-12-09T10:00:00Z",
+                "observedAt": "2026-12-09T10:00:00Z",
+                "previousGeneration": 1,
+                "generation": 2,
+                "changes": [
+                    {"container": "app", "init": false, "field": "env", "variable": "LITERAL", "kind": "modified"},
+                    {"container": "app", "init": false, "field": "env", "variable": "TOKEN", "kind": "added",
+                     "after": [{"kind": "secret", "name": "credentials", "key": "token", "optional": true}]},
+                    {"container": "setup", "init": true, "field": "envFrom", "kind": "removed",
+                     "before": [{"kind": "configMap", "name": "settings", "prefix": "SETUP_", "optional": false}]}
+                ]
+            })
+        );
+    }
+
+    #[test]
+    fn ignores_unchanged_environment_same_generation_and_recreated_deployment() {
+        let at = "2026-12-09T10:00:00Z".parse().unwrap();
+        let previous = Snapshot::from_deployment(deployment(1, "uid", at, "same")).unwrap();
+        for current in [
+            deployment(2, "uid", at, "same"),
+            deployment(1, "uid", at, "changed"),
+            deployment(2, "recreated", at, "changed"),
+        ] {
+            let current = Snapshot::from_deployment(current).unwrap();
+            assert!(previous.compare(&current, at).is_none());
+        }
+    }
+
+    fn deployment(generation: i64, uid: &str, at: Timestamp, literal: &str) -> Deployment {
+        let app = Container {
+            name: "app".into(),
+            env: Some(vec![EnvVar {
+                name: "LITERAL".into(),
+                value: Some(literal.into()),
+                ..Default::default()
+            }]),
+            ..Default::default()
+        };
+        let setup = Container {
+            name: "setup".into(),
+            env_from: Some(vec![EnvFromSource {
+                prefix: Some("SETUP_".into()),
+                config_map_ref: Some(ConfigMapEnvSource {
+                    name: "settings".into(),
+                    optional: None,
+                }),
+                ..Default::default()
+            }]),
+            ..Default::default()
+        };
+        Deployment {
+            metadata: ObjectMeta {
+                name: Some("example".into()),
+                namespace: Some("default".into()),
+                uid: Some(uid.into()),
+                generation: Some(generation),
+                creation_timestamp: Some(Time(at)),
+                ..Default::default()
+            },
+            spec: Some(DeploymentSpec {
+                template: PodTemplateSpec {
+                    spec: Some(PodSpec {
+                        containers: vec![app],
+                        init_containers: Some(vec![setup]),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }),
+            status: None,
+        }
+    }
+}

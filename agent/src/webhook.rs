@@ -14,8 +14,10 @@ use tokio::net::TcpListener;
 use tokio::signal;
 use tokio::time::timeout;
 
-use crate::audit::batch::{Batch, MAX_PAYLOAD_BYTES};
-use crate::audit::delivery::{Publisher, deliver};
+use uuid::Uuid;
+
+use crate::ingest::batch::{Batch, MAX_PAYLOAD_BYTES, Source};
+use crate::ingest::delivery::{Publisher, deliver};
 
 const AUDIT_PATH: &str = "/v1/ingest/kubernetes-audit";
 // Leave time to respond before kube-apiserver's 30-second request timeout.
@@ -29,6 +31,8 @@ struct EventList<'a> {
     #[serde(borrow)]
     items: Vec<&'a RawValue>,
 }
+
+const WEBHOOK_BATCH_NAMESPACE: Uuid = Uuid::from_u128(0x07da_243f_fee8_4c89_92ae_817e_375b_827d);
 
 pub(crate) async fn serve(
     address: SocketAddr,
@@ -59,10 +63,10 @@ async fn accept<P: Publisher>(State(publisher): State<Arc<P>>, body: Bytes) -> S
     {
         return StatusCode::BAD_REQUEST;
     }
-    let Ok(batch) = Batch::from_webhook(body.to_vec()) else {
+    let id = Uuid::new_v5(&WEBHOOK_BATCH_NAMESPACE, &body);
+    let Ok(batch) = Batch::new(Source::KubernetesAudit, id, body.to_vec()) else {
         return StatusCode::BAD_REQUEST;
     };
-    let id = batch.id();
 
     match timeout(DELIVERY_TIMEOUT, deliver(publisher.as_ref(), batch)).await {
         Ok(Ok(receipt)) => {
@@ -108,7 +112,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::audit::delivery::Receipt;
+    use crate::ingest::delivery::Receipt;
 
     type ReceivedBatches = Arc<Mutex<Vec<(Uuid, Vec<u8>)>>>;
 
@@ -125,8 +129,8 @@ mod tests {
         type Error = Unavailable;
 
         async fn publish(&self, batch: Batch) -> Result<Receipt, Self::Error> {
-            let (batch_id, payload) = batch.into_parts();
-            self.batches.lock().unwrap().push((batch_id, payload));
+            let batch_id = batch.id;
+            self.batches.lock().unwrap().push((batch_id, batch.payload));
             if self.fail {
                 return Err(Unavailable);
             }

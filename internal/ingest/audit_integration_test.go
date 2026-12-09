@@ -23,6 +23,7 @@ import (
 
 	"cargowatch/internal/event/audit"
 	auditservice "cargowatch/internal/event/audit/service"
+	deploymentservice "cargowatch/internal/event/deployment/service"
 	"cargowatch/internal/eventstore"
 	"cargowatch/internal/httpapi"
 	"cargowatch/internal/httpx"
@@ -75,6 +76,7 @@ func TestConsumeLegacyStream(t *testing.T) {
 		ClusterID: uuid.MustParse("00000000-0000-0000-0002-000000000001"),
 		Batch: service.Batch{
 			ID:      uuid.MustParse("00000000-0000-0000-0003-000000000001"),
+			Source:  service.Audit,
 			Payload: []byte(testpayload.Audit(t)),
 		},
 	}
@@ -156,7 +158,7 @@ func checkAuditPersistence(
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
-	processor := NewProcessor(auditservice.New(db))
+	processor := NewProcessor(auditservice.New(db), deploymentservice.New(db))
 	broker, err := nats.Open(ctx, secret.New(brokerURL), secret.Secret{}, zap.NewNop())
 	if err != nil {
 		t.Fatal(err)

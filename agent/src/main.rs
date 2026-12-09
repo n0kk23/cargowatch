@@ -1,6 +1,7 @@
-mod audit;
 mod cli;
+mod deployment;
 mod grpc;
+mod ingest;
 mod webhook;
 
 use std::io;
@@ -9,9 +10,9 @@ use std::process::ExitCode;
 use clap::Parser;
 use thiserror::Error;
 
-use audit::delivery::{DeliveryError, deliver};
 use cli::{Args, Input, InputError};
 use grpc::{GrpcError, GrpcPublisher};
+use ingest::delivery::{DeliveryError, deliver};
 
 #[derive(Debug, Error)]
 enum RunError {
@@ -23,6 +24,8 @@ enum RunError {
     Delivery(#[from] DeliveryError<GrpcError>),
     #[error("could not run the audit webhook")]
     Webhook(#[from] io::Error),
+    #[error(transparent)]
+    Deployment(#[from] deployment::WatchError<GrpcError>),
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -36,13 +39,13 @@ async fn main() -> ExitCode {
     match run(args).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            tracing::error!(error = %error, "Audit delivery failed");
+            tracing::error!(error = %error, "CargoWatch agent failed");
             ExitCode::FAILURE
         }
     }
 }
 
-async fn run(args: Args) -> Result<(), RunError> {
+async fn run(mut args: Args) -> Result<(), RunError> {
     let input = args.input()?;
     let publisher = GrpcPublisher::from_pem_files(args.endpoint, &args.ca, &args.cert, &args.key)?;
     match input {
@@ -55,6 +58,7 @@ async fn run(args: Args) -> Result<(), RunError> {
             );
         }
         Input::Webhook(address) => webhook::serve(address, publisher).await?,
+        Input::WatchDeployments(namespaces) => deployment::watch(namespaces, &publisher).await?,
     }
     Ok(())
 }

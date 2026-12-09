@@ -15,11 +15,17 @@ func DecodeBatch(message *ingestv1.Batch) (service.Batch, error) {
 	if err != nil || id == uuid.Nil || id.String() != rawID {
 		return service.Batch{}, errors.New("batch ID must be a canonical nonzero UUID")
 	}
-	if message.GetSource() != ingestv1.Source_SOURCE_KUBERNETES_AUDIT {
-		return service.Batch{}, errors.New("only Kubernetes Audit batches are supported")
+	var source service.Source
+	switch message.GetSource() {
+	case ingestv1.Source_SOURCE_KUBERNETES_AUDIT:
+		source = service.Audit
+	case ingestv1.Source_SOURCE_KUBERNETES_DEPLOYMENT_CHANGE:
+		source = service.DeploymentChange
+	default:
+		return service.Batch{}, errors.New("unsupported batch source")
 	}
 
-	return service.Batch{ID: id, Payload: message.GetPayload()}, nil
+	return service.Batch{ID: id, Source: source, Payload: message.GetPayload()}, nil
 }
 
 func DecodeAcceptedBatch(message *ingestv1.AcceptedBatch) (service.AcceptedBatch, error) {
@@ -39,12 +45,19 @@ func DecodeAcceptedBatch(message *ingestv1.AcceptedBatch) (service.AcceptedBatch
 }
 
 func EncodeAcceptedBatch(accepted service.AcceptedBatch) *ingestv1.AcceptedBatch {
-	return &ingestv1.AcceptedBatch{
+	var source ingestv1.Source
+	switch accepted.Batch.Source {
+	case service.Audit:
+		source = ingestv1.Source_SOURCE_KUBERNETES_AUDIT
+	case service.DeploymentChange:
+		source = ingestv1.Source_SOURCE_KUBERNETES_DEPLOYMENT_CHANGE
+	}
 
+	return &ingestv1.AcceptedBatch{
 		ClusterId: accepted.ClusterID.String(),
 		Batch: &ingestv1.Batch{
 			Id:      accepted.Batch.ID.String(),
-			Source:  ingestv1.Source_SOURCE_KUBERNETES_AUDIT,
+			Source:  source,
 			Payload: accepted.Batch.Payload,
 		},
 	}

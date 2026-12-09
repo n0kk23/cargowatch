@@ -11,14 +11,14 @@ use tonic::transport::{self, Certificate, ClientTlsConfig, Endpoint, Identity};
 use tonic::{Code, Status};
 use uuid::Uuid;
 
-use crate::audit::batch::Batch;
-use crate::audit::delivery::{Publisher, Receipt};
+use crate::ingest::batch::{Batch, Source};
+use crate::ingest::delivery::{Publisher, Receipt};
 
 mod proto {
     tonic::include_proto!("cargowatch.ingest.v1");
 }
 
-use proto::{Source, ingest_client::IngestClient};
+use proto::ingest_client::IngestClient;
 
 const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(15);
 const RETRY_BACKOFF: ExponentialBuilder = ExponentialBuilder::new()
@@ -144,22 +144,33 @@ impl Publisher for GrpcPublisher {
     type Error = GrpcError;
 
     async fn publish(&self, batch: Batch) -> Result<Receipt, GrpcError> {
-        let (id, payload) = batch.into_parts();
+        let Batch {
+            source,
+            id,
+            payload,
+        } = batch;
+        let (source, backoff) = match source {
+            Source::KubernetesAudit => (proto::Source::KubernetesAudit, RETRY_BACKOFF),
+            Source::DeploymentChange => (
+                proto::Source::KubernetesDeploymentChange,
+                RETRY_BACKOFF.without_max_times(),
+            ),
+        };
         let batch = proto::Batch {
             id: id.to_string(),
-            source: Source::KubernetesAudit.into(),
+            source: source.into(),
             payload: payload.into(),
         };
 
         let receipt = (|| self.publish_once(batch.clone()))
-            .retry(RETRY_BACKOFF)
+            .retry(backoff)
             .when(GrpcError::is_retryable)
             .notify(|error, delay| {
                 tracing::warn!(
                     batch_id = %id,
                     error = %error,
                     delay_ms = delay.as_millis(),
-                    "Retrying audit delivery"
+                    "Retrying batch delivery"
                 );
             })
             .await?;

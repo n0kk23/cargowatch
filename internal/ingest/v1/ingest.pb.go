@@ -28,6 +28,8 @@ const (
 	Source_SOURCE_KUBERNETES_AUDIT Source = 1
 	Source_SOURCE_TETRAGON         Source = 2
 	Source_SOURCE_CILIUM_HUBBLE    Source = 3
+	// A CargoWatch Deployment environment transition, with literal values omitted.
+	Source_SOURCE_KUBERNETES_DEPLOYMENT_CHANGE Source = 4
 )
 
 // Enum value maps for Source.
@@ -37,12 +39,14 @@ var (
 		1: "SOURCE_KUBERNETES_AUDIT",
 		2: "SOURCE_TETRAGON",
 		3: "SOURCE_CILIUM_HUBBLE",
+		4: "SOURCE_KUBERNETES_DEPLOYMENT_CHANGE",
 	}
 	Source_value = map[string]int32{
-		"SOURCE_UNSPECIFIED":      0,
-		"SOURCE_KUBERNETES_AUDIT": 1,
-		"SOURCE_TETRAGON":         2,
-		"SOURCE_CILIUM_HUBBLE":    3,
+		"SOURCE_UNSPECIFIED":                  0,
+		"SOURCE_KUBERNETES_AUDIT":             1,
+		"SOURCE_TETRAGON":                     2,
+		"SOURCE_CILIUM_HUBBLE":                3,
+		"SOURCE_KUBERNETES_DEPLOYMENT_CHANGE": 4,
 	}
 )
 
@@ -78,7 +82,7 @@ type Batch struct {
 	// Canonical UUID, unique within the cluster for the lifetime of the batch.
 	Id     string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Source Source `protobuf:"varint,2,opt,name=source,proto3,enum=cargowatch.ingest.v1.Source" json:"source,omitempty"`
-	// Source-native bytes. The receiver treats the contents as opaque.
+	// Source-specific bytes. The receiver treats the contents as opaque.
 	Payload       []byte `protobuf:"bytes,3,opt,name=payload,proto3" json:"payload,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -257,12 +261,13 @@ const file_agent_proto_ingest_proto_rawDesc = "" +
 	"\rAcceptedBatch\x12\x1d\n" +
 	"\n" +
 	"cluster_id\x18\x02 \x01(\tR\tclusterId\x121\n" +
-	"\x05batch\x18\x03 \x01(\v2\x1b.cargowatch.ingest.v1.BatchR\x05batchJ\x04\b\x01\x10\x02R\x0forganization_id*l\n" +
+	"\x05batch\x18\x03 \x01(\v2\x1b.cargowatch.ingest.v1.BatchR\x05batchJ\x04\b\x01\x10\x02R\x0forganization_id*\x95\x01\n" +
 	"\x06Source\x12\x16\n" +
 	"\x12SOURCE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17SOURCE_KUBERNETES_AUDIT\x10\x01\x12\x13\n" +
 	"\x0fSOURCE_TETRAGON\x10\x02\x12\x18\n" +
-	"\x14SOURCE_CILIUM_HUBBLE\x10\x032R\n" +
+	"\x14SOURCE_CILIUM_HUBBLE\x10\x03\x12'\n" +
+	"#SOURCE_KUBERNETES_DEPLOYMENT_CHANGE\x10\x042R\n" +
 	"\x06Ingest\x12H\n" +
 	"\x06Stream\x12\x1b.cargowatch.ingest.v1.Batch\x1a\x1d.cargowatch.ingest.v1.Receipt(\x010\x01B(Z&cargowatch/internal/ingest/v1;ingestv1b\x06proto3"
 

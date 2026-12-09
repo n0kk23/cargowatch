@@ -99,7 +99,7 @@ func (p *Broker) Publish(ctx context.Context, batch service.AcceptedBatch) (bool
 
 	clusterID := batch.ClusterID.String()
 	id := clusterID + "." + batch.Batch.ID.String()
-	ack, err := p.client.Publish(ctx, subjectPrefix+"audit."+clusterID, payload, jetstream.WithMsgID(id), jetstream.WithExpectStream(streamName))
+	ack, err := p.client.Publish(ctx, subjectPrefix+string(batch.Batch.Source)+"."+clusterID, payload, jetstream.WithMsgID(id), jetstream.WithExpectStream(streamName))
 	if err != nil {
 		return false, err
 	}

@@ -2,15 +2,17 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::LazyLock;
 
 use clap::Parser;
+use regex::Regex;
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::audit::batch::{Batch, BatchError, MAX_PAYLOAD_BYTES};
+use crate::ingest::batch::{Batch, BatchError, MAX_PAYLOAD_BYTES, Source};
 
 #[derive(Parser)]
-#[command(about = "Deliver Kubernetes Audit v1 EventLists to CargoWatch")]
+#[command(about = "Collect and deliver Kubernetes events to CargoWatch")]
 pub(crate) struct Args {
     /// HTTPS address of the gRPC ingest service
     #[arg(long)]
@@ -29,21 +31,26 @@ pub(crate) struct Args {
     pub(crate) key: PathBuf,
 
     /// Kubernetes Audit v1 EventList file
-    #[arg(long, required_unless_present = "listen", conflicts_with = "listen")]
+    #[arg(long, required_unless_present_any = ["listen", "watch_deployments"], conflicts_with_all = ["listen", "watch_deployments"])]
     payload: Option<PathBuf>,
 
     /// UUID to reuse when resending the same payload
-    #[arg(long, required_unless_present = "listen", conflicts_with = "listen")]
+    #[arg(long, required_unless_present_any = ["listen", "watch_deployments"], conflicts_with_all = ["listen", "watch_deployments"])]
     batch_id: Option<Uuid>,
 
     /// Listen address of the Kubernetes Audit HTTP webhook
     #[arg(long)]
     listen: Option<SocketAddr>,
+
+    /// Watch Deployments in this namespace using kubeconfig or in-cluster credentials. Repeat to add namespaces.
+    #[arg(long, value_name = "NAMESPACE", conflicts_with = "listen", value_parser = parse_namespace)]
+    watch_deployments: Vec<String>,
 }
 
 pub(crate) enum Input {
     File(Batch),
     Webhook(SocketAddr),
+    WatchDeployments(Vec<String>),
 }
 
 #[derive(Debug, Error)]
@@ -57,18 +64,39 @@ pub(crate) enum InputError {
 }
 
 impl Args {
-    pub(crate) fn input(&self) -> Result<Input, InputError> {
+    pub(crate) fn input(&mut self) -> Result<Input, InputError> {
         if let Some(address) = self.listen {
             return Ok(Input::Webhook(address));
+        }
+        if !self.watch_deployments.is_empty() {
+            let mut namespaces = std::mem::take(&mut self.watch_deployments);
+            namespaces.sort();
+            namespaces.dedup();
+            return Ok(Input::WatchDeployments(namespaces));
         }
         let (Some(path), Some(id)) = (&self.payload, self.batch_id) else {
             return Err(InputError::MissingFileArguments);
         };
-        let id = id.try_into()?;
         let mut payload = Vec::new();
         File::open(path)?
             .take(MAX_PAYLOAD_BYTES as u64 + 1)
             .read_to_end(&mut payload)?;
-        Ok(Input::File(Batch::new(id, payload)?))
+        Ok(Input::File(Batch::new(
+            Source::KubernetesAudit,
+            id,
+            payload,
+        )?))
     }
+}
+
+fn parse_namespace(input: &str) -> Result<String, &'static str> {
+    static DNS_LABEL: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
+            .expect("the Kubernetes DNS label pattern must compile")
+    });
+
+    if input.len() > 63 || !DNS_LABEL.is_match(input) {
+        return Err("expected a Kubernetes namespace name");
+    }
+    Ok(input.to_owned())
 }
