@@ -1,2 +1,2 @@
 [env]
-CARGOWATCH_INGEST_PROTO = { value = "internal/ingest/v1/ingest.proto", relative = true }
+CARGOWATCH_INGEST_PROTO = { value = "agent/proto/ingest.proto", relative = true }

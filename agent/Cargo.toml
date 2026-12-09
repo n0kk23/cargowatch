@@ -5,15 +5,25 @@ edition = "2024"
 publish = false
 
 [dependencies]
-anyhow = "1"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+backon = { version = "1", default-features = false, features = ["tokio-sleep"] }
 clap = { version = "4", features = ["derive"] }
 prost = "0.14"
-tokio = { version = "1", features = ["macros", "rt", "time"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "net", "rt", "signal", "time"] }
 tokio-stream = "0.1"
 tonic = { version = "0.14", default-features = false, features = ["channel", "codegen", "tls-ring"] }
 tonic-prost = "0.14"
-uuid = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
+uuid = { version = "1", features = ["v5"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
 
 [build-dependencies]
+cargo-build = "1"
 protoc-bin-vendored = "3"
 tonic-prost-build = "0.14"

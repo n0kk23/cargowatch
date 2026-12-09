@@ -1,0 +1,73 @@
+use std::error::Error as StdError;
+use std::future::Future;
+
+use thiserror::Error;
+use uuid::Uuid;
+
+use super::batch::Batch;
+
+#[derive(Debug)]
+pub(crate) struct Receipt {
+    pub(crate) batch_id: Uuid,
+    pub(crate) duplicate: bool,
+}
+
+pub(crate) trait Publisher {
+    type Error: StdError + 'static;
+
+    fn publish(&self, batch: Batch) -> impl Future<Output = Result<Receipt, Self::Error>> + Send;
+}
+
+#[derive(Debug, Error)]
+pub(crate) enum DeliveryError<E: StdError + 'static> {
+    #[error(transparent)]
+    Publish(#[from] E),
+    #[error("receipt batch ID does not match")]
+    ReceiptMismatch,
+}
+
+pub(crate) async fn deliver<P: Publisher>(
+    publisher: &P,
+    batch: Batch,
+) -> Result<Receipt, DeliveryError<P::Error>> {
+    let id = batch.id();
+    let receipt = publisher.publish(batch).await?;
+    if receipt.batch_id != id {
+        return Err(DeliveryError::ReceiptMismatch);
+    }
+    Ok(receipt)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::convert::Infallible;
+
+    use super::*;
+
+    struct PublisherStub(Uuid);
+
+    impl Publisher for PublisherStub {
+        type Error = Infallible;
+
+        async fn publish(&self, _batch: Batch) -> Result<Receipt, Self::Error> {
+            Ok(Receipt {
+                batch_id: self.0,
+                duplicate: true,
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn accepts_a_matching_receipt_and_rejects_a_mismatch() {
+        let id = Uuid::from_u128(1);
+        let batch_id = id.try_into().unwrap();
+        let batch = Batch::new(batch_id, vec![0]).unwrap();
+        let receipt = deliver(&PublisherStub(id), batch).await.unwrap();
+        assert_eq!(receipt.batch_id, id);
+        assert!(receipt.duplicate);
+
+        let batch = Batch::new(batch_id, vec![0]).unwrap();
+        let result = deliver(&PublisherStub(Uuid::from_u128(2)), batch).await;
+        assert!(matches!(result, Err(DeliveryError::ReceiptMismatch)));
+    }
+}
