@@ -115,6 +115,7 @@ async fn shutdown() {
 
 #[cfg(test)]
 mod tests {
+    use std::future::{Future, ready};
     use std::sync::Mutex;
 
     use axum::body::Body;
@@ -144,19 +145,26 @@ mod tests {
     impl Publisher for PublisherStub {
         type Error = PublishFailure;
 
-        async fn publish(&self, batch: Batch) -> Result<Receipt, Self::Error> {
+        fn publish(
+            &self,
+            batch: Batch,
+        ) -> impl Future<Output = Result<Receipt, Self::Error>> + Send {
             let batch_id = batch.id;
-            self.batches
+            let result = self
+                .batches
                 .lock()
-                .map_err(|_| PublishFailure::Poisoned)?
-                .push((batch_id, batch.payload));
-            if self.fail {
-                return Err(PublishFailure::Unavailable);
-            }
-            Ok(Receipt {
-                batch_id,
-                duplicate: false,
-            })
+                .map_err(|_| PublishFailure::Poisoned)
+                .and_then(|mut batches| {
+                    batches.push((batch_id, batch.payload));
+                    if self.fail {
+                        return Err(PublishFailure::Unavailable);
+                    }
+                    Ok(Receipt {
+                        batch_id,
+                        duplicate: false,
+                    })
+                });
+            ready(result)
         }
     }
 

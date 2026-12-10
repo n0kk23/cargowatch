@@ -41,6 +41,7 @@ pub(crate) async fn deliver<P: Publisher>(
 #[cfg(test)]
 mod tests {
     use std::convert::Infallible;
+    use std::future::ready;
 
     use super::*;
 
@@ -49,11 +50,14 @@ mod tests {
     impl Publisher for PublisherStub {
         type Error = Infallible;
 
-        async fn publish(&self, _batch: Batch) -> Result<Receipt, Self::Error> {
-            Ok(Receipt {
+        fn publish(
+            &self,
+            _batch: Batch,
+        ) -> impl Future<Output = Result<Receipt, Self::Error>> + Send {
+            ready(Ok(Receipt {
                 batch_id: self.0,
                 duplicate: true,
-            })
+            }))
         }
     }
 

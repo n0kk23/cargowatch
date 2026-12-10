@@ -15,6 +15,11 @@ use crate::ingest::batch::{Batch, Source};
 use crate::ingest::delivery::{Publisher, Receipt};
 use crate::secret::Secret;
 
+#[expect(
+    clippy::doc_markdown,
+    clippy::trivially_copy_pass_by_ref,
+    reason = "Prost and tonic generate the documentation and signatures in this module"
+)]
 mod proto {
     tonic::include_proto!("cargowatch.ingest.v1");
 }
@@ -62,12 +67,13 @@ impl From<Status> for GrpcError {
 impl GrpcError {
     fn is_retryable(&self) -> bool {
         match self {
-            Self::Timeout(_) | Self::MissingReceipt => true,
-            Self::Stream {
+            Self::Timeout(_)
+            | Self::MissingReceipt
+            | Self::Stream {
                 code: Code::Unavailable | Code::DeadlineExceeded,
                 ..
-            } => true,
-            Self::Stream {
+            }
+            | Self::Stream {
                 code: Code::Unknown | Code::Internal | Code::Cancelled,
                 disconnected: true,
             } => true,

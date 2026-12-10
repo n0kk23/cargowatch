@@ -18,7 +18,7 @@ pub(crate) struct Args {
     #[arg(long)]
     pub(crate) endpoint: String,
 
-    /// CA certificate used to verify the CargoWatch server
+    /// CA certificate used to verify the ingest server
     #[arg(long)]
     pub(crate) ca: PathBuf,
 
@@ -30,7 +30,7 @@ pub(crate) struct Args {
     #[arg(long)]
     pub(crate) key: PathBuf,
 
-    /// Kubernetes Audit v1 EventList file
+    /// Kubernetes Audit v1 `EventList` file
     #[arg(long, required_unless_present_any = ["listen", "watch_deployments", "tetragon_export"], conflicts_with_all = ["listen", "watch_deployments", "tetragon_export"])]
     payload: Option<PathBuf>,
 
@@ -98,6 +98,10 @@ impl Args {
 }
 
 fn parse_namespace(input: &str) -> Result<String, &'static str> {
+    #[expect(
+        clippy::expect_used,
+        reason = "the fixed DNS-label regex has valid syntax and no input-dependent compilation"
+    )]
     static DNS_LABEL: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
             .expect("the Kubernetes DNS label pattern must compile")

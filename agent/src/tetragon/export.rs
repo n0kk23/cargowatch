@@ -182,7 +182,7 @@ mod tests {
             export.read_line(&path, &mut line).await?,
             ReadLine::Oversized
         ));
-        assert!(line.is_empty());
+        assert_eq!(line.as_slice(), b"");
         assert!(matches!(
             export.read_line(&path, &mut line).await?,
             ReadLine::Complete

@@ -36,3 +36,11 @@ tower = { version = "0.5", features = ["util"] }
 cargo-build = "1"
 protoc-bin-vendored = "3"
 tonic-prost-build = "0.14"
+
+[lints.clippy]
+pedantic = { level = "deny", priority = -1 }
+dbg_macro = "deny"
+expect_used = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"
