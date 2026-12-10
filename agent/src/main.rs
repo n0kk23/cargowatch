@@ -32,7 +32,7 @@ enum RunError {
     Tetragon(#[from] tetragon::CollectError<GrpcError>),
 }
 
-#[tokio::main(flavor = "current_thread")]
+#[tokio::main]
 async fn main() -> ExitCode {
     let args = Args::parse();
     tracing_subscriber::fmt()
