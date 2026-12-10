@@ -201,7 +201,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn retries_only_transient_stream_failures() {
+    fn test_retries_only_transient_stream_failures() {
         for code in [Code::Unavailable, Code::DeadlineExceeded] {
             assert!(GrpcError::from(Status::new(code, "")).is_retryable());
         }

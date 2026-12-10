@@ -214,7 +214,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn preserves_payload_and_batch_id_across_requests_and_restart()
+    async fn test_preserves_payload_and_batch_id_across_requests_and_restart()
     -> Result<(), Box<dyn std::error::Error>> {
         let batches = ReceivedBatches::default();
         let unavailable = router(PublisherStub {
@@ -244,7 +244,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn rejects_invalid_and_oversized_requests_before_delivery()
+    async fn test_rejects_invalid_and_oversized_requests_before_delivery()
     -> Result<(), Box<dyn std::error::Error>> {
         let batches = ReceivedBatches::default();
         let app = router(PublisherStub {

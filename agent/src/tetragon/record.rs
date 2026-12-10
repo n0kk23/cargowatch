@@ -134,8 +134,8 @@ mod tests {
     }
 
     #[test]
-    fn keeps_only_fields_used_by_the_process_normalizer() -> Result<(), Box<dyn std::error::Error>>
-    {
+    fn test_keeps_only_fields_used_by_the_process_normalizer()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut rng = fastrand::Rng::with_seed(1);
         let exec = event(&mut rng);
         let exit = Record {
@@ -179,7 +179,7 @@ mod tests {
     }
 
     #[test]
-    fn filters_unrelated_and_host_events() -> Result<(), Box<dyn std::error::Error>> {
+    fn test_filters_unrelated_and_host_events() -> Result<(), Box<dyn std::error::Error>> {
         let mut rng = fastrand::Rng::with_seed(2);
         let mut host = event(&mut rng);
         let exec = host.process_exec.as_mut().ok_or("expected exec event")?;

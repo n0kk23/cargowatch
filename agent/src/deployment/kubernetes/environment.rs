@@ -219,8 +219,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reports_redacted_changes_in_both_container_kinds() -> Result<(), Box<dyn std::error::Error>>
-    {
+    fn test_reports_redacted_changes_in_both_container_kinds()
+    -> Result<(), Box<dyn std::error::Error>> {
         let at = "2026-12-09T10:00:00Z".parse()?;
         let mut rng = fastrand::Rng::with_seed(1);
         let mut updated = deployment(&mut rng, at);
@@ -279,7 +279,7 @@ mod tests {
     }
 
     #[test]
-    fn ignores_unchanged_environment_same_generation_and_recreated_deployment()
+    fn test_ignores_unchanged_environment_same_generation_and_recreated_deployment()
     -> Result<(), Box<dyn std::error::Error>> {
         let at = "2026-12-09T10:00:00Z".parse()?;
         let mut rng = fastrand::Rng::with_seed(2);

@@ -75,7 +75,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn batch_id_preserves_the_previous_uuid_v5_key() {
+    fn test_batch_id_preserves_the_previous_uuid_v5_key() {
         for (uid, previous, current, key) in [
             ("deployment-uid", 2, 3, "deployment-uid/2/3"),
             (

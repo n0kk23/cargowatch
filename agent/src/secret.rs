@@ -44,7 +44,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn masks_formatted_and_nested_serialized_values() -> serde_json::Result<()> {
+    fn test_masks_formatted_and_nested_serialized_values() -> serde_json::Result<()> {
         let mut rng = fastrand::Rng::with_seed(1);
         let secret = Secret::new(format!("secret-{:x}", rng.u128(..)));
         assert_eq!(format!("{secret}"), HIDDEN);
@@ -55,7 +55,7 @@ mod tests {
     }
 
     #[test]
-    fn preserves_layout_storage_and_value_equality() {
+    fn test_preserves_layout_storage_and_value_equality() {
         assert_eq!(size_of::<Secret<String>>(), size_of::<String>());
         assert_eq!(align_of::<Secret<String>>(), align_of::<String>());
         assert_eq!(size_of::<Secret<Vec<u8>>>(), size_of::<Vec<u8>>());

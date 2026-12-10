@@ -62,7 +62,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn accepts_a_matching_receipt_and_rejects_a_mismatch() -> Result<(), Box<dyn StdError>> {
+    async fn test_accepts_a_matching_receipt_and_rejects_a_mismatch()
+    -> Result<(), Box<dyn StdError>> {
         let mut rng = fastrand::Rng::with_seed(1);
         let id = Uuid::from_u128(rng.u128(1..));
         let payload = vec![rng.u8(..)];

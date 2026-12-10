@@ -49,7 +49,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn enforces_batch_invariants() {
+    fn test_enforces_batch_invariants() {
         let mut rng = fastrand::Rng::with_seed(1);
         let byte = rng.u8(..);
         let id = Uuid::from_u128(rng.u128(1..));

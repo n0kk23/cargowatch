@@ -127,7 +127,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn follows_partial_lines_and_renamed_exports() -> io::Result<()> {
+    async fn test_follows_partial_lines_and_renamed_exports() -> io::Result<()> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("tetragon.log");
         let mut export = Export::default();
@@ -167,7 +167,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn skips_oversized_lines_and_recovers() -> io::Result<()> {
+    async fn test_skips_oversized_lines_and_recovers() -> io::Result<()> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("tetragon.log");
         let mut rng = fastrand::Rng::with_seed(2);
