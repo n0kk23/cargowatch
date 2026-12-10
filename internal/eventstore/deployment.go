@@ -20,7 +20,7 @@ func (db *ClickHouse) InsertDeploymentChange(ctx context.Context, event deployme
 		return err
 	}
 
-	key := deployment.KeyOf(event)
+	key := event.CursorKey()
 	return db.writeBatch(ctx, deploymentChangeInsert, func(statement *sql.Stmt) error {
 		_, err := statement.ExecContext(ctx, event.ClusterID, event.Namespace, event.Deployment,
 			key.CreatedUS, key.DeploymentUID, key.Generation, key.PreviousGeneration, string(payload))

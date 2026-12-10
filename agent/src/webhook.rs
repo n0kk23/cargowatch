@@ -9,6 +9,8 @@ use axum::extract::{DefaultBodyLimit, State};
 use axum::http::StatusCode;
 use axum::routing::post;
 use serde::Deserialize;
+#[cfg(test)]
+use serde::Serialize;
 use serde_json::value::RawValue;
 use tokio::net::TcpListener;
 use tokio::signal;
@@ -24,12 +26,26 @@ const AUDIT_PATH: &str = "/v1/ingest/kubernetes-audit";
 const DELIVERY_TIMEOUT: Duration = Duration::from_secs(25);
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct EventList<'a> {
-    api_version: String,
-    kind: String,
+    #[serde(rename = "apiVersion")]
+    _api_version: AuditVersion,
+    #[serde(rename = "kind")]
+    _kind: AuditKind,
     #[serde(borrow)]
     items: Vec<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+enum AuditVersion {
+    #[serde(rename = "audit.k8s.io/v1")]
+    V1,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+enum AuditKind {
+    EventList,
 }
 
 const WEBHOOK_BATCH_NAMESPACE: Uuid = Uuid::from_u128(0x07da_243f_fee8_4c89_92ae_817e_375b_827d);
@@ -56,13 +72,10 @@ async fn accept<P: Publisher>(State(publisher): State<Arc<P>>, body: Bytes) -> S
     let Ok(events) = serde_json::from_slice::<EventList<'_>>(&body) else {
         return StatusCode::BAD_REQUEST;
     };
-    if events.api_version != "audit.k8s.io/v1"
-        || events.kind != "EventList"
-        || events.items.is_empty()
-        || events.items.iter().any(|item| !item.get().starts_with('{'))
-    {
+    if events.items.is_empty() || events.items.iter().any(|item| !item.get().starts_with('{')) {
         return StatusCode::BAD_REQUEST;
     }
+    // A retried webhook with the same bytes must keep its ID across agent restarts.
     let id = Uuid::new_v5(&WEBHOOK_BATCH_NAMESPACE, &body);
     let Ok(batch) = Batch::new(Source::KubernetesAudit, id, body.to_vec()) else {
         return StatusCode::BAD_REQUEST;
@@ -106,7 +119,6 @@ mod tests {
 
     use axum::body::Body;
     use axum::http::{Method, Request};
-    use serde_json::json;
     use thiserror::Error;
     use tower::ServiceExt;
     use uuid::Uuid;
@@ -122,17 +134,24 @@ mod tests {
     }
 
     #[derive(Debug, Error)]
-    #[error("broker unavailable")]
-    struct Unavailable;
+    enum PublishFailure {
+        #[error("broker unavailable")]
+        Unavailable,
+        #[error("batch storage lock poisoned")]
+        Poisoned,
+    }
 
     impl Publisher for PublisherStub {
-        type Error = Unavailable;
+        type Error = PublishFailure;
 
         async fn publish(&self, batch: Batch) -> Result<Receipt, Self::Error> {
             let batch_id = batch.id;
-            self.batches.lock().unwrap().push((batch_id, batch.payload));
+            self.batches
+                .lock()
+                .map_err(|_| PublishFailure::Poisoned)?
+                .push((batch_id, batch.payload));
             if self.fail {
-                return Err(Unavailable);
+                return Err(PublishFailure::Unavailable);
             }
             Ok(Receipt {
                 batch_id,
@@ -141,30 +160,54 @@ mod tests {
         }
     }
 
-    fn audit_event_list() -> Vec<u8> {
-        serde_json::to_vec(&json!({
-            "apiVersion": "audit.k8s.io/v1",
-            "kind": "EventList",
-            "items": [{ "auditID": Uuid::from_u128(1).to_string() }],
-        }))
-        .unwrap()
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct AuditEvent {
+        #[serde(rename = "auditID")]
+        audit_id: String,
+        level: &'static str,
+        stage: &'static str,
+        user_agent: String,
     }
 
-    async fn post_body(app: Router, body: Vec<u8>) -> StatusCode {
-        app.oneshot(
-            Request::builder()
-                .method(Method::POST)
-                .uri(AUDIT_PATH)
-                .body(Body::from(body))
-                .unwrap(),
-        )
-        .await
-        .unwrap()
-        .status()
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct AuditFixture {
+        api_version: AuditVersion,
+        kind: AuditKind,
+        items: Vec<AuditEvent>,
+    }
+
+    fn audit_event_list(seed: u64) -> AuditFixture {
+        let mut rng = fastrand::Rng::with_seed(seed);
+        AuditFixture {
+            api_version: AuditVersion::V1,
+            kind: AuditKind::EventList,
+            items: (0..2)
+                .map(|_| AuditEvent {
+                    audit_id: Uuid::from_u128(rng.u128(..)).to_string(),
+                    level: "Metadata",
+                    stage: "RequestReceived",
+                    user_agent: format!("fixture/{:x}", rng.u32(..)),
+                })
+                .collect(),
+        }
+    }
+
+    async fn post_body(
+        app: Router,
+        body: Vec<u8>,
+    ) -> Result<StatusCode, Box<dyn std::error::Error>> {
+        let request = Request::builder()
+            .method(Method::POST)
+            .uri(AUDIT_PATH)
+            .body(Body::from(body))?;
+        Ok(app.oneshot(request).await?.status())
     }
 
     #[tokio::test]
-    async fn preserves_payload_and_batch_id_across_requests_and_restart() {
+    async fn preserves_payload_and_batch_id_across_requests_and_restart()
+    -> Result<(), Box<dyn std::error::Error>> {
         let batches = ReceivedBatches::default();
         let unavailable = router(PublisherStub {
             batches: batches.clone(),
@@ -174,25 +217,27 @@ mod tests {
             batches: batches.clone(),
             fail: false,
         });
-        let body = audit_event_list();
+        let body = serde_json::to_vec(&audit_event_list(1))?;
 
         assert_eq!(
-            post_body(unavailable, body.clone()).await,
+            post_body(unavailable, body.clone()).await?,
             StatusCode::SERVICE_UNAVAILABLE
         );
         assert_eq!(
-            post_body(restarted, body.clone()).await,
+            post_body(restarted, body.clone()).await?,
             StatusCode::NO_CONTENT
         );
 
-        let batches = batches.lock().unwrap();
+        let batches = batches.lock().map_err(|_| PublishFailure::Poisoned)?;
         assert_eq!(batches.len(), 2);
         assert_eq!(batches[0].1, body);
         assert_eq!(batches[0], batches[1]);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn rejects_invalid_and_oversized_requests_before_delivery() {
+    async fn rejects_invalid_and_oversized_requests_before_delivery()
+    -> Result<(), Box<dyn std::error::Error>> {
         let batches = ReceivedBatches::default();
         let app = router(PublisherStub {
             batches: batches.clone(),
@@ -200,21 +245,26 @@ mod tests {
         });
 
         assert_eq!(
-            post_body(app.clone(), b"{".to_vec()).await,
+            post_body(app.clone(), b"{".to_vec()).await?,
             StatusCode::BAD_REQUEST
         );
-        let other_kind = serde_json::to_vec(&json!({
-            "apiVersion": "audit.k8s.io/v1", "kind": "Event", "items": [{}],
-        }))
-        .unwrap();
+        let mut other_kind = serde_json::to_value(audit_event_list(2))?;
+        other_kind["kind"] = serde_json::Value::String("Event".into());
+        let other_kind = serde_json::to_vec(&other_kind)?;
         assert_eq!(
-            post_body(app.clone(), other_kind).await,
+            post_body(app.clone(), other_kind).await?,
             StatusCode::BAD_REQUEST
         );
         assert_eq!(
-            post_body(app, vec![b' '; MAX_PAYLOAD_BYTES + 1]).await,
+            post_body(app, vec![b' '; MAX_PAYLOAD_BYTES + 1]).await?,
             StatusCode::PAYLOAD_TOO_LARGE,
         );
-        assert!(batches.lock().unwrap().is_empty());
+        assert!(
+            batches
+                .lock()
+                .map_err(|_| PublishFailure::Poisoned)?
+                .is_empty()
+        );
+        Ok(())
     }
 }

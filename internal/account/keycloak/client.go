@@ -16,6 +16,14 @@ import (
 	"cargowatch/internal/secret"
 )
 
+const requestTimeout = 5 * time.Second
+
+type profileClaims struct {
+	Email         string `json:"email"`
+	EmailVerified bool   `json:"email_verified"`
+	Name          string `json:"name"`
+}
+
 type Config struct {
 	Issuer       string
 	ClientID     string
@@ -43,7 +51,6 @@ func New(ctx context.Context, config Config, callbackPath string) (*Client, bool
 		return nil, false, errors.New("CARGOWATCH_OIDC_CLIENT_ID is required")
 	}
 
-	const requestTimeout = 5 * time.Second
 	retries := retryablehttp.NewClient()
 	retries.RetryMax = 2
 	retries.RetryWaitMin = 100 * time.Millisecond
@@ -116,11 +123,7 @@ func (c *Client) Exchange(ctx context.Context, code, nonce, verifier secret.Secr
 		return account.Identity{}, errors.New("invalid ID token subject or nonce")
 	}
 
-	var claims struct {
-		Email         string `json:"email"`
-		EmailVerified bool   `json:"email_verified"`
-		Name          string `json:"name"`
-	}
+	var claims profileClaims
 	if err := verified.Claims(&claims); err != nil {
 		return account.Identity{}, fmt.Errorf("decode Keycloak claims: %w", secret.RedactError(err))
 	}

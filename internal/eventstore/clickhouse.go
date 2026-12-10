@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 
@@ -35,7 +36,7 @@ func openConnection(dsn secret.Secret) (*sql.DB, error) {
 		return nil, errors.New("invalid CARGOWATCH_CLICKHOUSE_DSN")
 	}
 
-	options.Debug = false
+	options.Logger = slog.New(slog.DiscardHandler)
 	return clickhouse.OpenDB(options), nil
 }
 

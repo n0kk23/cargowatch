@@ -56,19 +56,18 @@ func Update(registry Registry) http.HandlerFunc {
 		}
 
 		var req updateClusterRequest
-		const invalidRequest = "expected a JSON object with an isEnabled boolean and a positive version"
-		if !decodeRequest(w, r, &req, invalidRequest) {
+		if !decodeRequest(w, r, &req) {
 			return
 		}
 		if req.IsEnabled == nil {
-			httpx.WriteError(w, http.StatusBadRequest, invalidRequest)
+			httpx.WriteError(w, http.StatusBadRequest, "isEnabled is required")
 			return
 		}
 
 		err := registry.SetClusterEnabled(r.Context(), clusterID, *req.IsEnabled, req.Version)
 		switch {
 		case errors.Is(err, cluster.ErrInvalidVersion):
-			httpx.WriteError(w, http.StatusBadRequest, invalidRequest)
+			httpx.WriteError(w, http.StatusBadRequest, cluster.ErrInvalidVersion.Error())
 		case errors.Is(err, cluster.ErrClusterNotFound):
 			httpx.WriteError(w, http.StatusNotFound, err.Error())
 		case errors.Is(err, cluster.ErrVersionConflict):
@@ -81,7 +80,7 @@ func Update(registry Registry) http.HandlerFunc {
 	}
 }
 
-func decodeRequest(w http.ResponseWriter, r *http.Request, dst any, invalidMessage string) bool {
+func decodeRequest(w http.ResponseWriter, r *http.Request, dst any) bool {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBytes))
 	decoder.DisallowUnknownFields()
 	err := decoder.Decode(dst)
@@ -95,7 +94,7 @@ func decodeRequest(w http.ResponseWriter, r *http.Request, dst any, invalidMessa
 	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 		httpx.WriteError(w, http.StatusRequestEntityTooLarge, "request body is too large")
 	} else {
-		httpx.WriteError(w, http.StatusBadRequest, invalidMessage)
+		httpx.WriteError(w, http.StatusBadRequest, "invalid JSON body")
 	}
 	return false
 }

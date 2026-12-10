@@ -30,7 +30,7 @@ func (db *ClickHouse) InsertAudit(ctx context.Context, records []audit.Event) er
 				namespace = record.Target.Namespace
 			}
 
-			key := audit.KeyOf(record)
+			key := record.CursorKey()
 			if _, err := statement.ExecContext(
 				ctx,
 				key.RequestedUS,
@@ -56,7 +56,6 @@ func (db *ClickHouse) ListAudit(ctx context.Context, query audit.Query) ([]audit
 	}
 
 	params := queries.ListEventsParams{
-
 		FilterCluster:   query.ClusterID,
 		FilterActor:     query.Actor,
 		FilterNamespace: query.Namespace,

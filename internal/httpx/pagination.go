@@ -4,20 +4,26 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
 	"cargowatch/internal/event"
 )
 
+const (
+	defaultPageLimit = 100
+	maxPageLimit     = 500
+)
+
 func ParsePageLimit(raw string) (int, error) {
 	if raw == "" {
-		return 100, nil
+		return defaultPageLimit, nil
 	}
 
 	value, err := strconv.Atoi(raw)
-	if err != nil || value < 1 || value > 500 {
-		return 0, errors.New("limit must be an integer between 1 and 500")
+	if err != nil || value < 1 || value > maxPageLimit {
+		return 0, fmt.Errorf("limit must be an integer between 1 and %d", maxPageLimit)
 	}
 	return value, nil
 }

@@ -33,8 +33,5 @@ func migrate(args []string, diagnostics io.Writer) error {
 	if err := eventstore.Migrate(ctx, secret.New(os.Getenv("CARGOWATCH_CLICKHOUSE_DSN"))); err != nil {
 		return err
 	}
-	if dsn := secret.New(os.Getenv("CARGOWATCH_POSTGRES_DSN")); !dsn.IsEmpty() {
-		return postgres.Migrate(ctx, dsn)
-	}
-	return nil
+	return postgres.Migrate(ctx, secret.New(os.Getenv("CARGOWATCH_POSTGRES_DSN")))
 }

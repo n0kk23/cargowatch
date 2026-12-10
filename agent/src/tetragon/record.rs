@@ -1,106 +1,196 @@
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
+
+#[derive(Deserialize, Serialize)]
+struct Record {
+    #[serde(alias = "nodeName", skip_serializing_if = "Option::is_none")]
+    node_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    time: Option<String>,
+    #[serde(alias = "processExec", skip_serializing_if = "Option::is_none")]
+    process_exec: Option<ProcessExec>,
+    #[serde(alias = "processExit", skip_serializing_if = "Option::is_none")]
+    process_exit: Option<ProcessExit>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct ProcessExec {
+    process: Process,
+}
+
+#[derive(Deserialize, Serialize)]
+struct ProcessExit {
+    process: Process,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    signal: Option<String>,
+}
+
+// Serialize only fields used by the backend. Arguments, labels and parent data are excluded.
+#[derive(Deserialize, Serialize)]
+struct Process {
+    pod: Option<Pod>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pid: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    uid: Option<u32>,
+    #[serde(alias = "execId", skip_serializing_if = "Option::is_none")]
+    exec_id: Option<String>,
+    #[serde(alias = "parentExecId", skip_serializing_if = "Option::is_none")]
+    parent_exec_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    binary: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    docker: Option<String>,
+    #[serde(alias = "startTime", skip_serializing_if = "Option::is_none")]
+    start_time: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Pod {
+    namespace: String,
+    name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    uid: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    container: Option<Container>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Container {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    image: Option<Image>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Image {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+}
 
 pub(super) fn select(line: &[u8]) -> Option<Vec<u8>> {
-    let mut event: Value = serde_json::from_slice(line)
-        .inspect_err(|_| tracing::warn!("Invalid JSON in Tetragon export"))
+    let mut record: Record = serde_json::from_slice(line)
+        .inspect_err(|_| tracing::warn!("Invalid Tetragon export record"))
         .ok()?;
-    let event = event.as_object_mut()?;
-    let kind = ["process_exec", "processExec", "process_exit", "processExit"]
-        .into_iter()
-        .find(|kind| event.contains_key(*kind))?;
-    event.retain(|key, value| {
-        key == kind
-            || (matches!(key.as_str(), "node_name" | "nodeName" | "time") && value.is_string())
-    });
-
-    let details = event.get_mut(kind)?.as_object_mut()?;
-    details.retain(|key, value| {
-        key == "process"
-            || (matches!(kind, "process_exit" | "processExit")
-                && ((key == "status" && value.is_number())
-                    || (key == "signal" && value.is_string())))
-    });
-    let process = details.get_mut("process")?.as_object_mut()?;
-    let pod = process.get_mut("pod")?.as_object_mut()?;
-    for field in ["namespace", "name"] {
-        if pod.get(field)?.as_str()?.is_empty() {
-            return None;
-        }
+    let process = if let Some(exec) = &record.process_exec {
+        record.process_exit = None;
+        &exec.process
+    } else {
+        &record.process_exit.as_ref()?.process
+    };
+    let pod = process.pod.as_ref()?;
+    if pod.namespace.is_empty() || pod.name.is_empty() {
+        return None;
     }
-    pod.retain(|key, value| {
-        (key == "container" && value.is_object())
-            || (matches!(key.as_str(), "namespace" | "name" | "uid") && value.is_string())
-    });
-    if let Some(container) = pod.get_mut("container").and_then(Value::as_object_mut) {
-        container.retain(|key, value| {
-            (key == "image" && value.is_object())
-                || (matches!(key.as_str(), "name" | "id") && value.is_string())
-        });
-        if let Some(image) = container.get_mut("image").and_then(Value::as_object_mut) {
-            image.retain(|key, value| key == "name" && value.is_string());
-        }
-    }
-    process.retain(|key, value| match key.as_str() {
-        "pod" => true,
-        "pid" | "uid" => value.is_number(),
-        "exec_id" | "execId" | "parent_exec_id" | "parentExecId" | "binary" | "docker"
-        | "start_time" | "startTime" => value.is_string(),
-        _ => false,
-    });
 
-    Some(serde_json::to_vec(event).expect("a parsed JSON object can be serialized"))
+    serde_json::to_vec(&record)
+        .inspect_err(|_| tracing::warn!("Could not serialize the Tetragon event"))
+        .ok()
 }
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::*;
 
-    #[test]
-    fn keeps_only_fields_used_by_the_process_normalizer() {
-        for (kind, node, exec_id) in [
-            ("process_exec", "node_name", "exec_id"),
-            ("processExit", "nodeName", "execId"),
-        ] {
-            let data = json!({
-                (node): "worker-a",
-                "time": "2026-12-09T07:00:00Z",
-                (kind): {
-                    "process": {
-                        (exec_id): "exec-a", "arguments": "sensitive",
-                        "pod": {
-                            "name": "test", "namespace": "default", "pod_labels": {"app": "sensitive"},
-                            "container": {"name": "test", "image": {"name": "image:tag", "id": "ignored"}},
-                        },
-                    },
-                    "parent": {"arguments": "sensitive"},
-                    "status": 7,
-                }
-            });
-            let selected = select(&serde_json::to_vec(&data).unwrap()).unwrap();
-            let mut expected = json!({
-                (node): "worker-a",
-                "time": "2026-12-09T07:00:00Z",
-                (kind): {"process": {
-                    (exec_id): "exec-a",
-                    "pod": {"name": "test", "namespace": "default",
-                        "container": {"name": "test", "image": {"name": "image:tag"}}},
-                }},
-            });
-            if kind == "processExit" {
-                expected[kind]["status"] = json!(7);
-            }
-            assert_eq!(
-                serde_json::from_slice::<Value>(&selected).unwrap(),
-                expected
-            );
+    fn process(rng: &mut fastrand::Rng) -> Process {
+        Process {
+            pod: Some(Pod {
+                namespace: format!("namespace-{:x}", rng.u32(..)),
+                name: format!("pod-{:x}", rng.u32(..)),
+                uid: Some(format!("{:x}", rng.u128(..))),
+                container: Some(Container {
+                    name: Some(format!("container-{:x}", rng.u32(..))),
+                    id: Some(format!("containerd://{:x}", rng.u128(..))),
+                    image: Some(Image {
+                        name: Some(format!("image-{:x}:test", rng.u32(..))),
+                    }),
+                }),
+            }),
+            pid: Some(rng.u32(1..=65_535)),
+            uid: Some(rng.u32(0..=65_535)),
+            exec_id: Some(format!("{:x}", rng.u128(..))),
+            parent_exec_id: Some(format!("{:x}", rng.u128(..))),
+            binary: Some(format!("/usr/bin/program-{:x}", rng.u32(..))),
+            docker: None,
+            start_time: Some("2026-12-09T06:59:59Z".into()),
+        }
+    }
+
+    fn event(rng: &mut fastrand::Rng) -> Record {
+        Record {
+            node_name: Some(format!("worker-{:x}", rng.u32(..))),
+            time: Some("2026-12-09T07:00:00Z".into()),
+            process_exec: Some(ProcessExec {
+                process: process(rng),
+            }),
+            process_exit: None,
         }
     }
 
     #[test]
-    fn filters_unrelated_and_host_events() {
-        assert!(select(br#"{"process_kprobe":{}}"#).is_none());
-        assert!(select(br#"{"process_exec":{"process":{"exec_id":"host"}}}"#).is_none());
+    fn keeps_only_fields_used_by_the_process_normalizer() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let mut rng = fastrand::Rng::with_seed(1);
+        let exec = event(&mut rng);
+        let exit = Record {
+            process_exec: None,
+            process_exit: Some(ProcessExit {
+                process: process(&mut rng),
+                status: Some(7),
+                signal: None,
+            }),
+            ..event(&mut rng)
+        };
+
+        for (record, field, camel_case) in [
+            (exec, "process_exec", None),
+            (exit, "process_exit", Some("processExit")),
+        ] {
+            let expected = serde_json::to_value(record)?;
+            let mut input = expected.clone();
+            input[field]["process"]["arguments"] = json!("sensitive");
+            input[field]["parent"] = json!({"arguments": "sensitive"});
+            input[field]["process"]["pod"]["pod_labels"] = json!({"app": "sensitive"});
+            input[field]["process"]["pod"]["container"]["image"]["id"] = json!("ignored");
+
+            if let Some(alias) = camel_case {
+                let fields = input.as_object_mut().ok_or("expected an object")?;
+                let node = fields.remove("node_name").ok_or("missing node name")?;
+                fields.insert("nodeName".into(), node);
+                let mut detail = fields.remove(field).ok_or("missing event details")?;
+                let process = detail["process"].as_object_mut().ok_or("missing process")?;
+                let exec_id = process.remove("exec_id").ok_or("missing exec ID")?;
+                process.insert("execId".into(), exec_id);
+                fields.insert(alias.into(), detail);
+            } else {
+                input[field]["status"] = json!(7);
+            }
+
+            let selected = select(&serde_json::to_vec(&input)?).ok_or("expected an event")?;
+            assert_eq!(serde_json::from_slice::<Value>(&selected)?, expected);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn filters_unrelated_and_host_events() -> Result<(), Box<dyn std::error::Error>> {
+        let mut rng = fastrand::Rng::with_seed(2);
+        let mut host = event(&mut rng);
+        let exec = host.process_exec.as_mut().ok_or("expected exec event")?;
+        exec.process.pod = None;
+        let mut unrelated = serde_json::to_value(event(&mut rng))?;
+        let fields = unrelated.as_object_mut().ok_or("expected an object")?;
+        let process = fields.remove("process_exec").ok_or("missing process")?;
+        fields.insert("process_kprobe".into(), process);
+
+        assert!(select(&serde_json::to_vec(&unrelated)?).is_none());
+        assert!(select(&serde_json::to_vec(&host)?).is_none());
+        Ok(())
     }
 }

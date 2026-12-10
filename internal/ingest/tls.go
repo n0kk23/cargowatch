@@ -38,24 +38,17 @@ func loadTLS(config Config) (*tls.Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read ingest client CA: %w", err)
 	}
-	roots := x509.NewCertPool()
-	if !roots.AppendCertsFromPEM(ca) {
+	clientCAs := x509.NewCertPool()
+	if !clientCAs.AppendCertsFromPEM(ca) {
 		return nil, errors.New("no ingest client CA certificates found")
 	}
+
+	certificates := []tls.Certificate{serverCert}
 	return &tls.Config{
 		MinVersion:             tls.VersionTLS13,
-		Certificates:           []tls.Certificate{serverCert},
+		Certificates:           certificates,
 		ClientAuth:             tls.RequireAndVerifyClientCert,
-		ClientCAs:              roots,
+		ClientCAs:              clientCAs,
 		SessionTicketsDisabled: true,
-		VerifyConnection: func(state tls.ConnectionState) error {
-			if len(state.PeerCertificates) == 0 {
-				return errors.New("client certificate required")
-			}
-			if _, err := agentIdentity(state.PeerCertificates[0]); err != nil {
-				return err
-			}
-			return nil
-		},
 	}, nil
 }

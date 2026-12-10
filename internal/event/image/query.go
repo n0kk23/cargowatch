@@ -8,7 +8,7 @@ type Key struct {
 	ID         string `json:"eventId"`
 }
 
-func KeyOf(event Event) Key {
+func (event Event) CursorKey() Key {
 	return Key{
 		OccurredUS: event.OccurredAt.UnixMicro(),
 		ClusterID:  event.ClusterID,

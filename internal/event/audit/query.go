@@ -11,7 +11,7 @@ type Key struct {
 	Stage       auditv1.Stage `json:"stage"`
 }
 
-func KeyOf(record Event) Key {
+func (record Event) CursorKey() Key {
 	return Key{
 		RequestedUS: record.RequestedAt.UnixMicro(),
 		ClusterID:   record.ClusterID,

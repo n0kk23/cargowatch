@@ -47,5 +47,5 @@ func (s *Service) List(ctx context.Context, query image.Query) (event.Page[image
 	if err != nil {
 		return event.Page[image.Event, image.Key]{}, err
 	}
-	return event.PageFrom(events, limit, image.KeyOf), nil
+	return event.PageFrom(events, limit, image.Event.CursorKey), nil
 }

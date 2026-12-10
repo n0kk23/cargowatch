@@ -44,15 +44,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn masks_formatted_and_nested_serialized_values() {
-        let secret = Secret::new(String::from("example-password"));
+    fn masks_formatted_and_nested_serialized_values() -> serde_json::Result<()> {
+        let mut rng = fastrand::Rng::with_seed(1);
+        let secret = Secret::new(format!("secret-{:x}", rng.u128(..)));
         assert_eq!(format!("{secret}"), HIDDEN);
         assert_eq!(format!("{secret:?}"), HIDDEN);
         assert_eq!(format!("{secret:#?}"), HIDDEN);
-        assert_eq!(
-            serde_json::to_value([secret]).unwrap(),
-            serde_json::json!([HIDDEN])
-        );
+        assert_eq!(serde_json::to_value([secret])?, serde_json::json!([HIDDEN]));
+        Ok(())
     }
 
     #[test]
@@ -62,14 +61,16 @@ mod tests {
         assert_eq!(size_of::<Secret<Vec<u8>>>(), size_of::<Vec<u8>>());
         assert_eq!(align_of::<Secret<Vec<u8>>>(), align_of::<Vec<u8>>());
 
-        let value = String::from("example-password");
+        let mut rng = fastrand::Rng::with_seed(2);
+        let value = format!("secret-{:x}", rng.u128(..));
+        let expected = value.clone();
         let address = value.as_ptr();
         let secret = Secret::new(value);
         assert_eq!(secret.reveal().as_ptr(), address);
-        assert_eq!(secret, Secret::new(String::from("example-password")));
+        assert_eq!(secret, Secret::new(expected));
         assert_ne!(secret, Secret::new(String::from("updated-password")));
 
-        let key = vec![1_u8, 2, 3];
+        let key = (0..32).map(|_| rng.u8(..)).collect::<Vec<_>>();
         let address = key.as_ptr();
         let key = Secret::new(key);
         assert_eq!(key.reveal().as_ptr(), address);

@@ -15,6 +15,8 @@ import (
 	"cargowatch/internal/secret"
 )
 
+const maxReceiveBytes = service.MaxPayloadBytes + 1_024 // bytes, including protobuf framing fields
+
 type Config struct {
 	Address         string
 	CertificatePath string
@@ -41,8 +43,7 @@ func Open(ctx context.Context, config Config, acceptor BatchAcceptor, logger *za
 		return nil, fmt.Errorf("listen for gRPC ingest: %w", err)
 	}
 
-	const maxBatch = service.MaxPayloadBytes + 1_024 // bytes, including protobuf framing fields
-	grpcServer := grpc.NewServer(grpc.Creds(credentials.NewTLS(tlsConfig)), grpc.MaxRecvMsgSize(maxBatch))
+	grpcServer := grpc.NewServer(grpc.Creds(credentials.NewTLS(tlsConfig)), grpc.MaxRecvMsgSize(maxReceiveBytes))
 	ingestv1.RegisterIngestServer(grpcServer, &streamServer{
 		acceptor: acceptor,
 		logger:   logger,
@@ -51,8 +52,6 @@ func Open(ctx context.Context, config Config, acceptor BatchAcceptor, logger *za
 }
 
 func (s *Server) Run(ctx context.Context) error {
-	defer s.listener.Close()
-
 	done := make(chan error, 1)
 	go func() { done <- s.grpc.Serve(s.listener) }()
 

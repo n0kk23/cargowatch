@@ -81,7 +81,7 @@ func TestEventsPagination(t *testing.T) {
 		if query.After == nil {
 			return []audit.Event{newest, oldest}, nil
 		}
-		if *query.After != audit.KeyOf(newest) {
+		if *query.After != newest.CursorKey() {
 			t.Fatalf("unexpected pagination key: %+v", query.After)
 		}
 		return []audit.Event{oldest}, nil

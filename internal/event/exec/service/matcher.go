@@ -52,7 +52,6 @@ func (m *Matcher) Find(ctx context.Context, clusterID, auditID string) (exec.Res
 	}
 
 	search := exec.Search{
-
 		ClusterID: clusterID,
 		Namespace: target.Namespace,
 		Pod:       target.Name,

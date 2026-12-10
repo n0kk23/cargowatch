@@ -58,16 +58,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn accepts_a_matching_receipt_and_rejects_a_mismatch() {
-        let id = Uuid::from_u128(1);
+    async fn accepts_a_matching_receipt_and_rejects_a_mismatch() -> Result<(), Box<dyn StdError>> {
+        let mut rng = fastrand::Rng::with_seed(1);
+        let id = Uuid::from_u128(rng.u128(1..));
+        let payload = vec![rng.u8(..)];
         let source = crate::ingest::batch::Source::KubernetesAudit;
-        let batch = Batch::new(source, id, vec![0]).unwrap();
-        let receipt = deliver(&PublisherStub(id), batch).await.unwrap();
+        let batch = Batch::new(source, id, payload.clone())?;
+        let receipt = deliver(&PublisherStub(id), batch).await?;
         assert_eq!(receipt.batch_id, id);
         assert!(receipt.duplicate);
 
-        let batch = Batch::new(source, id, vec![0]).unwrap();
-        let result = deliver(&PublisherStub(Uuid::from_u128(2)), batch).await;
+        let batch = Batch::new(source, id, payload)?;
+        let result = deliver(&PublisherStub(Uuid::nil()), batch).await;
         assert!(matches!(result, Err(DeliveryError::ReceiptMismatch)));
+        Ok(())
     }
 }

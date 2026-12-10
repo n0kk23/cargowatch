@@ -60,7 +60,6 @@ func List(svc Service) http.HandlerFunc {
 func parseListQuery(r *http.Request) (audit.Query, error) {
 	params := r.URL.Query()
 	query := audit.Query{
-
 		ClusterID: params.Get("cluster_id"),
 		Actor:     params.Get("actor"),
 		Namespace: params.Get("namespace"),

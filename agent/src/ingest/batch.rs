@@ -50,20 +50,22 @@ mod tests {
 
     #[test]
     fn enforces_batch_invariants() {
+        let mut rng = fastrand::Rng::with_seed(1);
+        let byte = rng.u8(..);
+        let id = Uuid::from_u128(rng.u128(1..));
+        let source = Source::KubernetesAudit;
         assert!(matches!(
-            Batch::new(Source::KubernetesAudit, Uuid::nil(), vec![0]),
+            Batch::new(source, Uuid::nil(), vec![byte]),
             Err(BatchError::NilId)
         ));
 
-        let id = Uuid::from_u128(1);
-        let source = Source::KubernetesAudit;
         assert!(matches!(
             Batch::new(source, id, vec![]),
             Err(BatchError::EmptyPayload)
         ));
-        assert!(Batch::new(source, id, vec![0; MAX_PAYLOAD_BYTES]).is_ok());
+        assert!(Batch::new(source, id, vec![byte; MAX_PAYLOAD_BYTES]).is_ok());
         assert!(matches!(
-            Batch::new(source, id, vec![0; MAX_PAYLOAD_BYTES + 1]),
+            Batch::new(source, id, vec![byte; MAX_PAYLOAD_BYTES + 1]),
             Err(BatchError::PayloadTooLarge)
         ));
     }

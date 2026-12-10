@@ -40,7 +40,9 @@ func (s *streamServer) Stream(stream ingestv1.Ingest_StreamServer) error {
 	if !ok || len(tlsInfo.State.PeerCertificates) == 0 {
 		return status.Error(codes.Unauthenticated, "client certificate required")
 	}
-	agentID, err := agentIdentity(tlsInfo.State.PeerCertificates[0])
+
+	certificate := tlsInfo.State.PeerCertificates[0]
+	agentID, err := agentIdentity(certificate)
 	if err != nil {
 		return status.Error(codes.Unauthenticated, "invalid agent identity")
 	}
@@ -54,7 +56,7 @@ func (s *streamServer) Stream(stream ingestv1.Ingest_StreamServer) error {
 			return err
 		}
 
-		if time.Now().After(tlsInfo.State.PeerCertificates[0].NotAfter) {
+		if time.Now().After(certificate.NotAfter) {
 			return status.Error(codes.Unauthenticated, "agent certificate expired")
 		}
 		input, err := wire.DecodeBatch(batch)

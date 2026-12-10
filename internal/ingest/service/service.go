@@ -50,7 +50,6 @@ func (s *Service) Accept(ctx context.Context, agentID uuid.UUID, batch Batch) (b
 	}
 
 	duplicate, err := s.broker.Publish(ctx, AcceptedBatch{
-
 		ClusterID: clusterID,
 		Batch:     batch,
 	})

@@ -7,7 +7,7 @@ type Key struct {
 	PreviousGeneration int64  `json:"previousGeneration"`
 }
 
-func KeyOf(e Event) Key {
+func (e Event) CursorKey() Key {
 	return Key{
 		CreatedUS:          e.CreatedAt.UnixMicro(),
 		DeploymentUID:      e.DeploymentUID,

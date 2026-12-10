@@ -26,7 +26,7 @@ func (db *ClickHouse) InsertRuntime(ctx context.Context, records []process.Event
 				return err
 			}
 
-			key := process.KeyOf(record)
+			key := record.CursorKey()
 			if _, err := statement.ExecContext(
 				ctx,
 				key.OccurredUS,
@@ -52,7 +52,6 @@ func (db *ClickHouse) ListRuntime(ctx context.Context, query process.Query) ([]p
 	}
 
 	params := queries.ListRuntimeEventsParams{
-
 		FilterCluster:   query.ClusterID,
 		FilterNamespace: query.Namespace,
 		FilterPod:       query.Pod,

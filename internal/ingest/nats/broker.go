@@ -18,8 +18,10 @@ import (
 )
 
 const (
-	streamName    = "CARGOWATCH_INGEST_V1"
-	subjectPrefix = "cargowatch.ingest.v1."
+	streamName      = "CARGOWATCH_INGEST_V1"
+	subjectPrefix   = "cargowatch.ingest.v1."
+	streamSubject   = subjectPrefix + "*.*"
+	duplicateWindow = 2 * time.Minute
 )
 
 type Broker struct {
@@ -62,26 +64,30 @@ func prepareStream(ctx context.Context, client jetstream.JetStream) error {
 	if errors.Is(err, jetstream.ErrStreamNotFound) {
 		stream, err = client.CreateStream(check, jetstream.StreamConfig{
 			Name:       streamName,
-			Subjects:   []string{subjectPrefix + "*.*"},
+			Subjects:   []string{streamSubject},
 			Retention:  jetstream.WorkQueuePolicy,
 			Storage:    jetstream.FileStorage,
 			Discard:    jetstream.DiscardNew,
 			MaxBytes:   1_073_741_824, // bytes
-			Duplicates: 2 * time.Minute,
+			Duplicates: duplicateWindow,
 		})
 	}
 	if err != nil {
 		return fmt.Errorf("open JetStream stream %s: %w", streamName, secret.RedactError(err))
 	}
 	config := stream.CachedInfo().Config
-	if config.NoAck || config.Storage != jetstream.FileStorage || config.Duplicates < 2*time.Minute ||
-		!slices.Contains(config.Subjects, subjectPrefix+"*.*") {
-		return fmt.Errorf("JetStream stream %s requires file storage, acknowledgments, subject %s*.* and a duplicate window of at least two minutes", streamName, subjectPrefix)
-	}
-	if config.Retention != jetstream.WorkQueuePolicy &&
-		(config.Retention != jetstream.LimitsPolicy || config.DenyDelete) {
-		return fmt.Errorf("JetStream stream %s requires work queue retention or limits retention with message deletion",
-			streamName)
+	switch {
+	case config.NoAck:
+		return fmt.Errorf("JetStream stream %s requires acknowledgments", streamName)
+	case config.Storage != jetstream.FileStorage:
+		return fmt.Errorf("JetStream stream %s requires file storage", streamName)
+	case !slices.Contains(config.Subjects, streamSubject):
+		return fmt.Errorf("JetStream stream %s requires subject %s", streamName, streamSubject)
+	case config.Duplicates < duplicateWindow:
+		return fmt.Errorf("JetStream stream %s requires a duplicate window of at least %s", streamName, duplicateWindow)
+	case config.Retention != jetstream.WorkQueuePolicy &&
+		(config.Retention != jetstream.LimitsPolicy || config.DenyDelete):
+		return fmt.Errorf("JetStream stream %s requires WorkQueue or Limits with message deletion", streamName)
 	}
 
 	return nil

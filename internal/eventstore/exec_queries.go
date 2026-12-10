@@ -15,7 +15,6 @@ import (
 
 func (db *ClickHouse) FindAccessEvent(ctx context.Context, clusterID, auditID string) (audit.Event, error) {
 	payload, err := db.queries.FindAccessEvent(ctx, queries.FindAccessEventParams{
-
 		ArgCluster: clusterID,
 		ArgAuditID: auditID,
 	})
@@ -35,7 +34,6 @@ func (db *ClickHouse) FindAccessEvent(ctx context.Context, clusterID, auditID st
 
 func (db *ClickHouse) FindExecProcesses(ctx context.Context, search exec.Search) ([]process.Event, error) {
 	payloads, err := db.queries.FindExecProcesses(ctx, queries.FindExecProcessesParams{
-
 		ArgCluster:   search.ClusterID,
 		ArgNamespace: search.Namespace,
 		ArgPod:       search.Pod,
@@ -53,7 +51,6 @@ func (db *ClickHouse) FindExecProcesses(ctx context.Context, search exec.Search)
 
 func (db *ClickHouse) HasCompetingExec(ctx context.Context, auditID string, search exec.Search, completedAfter time.Time) (bool, error) {
 	count, err := db.queries.CountCompetingExec(ctx, queries.CountCompetingExecParams{
-
 		ArgCluster:        search.ClusterID,
 		ArgNamespace:      search.Namespace,
 		ArgAuditID:        auditID,

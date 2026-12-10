@@ -49,5 +49,5 @@ func (s *Service) List(ctx context.Context, query audit.Query) (event.Page[audit
 	if err != nil {
 		return event.Page[audit.Event, audit.Key]{}, err
 	}
-	return event.PageFrom(records, limit, audit.KeyOf), nil
+	return event.PageFrom(records, limit, audit.Event.CursorKey), nil
 }

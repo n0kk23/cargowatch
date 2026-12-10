@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 
@@ -19,6 +20,10 @@ import (
 var migrationFiles embed.FS
 
 func Open(dsn secret.Secret) (*sql.DB, error) {
+	if dsn.IsEmpty() {
+		return nil, errors.New("CARGOWATCH_POSTGRES_DSN is required")
+	}
+
 	config, err := pgx.ParseConfig(dsn.Reveal())
 	if err != nil {
 		return nil, fmt.Errorf("parse CARGOWATCH_POSTGRES_DSN: %w", secret.RedactError(err))

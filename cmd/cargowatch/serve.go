@@ -44,6 +44,34 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		return errors.New("usage: cargowatch [-listen ADDRESS]")
 	}
 
+	authEnabled := true
+	if value, ok := os.LookupEnv("CARGOWATCH_AUTH_ENABLED"); ok {
+		switch value {
+		case "true":
+		case "false":
+			authEnabled = false
+		default:
+			return errors.New("CARGOWATCH_AUTH_ENABLED must be true or false")
+		}
+	}
+
+	brokerURL := secret.New(os.Getenv("CARGOWATCH_BROKER_URL"))
+	if brokerURL.IsEmpty() {
+		return errors.New("CARGOWATCH_BROKER_URL is required")
+	}
+	grpcConfig := ingest.Config{
+		Address:         os.Getenv("CARGOWATCH_GRPC_ADDR"),
+		CertificatePath: os.Getenv("CARGOWATCH_GRPC_CERT"),
+		KeyPath:         secret.New(os.Getenv("CARGOWATCH_GRPC_KEY")),
+		ClientCAPath:    os.Getenv("CARGOWATCH_GRPC_CLIENT_CA"),
+	}
+	if grpcConfig.Address == "" {
+		return errors.New("CARGOWATCH_GRPC_ADDR is required")
+	}
+	if grpcConfig.CertificatePath == "" || grpcConfig.KeyPath.IsEmpty() || grpcConfig.ClientCAPath == "" {
+		return errors.New("CARGOWATCH_GRPC_CERT, CARGOWATCH_GRPC_KEY and CARGOWATCH_GRPC_CLIENT_CA are required")
+	}
+
 	db, err := eventstore.Open(secret.New(os.Getenv("CARGOWATCH_CLICKHOUSE_DSN")))
 	if err != nil {
 		return err
@@ -53,86 +81,65 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	images := imageservice.New(db)
 	deployments := deploymentservice.New(db)
 	processes := processservice.New(db)
+	registryDB, err := postgres.Open(secret.New(os.Getenv("CARGOWATCH_POSTGRES_DSN")))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = registryDB.Close() }()
+
+	clusters := clusterservice.New(postgres.NewClusterStore(registryDB))
 	config := httpapi.Config{
-		Logger:      logger,
-		Audit:       audit,
-		Runtime:     processes,
-		Images:      images,
-		Deployments: deployments,
-		ExecMatcher: execservice.New(db),
-		CheckReady:  db.Check,
+		Logger:           logger,
+		Audit:            audit,
+		Runtime:          processes,
+		Images:           images,
+		Deployments:      deployments,
+		ExecMatcher:      execservice.New(db),
+		CheckReady:       db.Check,
+		CheckRegistry:    func(ctx context.Context) error { return postgres.CheckRegistry(ctx, registryDB) },
+		Clusters:         clusters,
+		IsClusterEnabled: clusters.IsClusterEnabled,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	issuer := os.Getenv("CARGOWATCH_OIDC_ISSUER")
-	var agents *postgres.AgentStore
-	if dsn := secret.New(os.Getenv("CARGOWATCH_POSTGRES_DSN")); !dsn.IsEmpty() {
-		registryDB, err := postgres.Open(dsn)
+	if authEnabled {
+		provider, secure, err := keycloak.New(ctx, keycloak.Config{
+			Issuer:       os.Getenv("CARGOWATCH_OIDC_ISSUER"),
+			ClientID:     os.Getenv("CARGOWATCH_OIDC_CLIENT_ID"),
+			ClientSecret: secret.New(os.Getenv("CARGOWATCH_OIDC_CLIENT_SECRET")),
+			PublicURL:    os.Getenv("CARGOWATCH_PUBLIC_URL"),
+		}, accounthandler.CallbackPath)
 		if err != nil {
 			return err
 		}
-		defer func() { _ = registryDB.Close() }()
-
-		clusters := clusterservice.New(postgres.NewClusterStore(registryDB))
-		config.Clusters = clusters
-		config.IsClusterEnabled = clusters.IsClusterEnabled
-		config.RegistryAuth = httpapi.RegistryAuthStub{}
-		config.CheckRegistry = func(ctx context.Context) error { return postgres.CheckRegistry(ctx, registryDB) }
-		agents = postgres.NewAgentStore(registryDB)
-		if issuer != "" {
-			provider, secure, err := keycloak.New(ctx, keycloak.Config{
-				Issuer:       issuer,
-				ClientID:     os.Getenv("CARGOWATCH_OIDC_CLIENT_ID"),
-				ClientSecret: secret.New(os.Getenv("CARGOWATCH_OIDC_CLIENT_SECRET")),
-				PublicURL:    os.Getenv("CARGOWATCH_PUBLIC_URL"),
-			}, accounthandler.CallbackPath)
-			if err != nil {
-				return err
-			}
-			accounts := postgres.NewAccountStore(registryDB)
-			config.Accounts = accounthandler.New(provider, accountservice.New(accounts), secure)
-			config.CheckAccounts = accounts.Check
-		}
-	} else if issuer != "" {
-		return errors.New("CARGOWATCH_OIDC_ISSUER requires CARGOWATCH_POSTGRES_DSN")
+		accounts := postgres.NewAccountStore(registryDB)
+		config.Accounts = accounthandler.New(provider, accountservice.New(accounts), secure)
+		config.CheckAccounts = accounts.Check
 	}
 
+	broker, err := nats.Open(ctx, brokerURL, secret.New(os.Getenv("CARGOWATCH_BROKER_CREDENTIALS")), logger)
+	if err != nil {
+		return err
+	}
+	defer broker.Close()
+
+	consumer, err := broker.OpenConsumer(ctx)
+	if err != nil {
+		return err
+	}
+	config.CheckBroker = consumer.Check
+
+	agents := postgres.NewAgentStore(registryDB)
+	transport, err := ingest.Open(ctx, grpcConfig, ingestservice.New(agents, broker), logger)
+	if err != nil {
+		return err
+	}
+	processor := ingest.NewProcessor(audit, deployments, processes, logger)
 	group, groupCtx := errgroup.WithContext(ctx)
-	if brokerURL := secret.New(os.Getenv("CARGOWATCH_BROKER_URL")); !brokerURL.IsEmpty() {
-		grpcAddress := os.Getenv("CARGOWATCH_GRPC_ADDR")
-		if grpcAddress == "" {
-			return errors.New("CARGOWATCH_BROKER_URL requires CARGOWATCH_GRPC_ADDR")
-		}
-		if agents == nil {
-			return errors.New("CARGOWATCH_BROKER_URL requires CARGOWATCH_POSTGRES_DSN")
-		}
-
-		broker, err := nats.Open(groupCtx, brokerURL, secret.New(os.Getenv("CARGOWATCH_BROKER_CREDENTIALS")), logger)
-		if err != nil {
-			return err
-		}
-		defer broker.Close()
-
-		consumer, err := broker.OpenConsumer(groupCtx)
-		if err != nil {
-			return err
-		}
-		config.CheckBroker = consumer.Check
-		transport, err := ingest.Open(groupCtx, ingest.Config{
-			Address:         grpcAddress,
-			CertificatePath: os.Getenv("CARGOWATCH_GRPC_CERT"),
-			KeyPath:         secret.New(os.Getenv("CARGOWATCH_GRPC_KEY")),
-			ClientCAPath:    os.Getenv("CARGOWATCH_GRPC_CLIENT_CA"),
-		}, ingestservice.New(agents, broker), logger)
-		if err != nil {
-			return err
-		}
-		logger.Info("Starting CargoWatch gRPC ingest", zap.String("address", grpcAddress))
-		group.Go(func() error { return transport.Run(groupCtx) })
-		processor := ingest.NewProcessor(audit, deployments, processes, logger)
-		group.Go(func() error { return consumer.Run(groupCtx, processor.Process, logger) })
-	}
+	logger.Info("Starting CargoWatch gRPC ingest", zap.String("address", grpcConfig.Address))
+	group.Go(func() error { return transport.Run(groupCtx) })
+	group.Go(func() error { return consumer.Run(groupCtx, processor.Process, logger) })
 
 	server := http.Server{
 		Addr:              *listen,

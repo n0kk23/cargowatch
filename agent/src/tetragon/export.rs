@@ -33,7 +33,9 @@ impl Export {
         line: &mut Vec<u8>,
     ) -> io::Result<ReadLine> {
         loop {
-            if self.file.is_none() {
+            let file = if let Some(file) = &mut self.file {
+                file
+            } else {
                 let metadata = match fs::metadata(path).await {
                     Ok(metadata) => metadata,
                     Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -61,15 +63,14 @@ impl Export {
                         "expected a regular export file",
                     ));
                 }
-                self.file = Some(OpenExport {
+                self.file.insert(OpenExport {
                     reader: BufReader::new(file),
                     device: metadata.dev(),
                     inode: metadata.ino(),
                     offset: 0,
-                });
-            }
+                })
+            };
 
-            let file = self.file.as_mut().expect("the export was opened");
             let bytes = file.reader.fill_buf().await?;
             if bytes.is_empty() {
                 let metadata = match fs::metadata(path).await {
@@ -126,60 +127,67 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn follows_partial_lines_and_renamed_exports() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn follows_partial_lines_and_renamed_exports() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
         let path = dir.path().join("tetragon.log");
         let mut export = Export::default();
         let mut line = Vec::new();
         assert!(matches!(
-            export.read_line(&path, &mut line).await.unwrap(),
+            export.read_line(&path, &mut line).await?,
             ReadLine::Pending
         ));
 
-        let mut writer = File::create(&path).await.unwrap();
-        writer.write_all(b"first").await.unwrap();
-        writer.flush().await.unwrap();
+        let mut rng = fastrand::Rng::with_seed(1);
+        let first = format!("event-{:x}", rng.u64(..));
+        let last = format!("event-{:x}", rng.u64(..));
+        let next = format!("event-{:x}", rng.u64(..));
+        let mut writer = File::create(&path).await?;
+        writer.write_all(first.as_bytes()).await?;
+        writer.flush().await?;
         assert!(matches!(
-            export.read_line(&path, &mut line).await.unwrap(),
+            export.read_line(&path, &mut line).await?,
             ReadLine::Pending
         ));
 
-        writer.write_all(b" line\nlast\n").await.unwrap();
-        writer.flush().await.unwrap();
-        fs::rename(&path, dir.path().join("tetragon-rotated.log"))
-            .await
-            .unwrap();
-        fs::write(&path, b"next\n").await.unwrap();
+        let suffix = format!(" line\n{last}\n");
+        writer.write_all(suffix.as_bytes()).await?;
+        writer.flush().await?;
+        fs::rename(&path, dir.path().join("tetragon-rotated.log")).await?;
+        fs::write(&path, format!("{next}\n")).await?;
 
-        for expected in ["first line", "last", "next"] {
+        for expected in [format!("{first} line"), last, next] {
             assert!(matches!(
-                export.read_line(&path, &mut line).await.unwrap(),
+                export.read_line(&path, &mut line).await?,
                 ReadLine::Complete
             ));
             assert_eq!(line, expected.as_bytes());
             line.clear();
         }
+        Ok(())
     }
 
     #[tokio::test]
-    async fn skips_oversized_lines_and_recovers() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn skips_oversized_lines_and_recovers() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
         let path = dir.path().join("tetragon.log");
-        let mut data = vec![b'a'; MAX_PAYLOAD_BYTES + 1];
-        data.extend_from_slice(b"\nnext\n");
-        fs::write(&path, data).await.unwrap();
+        let mut rng = fastrand::Rng::with_seed(2);
+        let mut data = vec![rng.u8(b'a'..=b'z'); MAX_PAYLOAD_BYTES + 1];
+        let next = format!("event-{:x}", rng.u64(..));
+        data.extend_from_slice(format!("\n{next}\n").as_bytes());
+        fs::write(&path, data).await?;
 
         let mut export = Export::default();
         let mut line = Vec::new();
         assert!(matches!(
-            export.read_line(&path, &mut line).await.unwrap(),
+            export.read_line(&path, &mut line).await?,
             ReadLine::Oversized
         ));
         assert!(line.is_empty());
         assert!(matches!(
-            export.read_line(&path, &mut line).await.unwrap(),
+            export.read_line(&path, &mut line).await?,
             ReadLine::Complete
         ));
-        assert_eq!(line, b"next");
+        assert_eq!(line, next.as_bytes());
+        Ok(())
     }
 }

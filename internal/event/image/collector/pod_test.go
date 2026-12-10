@@ -52,7 +52,7 @@ func TestSnapshotKeepsPreviousContainerStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(records) != 2 || records[0].ContainerID != "current" || records[0].Source != image.PodStatus ||
-		image.KeyOf(records[1]) != image.KeyOf(got) {
+		records[1].CursorKey() != got.CursorKey() {
 		t.Fatalf("unexpected records after restart: %+v", records)
 	}
 }

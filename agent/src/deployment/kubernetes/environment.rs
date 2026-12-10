@@ -219,23 +219,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reports_redacted_changes_in_both_container_kinds() {
-        let at = "2026-12-09T10:00:00Z".parse().unwrap();
-        let before = Snapshot::from_deployment(deployment(1, "uid", at, "before-literal")).unwrap();
-        let mut updated = deployment(2, "uid", at, "after-literal");
-        let pod = updated
-            .spec
-            .as_mut()
-            .unwrap()
-            .template
-            .spec
-            .as_mut()
-            .unwrap();
-        pod.containers[0].env.as_mut().unwrap().push(EnvVar {
+    fn reports_redacted_changes_in_both_container_kinds() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let at = "2026-12-09T10:00:00Z".parse()?;
+        let mut rng = fastrand::Rng::with_seed(1);
+        let mut updated = deployment(&mut rng, at);
+        let before =
+            Snapshot::from_deployment(updated.clone()).ok_or("missing initial snapshot")?;
+        updated.metadata.generation = Some(2);
+        let pod = pod_mut(&mut updated).ok_or("missing pod spec")?;
+        let app = pod.containers.first_mut().ok_or("missing app container")?;
+        let app_name = app.name.clone();
+        let env = app.env.as_mut().ok_or("missing environment")?;
+        env.first_mut().ok_or("missing literal")?.value =
+            Some(format!("updated-{:x}", rng.u128(..)));
+        let credentials = format!("credentials-{:x}", rng.u32(..));
+        env.push(EnvVar {
             name: "TOKEN".into(),
             value_from: Some(EnvVarSource {
                 secret_key_ref: Some(SecretKeySelector {
-                    name: "credentials".into(),
+                    name: credentials.clone(),
                     key: "token".into(),
                     optional: Some(true),
                 }),
@@ -243,59 +246,85 @@ mod tests {
             }),
             ..Default::default()
         });
-        pod.init_containers.as_mut().unwrap()[0].env_from = None;
-
-        let updated = Snapshot::from_deployment(updated).unwrap();
-        let change = before.compare(&updated, at).unwrap();
-        let payload = serde_json::to_value(change).unwrap();
+        let setup = pod
+            .init_containers
+            .as_mut()
+            .and_then(|containers| containers.first_mut())
+            .ok_or("missing init container")?;
+        let setup_name = setup.name.clone();
+        setup.env_from = None;
+        let updated = Snapshot::from_deployment(updated).ok_or("missing updated snapshot")?;
+        let change = before.compare(&updated, at).ok_or("expected changes")?;
 
         assert_eq!(
-            payload,
+            serde_json::to_value(change)?,
             json!({
-                "namespace": "default",
-                "deployment": "example",
-                "deploymentUid": "uid",
+                "namespace": before.namespace,
+                "deployment": before.name,
+                "deploymentUid": before.uid,
                 "createdAt": "2026-12-09T10:00:00Z",
                 "observedAt": "2026-12-09T10:00:00Z",
                 "previousGeneration": 1,
                 "generation": 2,
                 "changes": [
-                    {"container": "app", "init": false, "field": "env", "variable": "LITERAL", "kind": "modified"},
-                    {"container": "app", "init": false, "field": "env", "variable": "TOKEN", "kind": "added",
-                     "after": [{"kind": "secret", "name": "credentials", "key": "token", "optional": true}]},
-                    {"container": "setup", "init": true, "field": "envFrom", "kind": "removed",
+                    {"container": app_name, "init": false, "field": "env", "variable": "LITERAL", "kind": "modified"},
+                    {"container": app_name, "init": false, "field": "env", "variable": "TOKEN", "kind": "added",
+                     "after": [{"kind": "secret", "name": credentials, "key": "token", "optional": true}]},
+                    {"container": setup_name, "init": true, "field": "envFrom", "kind": "removed",
                      "before": [{"kind": "configMap", "name": "settings", "prefix": "SETUP_", "optional": false}]}
                 ]
             })
         );
+        Ok(())
     }
 
     #[test]
-    fn ignores_unchanged_environment_same_generation_and_recreated_deployment() {
-        let at = "2026-12-09T10:00:00Z".parse().unwrap();
-        let previous = Snapshot::from_deployment(deployment(1, "uid", at, "same")).unwrap();
-        for current in [
-            deployment(2, "uid", at, "same"),
-            deployment(1, "uid", at, "changed"),
-            deployment(2, "recreated", at, "changed"),
-        ] {
-            let current = Snapshot::from_deployment(current).unwrap();
+    fn ignores_unchanged_environment_same_generation_and_recreated_deployment()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let at = "2026-12-09T10:00:00Z".parse()?;
+        let mut rng = fastrand::Rng::with_seed(2);
+        let original = deployment(&mut rng, at);
+        let previous = Snapshot::from_deployment(original.clone()).ok_or("missing snapshot")?;
+        let mut unchanged = original.clone();
+        unchanged.metadata.generation = Some(2);
+
+        let mut same_generation = original;
+        let pod = pod_mut(&mut same_generation).ok_or("missing pod spec")?;
+        let literal = pod
+            .containers
+            .first_mut()
+            .and_then(|container| container.env.as_mut())
+            .and_then(|env| env.first_mut())
+            .ok_or("missing literal")?;
+        literal.value = Some(format!("updated-{:x}", rng.u128(..)));
+
+        let mut recreated = same_generation.clone();
+        recreated.metadata.uid = Some(format!("recreated-{:x}", rng.u128(..)));
+        recreated.metadata.generation = Some(2);
+
+        for current in [unchanged, same_generation, recreated] {
+            let current = Snapshot::from_deployment(current).ok_or("missing snapshot")?;
             assert!(previous.compare(&current, at).is_none());
         }
+        Ok(())
     }
 
-    fn deployment(generation: i64, uid: &str, at: Timestamp, literal: &str) -> Deployment {
+    fn pod_mut(deployment: &mut Deployment) -> Option<&mut PodSpec> {
+        deployment.spec.as_mut()?.template.spec.as_mut()
+    }
+
+    fn deployment(rng: &mut fastrand::Rng, at: Timestamp) -> Deployment {
         let app = Container {
-            name: "app".into(),
+            name: format!("app-{:x}", rng.u32(..)),
             env: Some(vec![EnvVar {
                 name: "LITERAL".into(),
-                value: Some(literal.into()),
+                value: Some(format!("literal-{:x}", rng.u128(..))),
                 ..Default::default()
             }]),
             ..Default::default()
         };
         let setup = Container {
-            name: "setup".into(),
+            name: format!("setup-{:x}", rng.u32(..)),
             env_from: Some(vec![EnvFromSource {
                 prefix: Some("SETUP_".into()),
                 config_map_ref: Some(ConfigMapEnvSource {
@@ -308,10 +337,10 @@ mod tests {
         };
         Deployment {
             metadata: ObjectMeta {
-                name: Some("example".into()),
-                namespace: Some("default".into()),
-                uid: Some(uid.into()),
-                generation: Some(generation),
+                name: Some(format!("deployment-{:x}", rng.u32(..))),
+                namespace: Some(format!("namespace-{:x}", rng.u32(..))),
+                uid: Some(uuid::Uuid::from_u128(rng.u128(1..)).to_string()),
+                generation: Some(1),
                 creation_timestamp: Some(Time(at)),
                 ..Default::default()
             },

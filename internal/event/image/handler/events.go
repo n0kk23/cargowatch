@@ -64,7 +64,6 @@ func List(svc Service) http.HandlerFunc {
 func parseListQuery(r *http.Request) (image.Query, error) {
 	params := r.URL.Query()
 	query := image.Query{
-
 		ClusterID: params.Get("cluster_id"),
 		Node:      params.Get("node"),
 		PodUID:    params.Get("pod_uid"),

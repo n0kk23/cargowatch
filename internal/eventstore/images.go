@@ -26,7 +26,7 @@ func (db *ClickHouse) InsertImages(ctx context.Context, events []image.Event) er
 				return err
 			}
 
-			key := image.KeyOf(event)
+			key := event.CursorKey()
 			if _, err := statement.ExecContext(
 				ctx,
 				key.OccurredUS,
@@ -52,7 +52,6 @@ func (db *ClickHouse) ListImages(ctx context.Context, query image.Query) ([]imag
 	}
 
 	params := queries.ListImageEventsParams{
-
 		FilterCluster: query.ClusterID,
 		FilterNode:    query.Node,
 		FilterPodUid:  query.PodUID,

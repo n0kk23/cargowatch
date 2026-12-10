@@ -45,7 +45,7 @@ func (s *Service) List(ctx context.Context, query deployment.Query) (event.Page[
 	if err != nil {
 		return event.Page[deployment.Event, deployment.Key]{}, err
 	}
-	return event.PageFrom(events, limit, deployment.KeyOf), nil
+	return event.PageFrom(events, limit, deployment.Event.CursorKey), nil
 }
 
 func validTransition(change deployment.Transition) bool {
