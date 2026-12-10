@@ -16,7 +16,10 @@ import (
 const agentURIPrefix = "urn:cargowatch:agent:"
 
 func agentIdentity(cert *x509.Certificate) (uuid.UUID, error) {
-	if len(cert.URIs) != 1 {
+	if cert == nil {
+		return uuid.Nil, errors.New("client certificate required")
+	}
+	if len(cert.URIs) != 1 || cert.URIs[0] == nil {
 		return uuid.Nil, errors.New("exactly one URI SAN is required")
 	}
 

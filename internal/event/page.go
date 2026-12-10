@@ -14,6 +14,7 @@ func PageFrom[T, K any](records []T, limit int, key func(T) K) Page[T, K] {
 	page := Page[T, K]{Items: records}
 	if limit > 0 && len(records) > limit {
 		page.Items = records[:limit]
+		// The positive limit guarantees a last returned row for the cursor.
 		next := key(page.Items[limit-1])
 		page.Next = &next
 	}

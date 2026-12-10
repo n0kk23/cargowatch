@@ -100,7 +100,7 @@ impl Args {
 fn parse_namespace(input: &str) -> Result<String, &'static str> {
     #[expect(
         clippy::expect_used,
-        reason = "the fixed DNS-label regex has valid syntax and no input-dependent compilation"
+        reason = "the fixed DNS-label pattern is valid and compiled independently of CLI input"
     )]
     static DNS_LABEL: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")

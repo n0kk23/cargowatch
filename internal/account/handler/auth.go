@@ -68,6 +68,7 @@ func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 	login := h.readCookie(r, loginCookie)
 	flow := strings.Split(login.Reveal(), ".")
 	query := r.URL.Query()
+	// Validate the cookie's state, nonce and verifier layout before indexing it.
 	if len(flow) != 3 || flow[0] == "" || flow[1] == "" || flow[2] == "" ||
 		subtle.ConstantTimeCompare([]byte(flow[0]), []byte(query.Get("state"))) != 1 {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid login state")

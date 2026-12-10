@@ -97,6 +97,7 @@ impl Export {
             }
 
             let newline = bytes.iter().position(|&byte| byte == b'\n');
+            // The newline position is in this buffer, so length is at most bytes.len().
             let length = newline.unwrap_or(bytes.len());
             if line.len() + length > MAX_PAYLOAD_BYTES {
                 line.clear();

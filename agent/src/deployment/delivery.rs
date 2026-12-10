@@ -66,6 +66,7 @@ fn batch_id(deployment_uid: &str, previous_generation: i64, generation: i64) -> 
     let digest = hash.digest().bytes();
     let mut bytes = Bytes::default();
     let uuid_length = bytes.len();
+    // The 20-byte SHA-1 digest always contains the 16 bytes required by UUIDv5.
     bytes.copy_from_slice(&digest[..uuid_length]);
     Builder::from_sha1_bytes(bytes).into_uuid()
 }

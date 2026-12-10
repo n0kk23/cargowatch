@@ -62,7 +62,11 @@ func TestSecretRedactsOutput(t *testing.T) {
 
 	core, observed := observer.New(zap.InfoLevel)
 	zap.New(core).Info("test", zap.Any("secret", value), zap.Error(secret.RedactError(errors.New(raw))))
-	log := observed.All()[0].ContextMap()
+	entries := observed.All()
+	if len(entries) != 1 {
+		t.Fatalf("expected one Zap entry, got %d", len(entries))
+	}
+	log := entries[0].ContextMap()
 	if log["secret"] != hidden || log["error"] != hidden {
 		t.Fatal("Zap output did not redact the credential and error")
 	}

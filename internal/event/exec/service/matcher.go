@@ -86,6 +86,7 @@ func (m *Matcher) Find(ctx context.Context, clusterID, auditID string) (exec.Res
 		return result, nil
 	}
 
+	// The switch returns unless there is exactly one candidate.
 	candidate := candidates[0]
 	search.From = candidate.OccurredAt.Add(-startWindow)
 	search.Through = candidate.OccurredAt.Add(clockSkew)
