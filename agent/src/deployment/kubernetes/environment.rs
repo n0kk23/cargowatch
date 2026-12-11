@@ -269,9 +269,9 @@ mod tests {
                 "changes": [
                     {"container": app_name, "init": false, "field": "env", "variable": "LITERAL", "kind": "modified"},
                     {"container": app_name, "init": false, "field": "env", "variable": "TOKEN", "kind": "added",
-                     "after": [{"kind": "secret", "name": credentials, "key": "token", "optional": true}]},
+                     "after": [{"kind": "secret", "name": credentials, "key": "token", "prefix": null, "optional": true}]},
                     {"container": setup_name, "init": true, "field": "envFrom", "kind": "removed",
-                     "before": [{"kind": "configMap", "name": "settings", "prefix": "SETUP_", "optional": false}]}
+                     "before": [{"kind": "configMap", "name": "settings", "key": null, "prefix": "SETUP_", "optional": false}]}
                 ]
             })
         );

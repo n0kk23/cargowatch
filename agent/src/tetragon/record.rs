@@ -2,13 +2,12 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize)]
 struct Record {
-    #[serde(alias = "nodeName", skip_serializing_if = "Option::is_none")]
+    #[serde(alias = "nodeName")]
     node_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     time: Option<String>,
-    #[serde(alias = "processExec", skip_serializing_if = "Option::is_none")]
+    #[serde(alias = "processExec")]
     process_exec: Option<ProcessExec>,
-    #[serde(alias = "processExit", skip_serializing_if = "Option::is_none")]
+    #[serde(alias = "processExit")]
     process_exit: Option<ProcessExit>,
 }
 
@@ -20,9 +19,7 @@ struct ProcessExec {
 #[derive(Deserialize, Serialize)]
 struct ProcessExit {
     process: Process,
-    #[serde(skip_serializing_if = "Option::is_none")]
     status: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     signal: Option<String>,
 }
 
@@ -30,19 +27,15 @@ struct ProcessExit {
 #[derive(Deserialize, Serialize)]
 struct Process {
     pod: Option<Pod>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pid: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     uid: Option<u32>,
-    #[serde(alias = "execId", skip_serializing_if = "Option::is_none")]
+    #[serde(alias = "execId")]
     exec_id: Option<String>,
-    #[serde(alias = "parentExecId", skip_serializing_if = "Option::is_none")]
+    #[serde(alias = "parentExecId")]
     parent_exec_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     binary: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     docker: Option<String>,
-    #[serde(alias = "startTime", skip_serializing_if = "Option::is_none")]
+    #[serde(alias = "startTime")]
     start_time: Option<String>,
 }
 
@@ -50,25 +43,19 @@ struct Process {
 struct Pod {
     namespace: String,
     name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
     uid: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     container: Option<Container>,
 }
 
 #[derive(Deserialize, Serialize)]
 struct Container {
-    #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     image: Option<Image>,
 }
 
 #[derive(Deserialize, Serialize)]
 struct Image {
-    #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
 }
 

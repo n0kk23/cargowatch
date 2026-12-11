@@ -66,9 +66,7 @@ pub(super) enum SourceKind {
 pub(super) struct Reference {
     pub(super) kind: SourceKind,
     pub(super) name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) key: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) prefix: Option<String>,
     pub(super) optional: bool,
 }
