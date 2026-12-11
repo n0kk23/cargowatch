@@ -2,7 +2,7 @@ use thiserror::Error;
 use uuid::Uuid;
 
 pub(crate) const MAX_PAYLOAD_BYTES: usize = 900_000;
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Source {
     KubernetesAudit,
     Tetragon,

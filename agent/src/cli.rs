@@ -9,7 +9,8 @@ use regex::Regex;
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::ingest::batch::{Batch, BatchError, MAX_PAYLOAD_BYTES, Source};
+use crate::ingest::audit::AuditBatch;
+use crate::ingest::batch::{BatchError, MAX_PAYLOAD_BYTES};
 
 #[derive(Parser)]
 #[command(about = "Collect and deliver Kubernetes events to CargoWatch")]
@@ -29,6 +30,18 @@ pub(crate) struct Args {
     /// Agent private key in PEM format
     #[arg(long)]
     pub(crate) key: PathBuf,
+
+    /// Durable queue root on persistent local storage
+    #[arg(
+        long,
+        value_name = "DIR",
+        default_value = "/var/lib/cargowatch-agent/spool"
+    )]
+    pub(crate) spool_dir: PathBuf,
+
+    /// Maximum bytes on disk per input mode
+    #[arg(long, default_value_t = 512 * 1024 * 1024)]
+    pub(crate) spool_max_bytes: u64,
 
     /// Kubernetes Audit v1 `EventList` file
     #[arg(long, required_unless_present_any = ["listen", "watch_deployments", "tetragon_export"], conflicts_with_all = ["listen", "watch_deployments", "tetragon_export"])]
@@ -52,10 +65,21 @@ pub(crate) struct Args {
 }
 
 pub(crate) enum Input {
-    File(Batch),
+    File(AuditBatch),
     Webhook(SocketAddr),
     WatchDeployments(Vec<String>),
     Tetragon(PathBuf),
+}
+
+impl Input {
+    pub(crate) fn spool_name(&self) -> &'static str {
+        match self {
+            Self::File(_) => "audit-file",
+            Self::Webhook(_) => "audit-webhook",
+            Self::WatchDeployments(_) => "deployment",
+            Self::Tetragon(_) => "tetragon",
+        }
+    }
 }
 
 #[derive(Debug, Error)]
@@ -89,11 +113,7 @@ impl Args {
         File::open(path)?
             .take(MAX_PAYLOAD_BYTES as u64 + 1)
             .read_to_end(&mut payload)?;
-        Ok(Input::File(Batch::new(
-            Source::KubernetesAudit,
-            id,
-            payload,
-        )?))
+        Ok(Input::File(AuditBatch::new(id, payload)?))
     }
 }
 

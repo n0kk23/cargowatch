@@ -18,12 +18,13 @@ use tokio::time::timeout;
 
 use uuid::Uuid;
 
-use crate::ingest::batch::{Batch, MAX_PAYLOAD_BYTES, Source};
-use crate::ingest::delivery::{Publisher, deliver};
+use crate::ingest::audit::AuditBatch;
+use crate::ingest::batch::MAX_PAYLOAD_BYTES;
+use crate::ingest::delivery::{Publisher, Sender};
 
 const AUDIT_PATH: &str = "/v1/ingest/kubernetes-audit";
 // Leave time to respond before kube-apiserver's 30-second request timeout.
-const DELIVERY_TIMEOUT: Duration = Duration::from_secs(25);
+const QUEUE_TIMEOUT: Duration = Duration::from_secs(25);
 
 #[derive(Deserialize)]
 struct EventList<'a> {
@@ -52,23 +53,23 @@ const WEBHOOK_BATCH_NAMESPACE: Uuid = Uuid::from_u128(0x07da_243f_fee8_4c89_92ae
 
 pub(crate) async fn serve(
     address: SocketAddr,
-    publisher: impl Publisher + Send + Sync + 'static,
+    sender: Arc<Sender<impl Publisher + Send + Sync + 'static>>,
 ) -> io::Result<()> {
     let listener = TcpListener::bind(address).await?;
     tracing::info!(address = %listener.local_addr()?, path = AUDIT_PATH, "Audit webhook listening");
-    axum::serve(listener, router(publisher))
+    axum::serve(listener, router(sender))
         .with_graceful_shutdown(shutdown())
         .await
 }
 
-fn router<P: Publisher + Send + Sync + 'static>(publisher: P) -> Router {
+fn router<P: Publisher + Send + Sync + 'static>(sender: Arc<Sender<P>>) -> Router {
     Router::new()
         .route(AUDIT_PATH, post(accept::<P>))
         .layer(DefaultBodyLimit::max(MAX_PAYLOAD_BYTES))
-        .with_state(Arc::new(publisher))
+        .with_state(sender)
 }
 
-async fn accept<P: Publisher>(State(publisher): State<Arc<P>>, body: Bytes) -> StatusCode {
+async fn accept<P: Publisher>(State(sender): State<Arc<Sender<P>>>, body: Bytes) -> StatusCode {
     let Ok(events) = serde_json::from_slice::<EventList<'_>>(&body) else {
         return StatusCode::BAD_REQUEST;
     };
@@ -77,25 +78,21 @@ async fn accept<P: Publisher>(State(publisher): State<Arc<P>>, body: Bytes) -> S
     }
     // A retried webhook with the same bytes must keep its ID across agent restarts.
     let id = Uuid::new_v5(&WEBHOOK_BATCH_NAMESPACE, &body);
-    let Ok(batch) = Batch::new(Source::KubernetesAudit, id, body.to_vec()) else {
+    let Ok(batch) = AuditBatch::new(id, body.to_vec()) else {
         return StatusCode::BAD_REQUEST;
     };
 
-    match timeout(DELIVERY_TIMEOUT, deliver(publisher.as_ref(), batch)).await {
-        Ok(Ok(receipt)) => {
-            tracing::info!(
-                batch_id = %receipt.batch_id,
-                duplicate = receipt.duplicate,
-                "Audit batch accepted"
-            );
+    match timeout(QUEUE_TIMEOUT, sender.send(batch)).await {
+        Ok(Ok(id)) => {
+            tracing::debug!(batch_id = %id, "Audit webhook batch queued");
             StatusCode::NO_CONTENT
         }
         Ok(Err(error)) => {
-            tracing::warn!(batch_id = %id, error = %error, "Audit webhook delivery failed");
+            tracing::warn!(batch_id = %id, error = %error, "Audit webhook queue write failed");
             StatusCode::SERVICE_UNAVAILABLE
         }
         Err(_) => {
-            tracing::warn!(batch_id = %id, "Audit webhook delivery timed out");
+            tracing::warn!(batch_id = %id, "Audit webhook queue write timed out");
             StatusCode::SERVICE_UNAVAILABLE
         }
     }
@@ -125,7 +122,9 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+    use crate::ingest::batch::Batch;
     use crate::ingest::delivery::Receipt;
+    use crate::ingest::spool::{Spool, TEST_SPOOL_LIMIT_BYTES};
 
     type ReceivedBatches = Arc<Mutex<Vec<(Uuid, Vec<u8>)>>>;
 
@@ -217,24 +216,36 @@ mod tests {
     async fn test_preserves_payload_and_batch_id_across_requests_and_restart()
     -> Result<(), Box<dyn std::error::Error>> {
         let batches = ReceivedBatches::default();
-        let unavailable = router(PublisherStub {
-            batches: batches.clone(),
-            fail: true,
-        });
-        let restarted = router(PublisherStub {
-            batches: batches.clone(),
-            fail: false,
-        });
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("spool");
+        let unavailable = Arc::new(Sender::new(
+            PublisherStub {
+                batches: batches.clone(),
+                fail: true,
+            },
+            Spool::open(path.clone(), TEST_SPOOL_LIMIT_BYTES, "test".into()).await?,
+        ));
         let body = serde_json::to_vec(&audit_event_list(1))?;
 
         assert_eq!(
-            post_body(unavailable, body.clone()).await?,
-            StatusCode::SERVICE_UNAVAILABLE
-        );
-        assert_eq!(
-            post_body(restarted, body.clone()).await?,
+            post_body(router(Arc::clone(&unavailable)), body.clone()).await?,
             StatusCode::NO_CONTENT
         );
+        assert!(!unavailable.replay().await);
+        drop(unavailable);
+
+        let restarted = Arc::new(Sender::new(
+            PublisherStub {
+                batches: batches.clone(),
+                fail: false,
+            },
+            Spool::open(path, TEST_SPOOL_LIMIT_BYTES, "test".into()).await?,
+        ));
+        assert_eq!(
+            post_body(router(Arc::clone(&restarted)), body.clone()).await?,
+            StatusCode::NO_CONTENT
+        );
+        assert!(restarted.replay().await);
 
         let batches = batches.lock().map_err(|_| PublishFailure::Poisoned)?;
         assert_eq!(batches.len(), 2);
@@ -247,10 +258,20 @@ mod tests {
     async fn test_rejects_invalid_and_oversized_requests_before_delivery()
     -> Result<(), Box<dyn std::error::Error>> {
         let batches = ReceivedBatches::default();
-        let app = router(PublisherStub {
-            batches: batches.clone(),
-            fail: false,
-        });
+        let directory = tempfile::tempdir()?;
+        let sender = Arc::new(Sender::new(
+            PublisherStub {
+                batches: batches.clone(),
+                fail: false,
+            },
+            Spool::open(
+                directory.path().join("spool"),
+                TEST_SPOOL_LIMIT_BYTES,
+                "test".into(),
+            )
+            .await?,
+        ));
+        let app = router(Arc::clone(&sender));
 
         assert_eq!(
             post_body(app.clone(), b"{".to_vec()).await?,
@@ -266,6 +287,39 @@ mod tests {
         assert_eq!(
             post_body(app, vec![b' '; MAX_PAYLOAD_BYTES + 1]).await?,
             StatusCode::PAYLOAD_TOO_LARGE,
+        );
+        assert!(sender.replay().await);
+        assert!(
+            batches
+                .lock()
+                .map_err(|_| PublishFailure::Poisoned)?
+                .is_empty()
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_returns_unavailable_when_a_queued_uuid_has_different_content()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let batches = ReceivedBatches::default();
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("spool");
+        let sender = Arc::new(Sender::new(
+            PublisherStub {
+                batches: batches.clone(),
+                fail: false,
+            },
+            Spool::open(path.clone(), TEST_SPOOL_LIMIT_BYTES, "test".into()).await?,
+        ));
+        let body = serde_json::to_vec(&audit_event_list(3))?;
+        let id = Uuid::new_v5(&WEBHOOK_BATCH_NAMESPACE, &body);
+        sender
+            .send(AuditBatch::new(id, b"conflicting payload".to_vec())?)
+            .await?;
+
+        assert_eq!(
+            post_body(router(sender), body).await?,
+            StatusCode::SERVICE_UNAVAILABLE
         );
         assert!(
             batches

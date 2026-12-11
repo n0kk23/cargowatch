@@ -9,29 +9,29 @@ use kube::runtime::{WatchStreamExt, watcher};
 use kube::{Api, Client};
 use thiserror::Error;
 
-use crate::ingest::delivery::Publisher;
+use crate::ingest::delivery::{Publisher, SendError, Sender};
 
-use super::delivery::{PublishError, publish};
+use super::delivery::{PrepareError, publish};
 use environment::Snapshot;
 
 #[derive(Debug, Error)]
-pub(crate) enum WatchError<E: std::error::Error + 'static> {
+pub(crate) enum WatchError {
     #[error("could not configure the Kubernetes client")]
     Client(#[from] kube::Error),
     #[error("the Deployment watch ended")]
     Ended,
     #[error(transparent)]
-    Publish(#[from] PublishError<E>),
+    Publish(#[from] SendError<PrepareError>),
 }
 
 pub(crate) async fn watch<P: Publisher>(
     namespaces: Vec<String>,
-    publisher: &P,
-) -> Result<(), WatchError<P::Error>> {
+    sender: &Sender<P>,
+) -> Result<(), WatchError> {
     let client = Client::try_default().await?;
     let watches = namespaces
         .iter()
-        .map(|namespace| watch_namespace(client.clone(), namespace, publisher));
+        .map(|namespace| watch_namespace(client.clone(), namespace, sender));
     futures::future::try_join_all(watches).await?;
     Ok(())
 }
@@ -39,8 +39,8 @@ pub(crate) async fn watch<P: Publisher>(
 async fn watch_namespace<P: Publisher>(
     client: Client,
     namespace: &str,
-    publisher: &P,
-) -> Result<(), WatchError<P::Error>> {
+    sender: &Sender<P>,
+) -> Result<(), WatchError> {
     let api = Api::<Deployment>::namespaced(client, namespace);
     let stream = watcher(api, watcher::Config::default()).default_backoff();
     let mut stream = std::pin::pin!(stream);
@@ -62,7 +62,7 @@ async fn watch_namespace<P: Publisher>(
                         .get(uid)
                         .and_then(|previous| previous.compare(current, observed_at))
                     {
-                        publish(publisher, change).await?;
+                        publish(sender, &change).await?;
                     }
                 }
                 snapshots = std::mem::take(&mut listed);
@@ -74,7 +74,7 @@ async fn watch_namespace<P: Publisher>(
                         .get(&current.uid)
                         .and_then(|previous| previous.compare(&current, Timestamp::now()));
                     if let Some(change) = change {
-                        publish(publisher, change).await?;
+                        publish(sender, &change).await?;
                     }
                     snapshots.insert(current.uid.clone(), current);
                 }
