@@ -6,8 +6,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"uuid"
 
-	"github.com/google/uuid"
 	"k8s.io/apimachinery/pkg/util/validation"
 
 	"cargowatch/internal/event"
@@ -16,11 +16,11 @@ import (
 )
 
 type Service interface {
-	Ingest(context.Context, event.Cluster, deployment.Transition) error
+	Ingest(context.Context, uuid.UUID, deployment.Transition) error
 	List(context.Context, deployment.Query) (event.Page[deployment.Event, deployment.Key], error)
 }
 
-func Ingest(svc Service, cluster event.Cluster) http.HandlerFunc {
+func Ingest(svc Service, clusterID uuid.UUID) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, httpx.MaxWebhookBytes))
 		decoder.DisallowUnknownFields()
@@ -44,7 +44,7 @@ func Ingest(svc Service, cluster event.Cluster) http.HandlerFunc {
 			return
 		}
 
-		switch err := svc.Ingest(r.Context(), cluster, deployment.Transition(input)); {
+		switch err := svc.Ingest(r.Context(), clusterID, deployment.Transition(input)); {
 		case err == nil:
 			w.WriteHeader(http.StatusNoContent)
 		case errors.Is(err, event.ErrInvalidPayload):

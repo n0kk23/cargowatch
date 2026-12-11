@@ -14,8 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
-	"github.com/google/uuid"
 	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
 	"github.com/pressly/goose/v3"
@@ -28,6 +28,7 @@ import (
 	auditservice "cargowatch/internal/event/audit/service"
 	"cargowatch/internal/httpapi"
 	"cargowatch/internal/httpx"
+	ingestservice "cargowatch/internal/ingest/service"
 	"cargowatch/internal/postgres"
 	"cargowatch/internal/secret"
 	"cargowatch/internal/testpayload"
@@ -111,8 +112,8 @@ func TestPostgresClusterRegistry(t *testing.T) {
 	INSERT INTO kubernetes_clusters (organization_id) SELECT id FROM organization RETURNING id`).Scan(&initialID); err != nil {
 		t.Fatal(err)
 	}
-	firstAgent := uuid.MustParse("00000000-0000-0000-0000-000000000101")
-	if _, err := db.ExecContext(ctx, "INSERT INTO ingest_agents (id, cluster_id) VALUES ($1, $2)", firstAgent, initialID); err != nil {
+	firstAgent := ingestservice.AgentID(uuid.MustParse("00000000-0000-0000-0000-000000000101"))
+	if _, err := db.ExecContext(ctx, "INSERT INTO ingest_agents (id, cluster_id) VALUES ($1, $2)", uuid.UUID(firstAgent), initialID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -181,7 +182,7 @@ func TestPostgresClusterRegistry(t *testing.T) {
 	if err := json.Unmarshal(created.Body.Bytes(), &registeredCluster); err != nil {
 		t.Fatal(err)
 	}
-	if registeredCluster.ID == uuid.Nil || registeredCluster.ID.Version() != 4 {
+	if registeredCluster.ID == uuid.Nil() || registeredCluster.ID[6]>>4 != 4 {
 		t.Fatalf("expected a generated v4 UUID, got %+v", registeredCluster)
 	}
 	if !registeredCluster.IsEnabled || registeredCluster.Version != 1 || registeredCluster.CreatedAt.IsZero() || !registeredCluster.UpdatedAt.Equal(registeredCluster.CreatedAt) {
@@ -189,11 +190,11 @@ func TestPostgresClusterRegistry(t *testing.T) {
 	}
 	secondCluster := registeredCluster.ID.String()
 
-	secondAgent := uuid.MustParse("00000000-0000-0000-0000-000000000102")
-	if _, err := db.ExecContext(ctx, "INSERT INTO ingest_agents (id, cluster_id) VALUES ($1, $2)", secondAgent, registeredCluster.ID); err != nil {
+	secondAgent := ingestservice.AgentID(uuid.MustParse("00000000-0000-0000-0000-000000000102"))
+	if _, err := db.ExecContext(ctx, "INSERT INTO ingest_agents (id, cluster_id) VALUES ($1, $2)", uuid.UUID(secondAgent), registeredCluster.ID); err != nil {
 		t.Fatal(err)
 	}
-	checkAgent := func(id, wantCluster uuid.UUID) {
+	checkAgent := func(id ingestservice.AgentID, wantCluster uuid.UUID) {
 		t.Helper()
 		gotCluster, err := agents.FindEnabledAgentCluster(ctx, id)
 		if err != nil || gotCluster != wantCluster {
@@ -202,7 +203,7 @@ func TestPostgresClusterRegistry(t *testing.T) {
 	}
 	checkAgent(firstAgent, initialID)
 	checkAgent(secondAgent, registeredCluster.ID)
-	checkAgent(uuid.Nil, uuid.Nil)
+	checkAgent(ingestservice.AgentID{}, uuid.Nil())
 
 	protected := httpapi.New(httpapi.Config{Clusters: clusters, RegistryAuth: denyRegistry{}})
 	protectedResponse := httptest.NewRecorder()
@@ -211,18 +212,17 @@ func TestPostgresClusterRegistry(t *testing.T) {
 		t.Fatalf("protected creation at %s: status = %d, want %d", clustersPath, protectedResponse.Code, http.StatusUnauthorized)
 	}
 
-	checkEnabled := func(cluster string, want bool) {
+	checkEnabled := func(clusterID uuid.UUID, want bool) {
 		t.Helper()
 
-		got, err := clusters.IsClusterEnabled(ctx, cluster)
+		got, err := clusters.IsClusterEnabled(ctx, clusterID)
 		if err != nil || got != want {
-			t.Fatalf("cluster %s: enabled = %t, want %t, error = %v", cluster, got, want, err)
+			t.Fatalf("cluster %s: enabled = %t, want %t, error = %v", clusterID, got, want, err)
 		}
 	}
 
-	checkEnabled(firstCluster, true)
-	checkEnabled(secondCluster, true)
-	checkEnabled("invalid", false)
+	checkEnabled(initialID, true)
+	checkEnabled(registeredCluster.ID, true)
 
 	checkCluster := func(clusterID string, enabled bool, version int64) cluster.Cluster {
 		t.Helper()
@@ -241,6 +241,7 @@ func TestPostgresClusterRegistry(t *testing.T) {
 	firstClusterPath := clustersPath + "/" + firstCluster
 	ingestPath := "/v1/ingest/" + firstCluster + "/kubernetes-audit"
 	payload := testpayload.Audit(t)
+	request(http.MethodPost, "/v1/ingest/invalid/kubernetes-audit", payload, http.StatusNotFound)
 	before := checkCluster(firstCluster, true, 1)
 	if before.CreatedAt.IsZero() || !before.UpdatedAt.Equal(before.CreatedAt) {
 		t.Fatalf("unexpected initial cluster metadata: %+v", before)
@@ -252,10 +253,10 @@ func TestPostgresClusterRegistry(t *testing.T) {
 	request(http.MethodPost, ingestPath, payload, http.StatusNoContent)
 	request(http.MethodPatch, firstClusterPath, `{"isEnabled":false,"version":1}`, http.StatusNoContent)
 	request(http.MethodPatch, firstClusterPath, `{"isEnabled":true,"version":1}`, http.StatusConflict)
-	checkAgent(firstAgent, uuid.Nil)
+	checkAgent(firstAgent, uuid.Nil())
 	checkAgent(secondAgent, registeredCluster.ID)
-	checkEnabled(firstCluster, false)
-	checkEnabled(secondCluster, true)
+	checkEnabled(initialID, false)
+	checkEnabled(registeredCluster.ID, true)
 	disabled := checkCluster(firstCluster, false, 2)
 	if !disabled.CreatedAt.Equal(before.CreatedAt) || !disabled.UpdatedAt.After(before.UpdatedAt) {
 		t.Fatalf("unexpected metadata after update: before=%+v after=%+v", before, disabled)
@@ -274,10 +275,10 @@ func TestPostgresClusterRegistry(t *testing.T) {
 
 	request(http.MethodPatch, firstClusterPath, `{"isEnabled":true,"version":2}`, http.StatusNoContent)
 	checkAgent(firstAgent, initialID)
-	if _, err := db.ExecContext(ctx, `UPDATE ingest_agents SET is_enabled = false WHERE id = $1`, firstAgent); err != nil {
+	if _, err := db.ExecContext(ctx, `UPDATE ingest_agents SET is_enabled = false WHERE id = $1`, uuid.UUID(firstAgent)); err != nil {
 		t.Fatal(err)
 	}
-	checkAgent(firstAgent, uuid.Nil)
+	checkAgent(firstAgent, uuid.Nil())
 	checkCluster(firstCluster, true, 3)
 	request(http.MethodPost, ingestPath, payload, http.StatusNoContent)
 

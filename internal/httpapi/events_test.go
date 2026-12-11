@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
@@ -22,7 +23,7 @@ import (
 )
 
 const (
-	testClusterID = "demo"
+	testClusterID = "67f4ae76-e0f0-4bc7-86cd-cbd934820011"
 
 	testAPIPath = "/v1"
 )
@@ -67,7 +68,7 @@ func TestEventsPagination(t *testing.T) {
 	filler.Fill(&newest)
 	filler.Fill(&oldest)
 	newest.AuditID, oldest.AuditID = "new", "old"
-	newest.ClusterID, oldest.ClusterID = testClusterID, testClusterID
+	newest.ClusterID, oldest.ClusterID = "demo", "demo"
 	newest.Stage, oldest.Stage = auditv1.StageResponseComplete, auditv1.StageResponseComplete
 	newest.Outcome, oldest.Outcome = audit.OutcomeAccepted, audit.OutcomeAccepted
 	newest.ClientHint, oldest.ClientHint = "kubectl", "unknown"
@@ -295,6 +296,6 @@ func TestAuditWebhook(t *testing.T) {
 	}
 }
 
-func testIngestCluster(_ context.Context, id string) (bool, error) {
-	return id == testClusterID, nil
+func testIngestCluster(_ context.Context, id uuid.UUID) (bool, error) {
+	return id.String() == testClusterID, nil
 }

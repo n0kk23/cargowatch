@@ -4,17 +4,16 @@ import (
 	"context"
 	"errors"
 	"testing"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"cargowatch/internal/testpayload"
 )
 
 func TestAcceptUsesRegisteredScope(t *testing.T) {
-	agentID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
+	agentID := AgentID(uuid.MustParse("00000000-0000-0000-0000-000000000001"))
 	clusterID := uuid.MustParse("00000000-0000-0000-0000-000000000003")
-	batch := Batch{ID: uuid.MustParse("00000000-0000-0000-0000-000000000004"), Source: Audit, Payload: []byte(testpayload.Audit(t))}
-	registry := agentLookup(func(_ context.Context, id uuid.UUID) (uuid.UUID, error) {
+	batch := Batch{ID: BatchID(uuid.MustParse("00000000-0000-0000-0000-000000000004")), Source: Audit, Payload: []byte(testpayload.Audit(t))}
+	registry := agentLookup(func(_ context.Context, id AgentID) (uuid.UUID, error) {
 		if id != agentID {
 			t.Errorf("lookup for agent %s, want %s", id, agentID)
 		}
@@ -40,10 +39,10 @@ func TestAcceptUsesRegisteredScope(t *testing.T) {
 }
 
 func TestAcceptRejectsAgentWithoutActiveScope(t *testing.T) {
-	agentID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
-	batch := Batch{ID: uuid.MustParse("00000000-0000-0000-0000-000000000004"), Source: Audit, Payload: []byte(testpayload.Audit(t))}
-	registry := agentLookup(func(context.Context, uuid.UUID) (uuid.UUID, error) {
-		return uuid.Nil, nil
+	agentID := AgentID(uuid.MustParse("00000000-0000-0000-0000-000000000001"))
+	batch := Batch{ID: BatchID(uuid.MustParse("00000000-0000-0000-0000-000000000004")), Source: Audit, Payload: []byte(testpayload.Audit(t))}
+	registry := agentLookup(func(context.Context, AgentID) (uuid.UUID, error) {
+		return uuid.Nil(), nil
 	})
 	broker := publication(func(context.Context, AcceptedBatch) (bool, error) {
 		t.Fatal("attempted publication without an active agent scope")
@@ -54,9 +53,9 @@ func TestAcceptRejectsAgentWithoutActiveScope(t *testing.T) {
 	}
 }
 
-type agentLookup func(context.Context, uuid.UUID) (uuid.UUID, error)
+type agentLookup func(context.Context, AgentID) (uuid.UUID, error)
 
-func (f agentLookup) FindEnabledAgentCluster(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+func (f agentLookup) FindEnabledAgentCluster(ctx context.Context, id AgentID) (uuid.UUID, error) {
 	return f(ctx, id)
 }
 

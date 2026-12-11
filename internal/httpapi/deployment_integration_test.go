@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -67,8 +68,8 @@ func checkDeploymentChanges(t *testing.T, svc *deploymentservice.Service) {
 
 	handler := New(Config{
 		Deployments: svc,
-		IsClusterEnabled: func(_ context.Context, id string) (bool, error) {
-			return id == clusterID || id == foreignID, nil
+		IsClusterEnabled: func(_ context.Context, id uuid.UUID) (bool, error) {
+			return id.String() == clusterID || id.String() == foreignID, nil
 		},
 	})
 	post := func(cluster string, payload []byte, status int) {

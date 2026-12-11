@@ -2,8 +2,7 @@ package wire
 
 import (
 	"errors"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"cargowatch/internal/ingest/service"
 	ingestv1 "cargowatch/internal/ingest/v1"
@@ -12,7 +11,7 @@ import (
 func DecodeBatch(message *ingestv1.Batch) (service.Batch, error) {
 	rawID := message.GetId()
 	id, err := uuid.Parse(rawID)
-	if err != nil || id == uuid.Nil || id.String() != rawID {
+	if err != nil || id == uuid.Nil() || id.String() != rawID {
 		return service.Batch{}, errors.New("batch ID must be a canonical nonzero UUID")
 	}
 	var source service.Source
@@ -27,12 +26,12 @@ func DecodeBatch(message *ingestv1.Batch) (service.Batch, error) {
 		return service.Batch{}, errors.New("unsupported batch source")
 	}
 
-	return service.Batch{ID: id, Source: source, Payload: message.GetPayload()}, nil
+	return service.Batch{ID: service.BatchID(id), Source: source, Payload: message.GetPayload()}, nil
 }
 
 func DecodeAcceptedBatch(message *ingestv1.AcceptedBatch) (service.AcceptedBatch, error) {
 	clusterID, clusterErr := uuid.Parse(message.GetClusterId())
-	if clusterErr != nil || clusterID == uuid.Nil || clusterID.String() != message.GetClusterId() {
+	if clusterErr != nil || clusterID == uuid.Nil() || clusterID.String() != message.GetClusterId() {
 		return service.AcceptedBatch{}, errors.New("invalid batch scope")
 	}
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"uuid"
 
 	"cargowatch/internal/event"
 	"cargowatch/internal/event/audit"
@@ -12,14 +13,14 @@ import (
 func TestIngestBindsRegisteredScope(t *testing.T) {
 	store := &auditStore{}
 	svc := New(store)
-	cluster := event.Cluster{ClusterID: "registered"}
+	clusterID := uuid.New()
 	events := []audit.Event{{AuditID: "request", ClusterID: "foreign"}}
 
-	if err := svc.Ingest(t.Context(), cluster, events); err != nil {
+	if err := svc.Ingest(t.Context(), clusterID, events); err != nil {
 		t.Fatal(err)
 	}
 	if len(store.records) != 1 ||
-		store.records[0].ClusterID != cluster.ClusterID || store.records[0].AuditID != events[0].AuditID {
+		store.records[0].ClusterID != clusterID.String() || store.records[0].AuditID != events[0].AuditID {
 		t.Fatalf("unexpected records %+v", store.records)
 	}
 	if events[0].ClusterID != "foreign" {
@@ -28,12 +29,10 @@ func TestIngestBindsRegisteredScope(t *testing.T) {
 }
 
 func TestIngestRequiresCluster(t *testing.T) {
-	for _, cluster := range []event.Cluster{{}, {ClusterID: " "}} {
-		store := &auditStore{}
-		err := New(store).Ingest(t.Context(), cluster, []audit.Event{{AuditID: "request"}})
-		if !errors.Is(err, event.ErrInvalidPayload) || store.records != nil {
-			t.Fatalf("scope %+v: got error %v and records %+v", cluster, err, store.records)
-		}
+	store := &auditStore{}
+	err := New(store).Ingest(t.Context(), uuid.Nil(), []audit.Event{{AuditID: "request"}})
+	if !errors.Is(err, event.ErrInvalidPayload) || store.records != nil {
+		t.Fatalf("zero cluster ID: got error %v and records %+v", err, store.records)
 	}
 }
 

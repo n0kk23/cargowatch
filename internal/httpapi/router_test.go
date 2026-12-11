@@ -5,7 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"uuid"
 
 	execservice "cargowatch/internal/event/exec/service"
 )
@@ -57,23 +59,38 @@ func TestAuthMiddlewareRoutes(t *testing.T) {
 }
 
 func TestIngestRequiresEnabledCluster(t *testing.T) {
-	handler := New(Config{IsClusterEnabled: func(_ context.Context, id string) (bool, error) {
-		if id == "unavailable" {
-			return false, errors.New("database unavailable")
-		}
-		return false, nil
-	}})
+	const unavailableID = "67f4ae76-e0f0-4bc7-86cd-cbd934820012"
 	for _, tc := range []struct {
 		clusterID string
 		status    int
+		wantCheck bool
 	}{
-		{"unknown", http.StatusNotFound},
-		{"unavailable", http.StatusServiceUnavailable},
+		{"invalid", http.StatusNotFound, false},
+		{uuid.Nil().String(), http.StatusNotFound, false},
+		{strings.ToUpper(testClusterID), http.StatusNotFound, false},
+		{testClusterID, http.StatusNotFound, true},
+		{unavailableID, http.StatusServiceUnavailable, true},
 	} {
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/ingest/"+tc.clusterID+"/kubernetes-audit", nil))
-		if response.Code != tc.status {
-			t.Errorf("cluster %s: status = %d, want %d", tc.clusterID, response.Code, tc.status)
-		}
+		t.Run(tc.clusterID, func(t *testing.T) {
+			checked := false
+			handler := New(Config{IsClusterEnabled: func(_ context.Context, id uuid.UUID) (bool, error) {
+				checked = true
+				if id.String() != tc.clusterID {
+					t.Errorf("checked cluster %s, want %s", id, tc.clusterID)
+				}
+				if id.String() == unavailableID {
+					return false, errors.New("database unavailable")
+				}
+				return false, nil
+			}})
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/ingest/"+tc.clusterID+"/kubernetes-audit", nil))
+			if response.Code != tc.status {
+				t.Errorf("status = %d, want %d", response.Code, tc.status)
+			}
+			if checked != tc.wantCheck {
+				t.Errorf("checked cluster registry = %t, want %t", checked, tc.wantCheck)
+			}
+		})
 	}
 }

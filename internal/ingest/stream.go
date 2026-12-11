@@ -6,7 +6,6 @@ import (
 	"io"
 	"time"
 
-	"github.com/google/uuid"
 	"go.uber.org/zap"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -21,7 +20,7 @@ import (
 )
 
 type BatchAcceptor interface {
-	Accept(context.Context, uuid.UUID, service.Batch) (duplicate bool, err error)
+	Accept(context.Context, service.AgentID, service.Batch) (duplicate bool, err error)
 }
 
 type streamServer struct {
@@ -75,7 +74,7 @@ func (s *streamServer) Stream(stream ingestv1.Ingest_StreamServer) error {
 	}
 }
 
-func (s *streamServer) acceptError(agentID, batchID uuid.UUID, err error) error {
+func (s *streamServer) acceptError(agentID service.AgentID, batchID service.BatchID, err error) error {
 	switch {
 	case errors.Is(err, service.ErrRegistryUnavailable):
 		s.logger.Warn("Agent lookup failed", zap.Stringer("agentId", agentID), zap.Error(secret.RedactError(err)))

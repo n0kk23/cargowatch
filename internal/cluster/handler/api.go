@@ -6,8 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"cargowatch/internal/cluster"
 	"cargowatch/internal/httpx"
@@ -102,9 +101,9 @@ func decodeRequest(w http.ResponseWriter, r *http.Request, dst any) bool {
 func pathID(w http.ResponseWriter, r *http.Request, name string) (uuid.UUID, bool) {
 	raw := r.PathValue(name)
 	id, err := uuid.Parse(raw)
-	if err != nil || id == uuid.Nil || id.String() != raw {
+	if err != nil || id == uuid.Nil() || id.String() != raw {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid "+name)
-		return uuid.Nil, false
+		return uuid.Nil(), false
 	}
 	return id, true
 }

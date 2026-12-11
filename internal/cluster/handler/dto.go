@@ -2,8 +2,7 @@ package handler
 
 import (
 	"time"
-
-	"github.com/google/uuid"
+	"uuid"
 )
 
 type updateClusterRequest struct {

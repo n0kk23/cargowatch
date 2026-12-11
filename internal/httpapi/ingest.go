@@ -4,10 +4,10 @@ import (
 	"context"
 	"net/http"
 	"time"
+	"uuid"
 
 	"github.com/go-chi/chi/v5"
 
-	"cargowatch/internal/event"
 	audithandler "cargowatch/internal/event/audit/handler"
 	deploymenthandler "cargowatch/internal/event/deployment/handler"
 	imagehandler "cargowatch/internal/event/image/handler"
@@ -22,25 +22,26 @@ func registerIngestRoutes(router chi.Router, config Config) {
 		}
 
 		check := config.IsClusterEnabled
-		clusterRoutes.Post("/kubernetes-audit", withIngestCluster(check, func(cluster event.Cluster) http.HandlerFunc {
-			return audithandler.Ingest(config.Audit, cluster)
+		clusterRoutes.Post("/kubernetes-audit", withIngestCluster(check, func(clusterID uuid.UUID) http.HandlerFunc {
+			return audithandler.Ingest(config.Audit, clusterID)
 		}))
-		clusterRoutes.Post("/tetragon", withIngestCluster(check, func(cluster event.Cluster) http.HandlerFunc {
-			return processhandler.Ingest(config.Runtime, cluster, config.Logger)
+		clusterRoutes.Post("/tetragon", withIngestCluster(check, func(clusterID uuid.UUID) http.HandlerFunc {
+			return processhandler.Ingest(config.Runtime, clusterID, config.Logger)
 		}))
-		clusterRoutes.Post("/image-observations", withIngestCluster(check, func(cluster event.Cluster) http.HandlerFunc {
-			return imagehandler.Ingest(config.Images, cluster)
+		clusterRoutes.Post("/image-observations", withIngestCluster(check, func(clusterID uuid.UUID) http.HandlerFunc {
+			return imagehandler.Ingest(config.Images, clusterID)
 		}))
-		clusterRoutes.Post("/deployment-changes", withIngestCluster(check, func(cluster event.Cluster) http.HandlerFunc {
-			return deploymenthandler.Ingest(config.Deployments, cluster)
+		clusterRoutes.Post("/deployment-changes", withIngestCluster(check, func(clusterID uuid.UUID) http.HandlerFunc {
+			return deploymenthandler.Ingest(config.Deployments, clusterID)
 		}))
 	})
 }
 
-func withIngestCluster(check func(context.Context, string) (bool, error), handler func(event.Cluster) http.HandlerFunc) http.HandlerFunc {
+func withIngestCluster(check func(context.Context, uuid.UUID) (bool, error), handler func(uuid.UUID) http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		clusterID := chi.URLParam(r, "cluster_id")
-		if check == nil {
+		rawID := chi.URLParam(r, "cluster_id")
+		clusterID, err := uuid.Parse(rawID)
+		if check == nil || err != nil || clusterID == uuid.Nil() || clusterID.String() != rawID {
 			httpx.WriteError(w, http.StatusNotFound, "cluster not found")
 			return
 		}
@@ -57,6 +58,6 @@ func withIngestCluster(check func(context.Context, string) (bool, error), handle
 			return
 		}
 
-		handler(event.Cluster{ClusterID: clusterID})(w, r)
+		handler(clusterID)(w, r)
 	}
 }

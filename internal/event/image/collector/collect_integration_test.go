@@ -8,13 +8,13 @@ import (
 	"slices"
 	"testing"
 	"time"
+	"uuid"
 
 	"go.uber.org/zap"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
-	eventmodel "cargowatch/internal/event"
 	"cargowatch/internal/event/image"
 	imageservice "cargowatch/internal/event/image/service"
 )
@@ -60,9 +60,9 @@ func TestCollectImagesFromKubernetes(t *testing.T) {
 	client := fake.NewClientset(pod, event)
 	store := &collectStore{observed: make(chan []image.Event, 2)}
 	images := imageservice.New(store)
+	clusterID := uuid.New()
 	ingest := func(ctx context.Context, records []image.Event) error {
-		scope := eventmodel.Cluster{ClusterID: "cluster"}
-		return images.Ingest(ctx, scope, records)
+		return images.Ingest(ctx, clusterID, records)
 	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -82,8 +82,8 @@ func TestCollectImagesFromKubernetes(t *testing.T) {
 		select {
 		case records := <-store.observed:
 			for _, record := range records {
-				if record.ClusterID != "cluster" {
-					t.Errorf("observed cluster %q, want cluster", record.ClusterID)
+				if record.ClusterID != clusterID.String() {
+					t.Errorf("observed cluster %q, want %s", record.ClusterID, clusterID)
 				}
 				if record.PodUID != string(pod.UID) {
 					t.Errorf("observed Pod UID %q, want %q", record.PodUID, pod.UID)

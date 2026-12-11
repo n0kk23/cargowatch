@@ -11,11 +11,11 @@ import (
 	"net/url"
 	"testing"
 	"time"
+	"uuid"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"cargowatch/internal/event"
 	"cargowatch/internal/event/image"
 	"cargowatch/internal/event/image/observation"
 	imageservice "cargowatch/internal/event/image/service"
@@ -86,13 +86,12 @@ func checkImageAudit(
 		return page
 	}
 
-	scope := event.Cluster{ClusterID: clusterID}
 	input := observation.Input{Pod: pod}
 	records, err := input.Normalize()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := images.Ingest(t.Context(), scope, records); err != nil {
+	if err := images.Ingest(t.Context(), uuid.MustParse(clusterID), records); err != nil {
 		t.Fatal(err)
 	}
 	collected := get(url.Values{"pod_uid": {string(pod.UID)}})

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/cilium/tetragon/api/v1/tetragon"
 	"github.com/pressly/goose/v3"
@@ -227,8 +228,8 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		otherEvent.User.Username = "other"
 		otherHandler := New(Config{
 			Audit: auditservice.New(reader),
-			IsClusterEnabled: func(_ context.Context, id string) (bool, error) {
-				return id == otherCluster, nil
+			IsClusterEnabled: func(_ context.Context, id uuid.UUID) (bool, error) {
+				return id.String() == otherCluster, nil
 			},
 		})
 		payload := testpayload.Audit(t, otherEvent)

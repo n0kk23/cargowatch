@@ -18,8 +18,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+	"uuid"
 
-	"github.com/google/uuid"
 	natsgo "github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/testcontainers/testcontainers-go"
@@ -78,7 +78,7 @@ func TestStreamDelivery(t *testing.T) {
 	second := agentScope{
 		cluster: uuid.MustParse("00000000-0000-0000-0002-000000000002"),
 	}
-	registry := testRegistry{uuid.MustParse(firstAgent): first, uuid.MustParse(secondAgent): second}
+	registry := testRegistry{service.AgentID(uuid.MustParse(firstAgent)): first, service.AgentID(uuid.MustParse(secondAgent)): second}
 	replicaA, stopA := startReplica(t, ctx, config, registry, brokerURL)
 	replicaB, _ := startReplica(t, ctx, config, registry, brokerURL)
 	brokerStream, err := client.Stream(ctx, "CARGOWATCH_INGEST_V1")
@@ -150,9 +150,9 @@ type agentScope struct {
 	cluster uuid.UUID
 }
 
-type testRegistry map[uuid.UUID]agentScope
+type testRegistry map[service.AgentID]agentScope
 
-func (r testRegistry) FindEnabledAgentCluster(_ context.Context, id uuid.UUID) (uuid.UUID, error) {
+func (r testRegistry) FindEnabledAgentCluster(_ context.Context, id service.AgentID) (uuid.UUID, error) {
 	scope := r[id]
 	return scope.cluster, nil
 }

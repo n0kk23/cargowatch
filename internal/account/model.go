@@ -3,8 +3,7 @@ package account
 import (
 	"errors"
 	"time"
-
-	"github.com/google/uuid"
+	"uuid"
 )
 
 var ErrSessionNotFound = errors.New("account session not found")

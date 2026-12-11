@@ -3,8 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"cargowatch/internal/event"
 )
@@ -21,9 +20,15 @@ const (
 	DeploymentChange Source = "deployment"
 )
 
+type BatchID uuid.UUID
+
+func (id BatchID) String() string {
+	return uuid.UUID(id).String()
+}
+
 // Batch carries the payload of one supported event source.
 type Batch struct {
-	ID      uuid.UUID
+	ID      BatchID
 	Source  Source
 	Payload []byte
 }
@@ -34,7 +39,7 @@ type AcceptedBatch struct {
 }
 
 func (b Batch) Validate() error {
-	if b.ID == uuid.Nil {
+	if b.ID == (BatchID{}) {
 		return fmt.Errorf("%w: empty batch ID", event.ErrInvalidPayload)
 	}
 	if b.Source != Audit && b.Source != Tetragon && b.Source != DeploymentChange {

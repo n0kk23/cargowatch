@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"uuid"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -47,7 +48,7 @@ type Config struct {
 	Accounts         *accounthandler.Handler
 	Clusters         clusterhandler.Registry
 	RegistryAuth     RegistryAuthMiddleware
-	IsClusterEnabled func(context.Context, string) (bool, error)
+	IsClusterEnabled func(context.Context, uuid.UUID) (bool, error)
 }
 
 func New(config Config) http.Handler {

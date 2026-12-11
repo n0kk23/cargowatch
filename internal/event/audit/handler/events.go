@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"uuid"
 
 	"cargowatch/internal/event"
 	"cargowatch/internal/event/audit"
@@ -12,11 +13,11 @@ import (
 )
 
 type Service interface {
-	Ingest(context.Context, event.Cluster, []audit.Event) error
+	Ingest(context.Context, uuid.UUID, []audit.Event) error
 	List(context.Context, audit.Query) (event.Page[audit.Event, audit.Key], error)
 }
 
-func Ingest(svc Service, cluster event.Cluster) http.HandlerFunc {
+func Ingest(svc Service, clusterID uuid.UUID) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		data := http.MaxBytesReader(w, r.Body, httpx.MaxWebhookBytes)
 		records, err := kubernetes.Read(data)
@@ -29,7 +30,7 @@ func Ingest(svc Service, cluster event.Cluster) http.HandlerFunc {
 			return
 		}
 
-		switch err := svc.Ingest(r.Context(), cluster, records); {
+		switch err := svc.Ingest(r.Context(), clusterID, records); {
 		case err == nil:
 			w.WriteHeader(http.StatusNoContent)
 		case errors.Is(err, event.ErrInvalidPayload):

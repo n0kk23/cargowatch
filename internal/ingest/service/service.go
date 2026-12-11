@@ -5,8 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
-
-	"github.com/google/uuid"
+	"uuid"
 )
 
 var (
@@ -15,8 +14,14 @@ var (
 	ErrBatchUnconfirmed    = errors.New("batch publication unconfirmed")
 )
 
+type AgentID uuid.UUID
+
+func (id AgentID) String() string {
+	return uuid.UUID(id).String()
+}
+
 type AgentRegistry interface {
-	FindEnabledAgentCluster(context.Context, uuid.UUID) (uuid.UUID, error)
+	FindEnabledAgentCluster(context.Context, AgentID) (uuid.UUID, error)
 }
 
 type Broker interface {
@@ -33,7 +38,7 @@ func New(registry AgentRegistry, broker Broker) *Service {
 	return &Service{registry: registry, broker: broker}
 }
 
-func (s *Service) Accept(ctx context.Context, agentID uuid.UUID, batch Batch) (bool, error) {
+func (s *Service) Accept(ctx context.Context, agentID AgentID, batch Batch) (bool, error) {
 	if err := batch.Validate(); err != nil {
 		return false, err
 	}
@@ -45,7 +50,7 @@ func (s *Service) Accept(ctx context.Context, agentID uuid.UUID, batch Batch) (b
 	if err != nil {
 		return false, fmt.Errorf("%w: %w", ErrRegistryUnavailable, err)
 	}
-	if clusterID == uuid.Nil {
+	if clusterID == uuid.Nil() {
 		return false, ErrAgentUnavailable
 	}
 

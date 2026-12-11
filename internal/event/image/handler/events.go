@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"uuid"
 
 	"cargowatch/internal/event"
 	"cargowatch/internal/event/image"
@@ -12,11 +13,11 @@ import (
 )
 
 type Service interface {
-	Ingest(context.Context, event.Cluster, []image.Event) error
+	Ingest(context.Context, uuid.UUID, []image.Event) error
 	List(context.Context, image.Query) (event.Page[image.Event, image.Key], error)
 }
 
-func Ingest(svc Service, cluster event.Cluster) http.HandlerFunc {
+func Ingest(svc Service, clusterID uuid.UUID) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		input, err := observation.Read(http.MaxBytesReader(w, r.Body, httpx.MaxWebhookBytes))
 		if err != nil {
@@ -33,7 +34,7 @@ func Ingest(svc Service, cluster event.Cluster) http.HandlerFunc {
 			return
 		}
 
-		switch err := svc.Ingest(r.Context(), cluster, records); {
+		switch err := svc.Ingest(r.Context(), clusterID, records); {
 		case err == nil:
 			w.WriteHeader(http.StatusNoContent)
 		case errors.Is(err, event.ErrInvalidPayload):

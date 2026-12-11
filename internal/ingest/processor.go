@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"uuid"
 
 	"go.uber.org/zap"
 
@@ -19,15 +20,15 @@ import (
 )
 
 type AuditIngester interface {
-	Ingest(context.Context, event.Cluster, []audit.Event) error
+	Ingest(context.Context, uuid.UUID, []audit.Event) error
 }
 
 type DeploymentIngester interface {
-	Ingest(context.Context, event.Cluster, deployment.Transition) error
+	Ingest(context.Context, uuid.UUID, deployment.Transition) error
 }
 
 type ProcessIngester interface {
-	Ingest(context.Context, event.Cluster, []process.Event) error
+	Ingest(context.Context, uuid.UUID, []process.Event) error
 }
 
 type Processor struct {
@@ -47,7 +48,6 @@ func NewProcessor(audit AuditIngester, deployments DeploymentIngester, processes
 }
 
 func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch) error {
-	cluster := event.Cluster{ClusterID: accepted.ClusterID.String()}
 	payload := bytes.NewReader(accepted.Batch.Payload)
 	switch accepted.Batch.Source {
 	case service.Audit:
@@ -55,7 +55,7 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 		if err != nil {
 			return fmt.Errorf("%w: %w", event.ErrInvalidPayload, err)
 		}
-		return p.audit.Ingest(ctx, cluster, records)
+		return p.audit.Ingest(ctx, accepted.ClusterID, records)
 	case service.Tetragon:
 		batch, err := tetragon.Read(payload, service.MaxPayloadBytes+1)
 		if err != nil {
@@ -64,13 +64,13 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 		if len(batch.Rejected) > 0 && len(batch.Records) == 0 {
 			return event.ErrInvalidPayload
 		}
-		if err := p.processes.Ingest(ctx, cluster, batch.Records); err != nil {
+		if err := p.processes.Ingest(ctx, accepted.ClusterID, batch.Records); err != nil {
 			return err
 		}
 		if len(batch.Rejected) > 0 {
 			p.logger.Warn(
 				"Tetragon batch contained rejected records",
-				zap.String("clusterId", cluster.ClusterID),
+				zap.Stringer("clusterId", accepted.ClusterID),
 				zap.Stringer("batchId", accepted.Batch.ID),
 				zap.Int("accepted", len(batch.Records)),
 				zap.Int("filtered", batch.Filtered),
@@ -89,7 +89,7 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 		if err := decoder.Decode(&trailing); err != io.EOF {
 			return event.ErrInvalidPayload
 		}
-		return p.deployments.Ingest(ctx, cluster, change)
+		return p.deployments.Ingest(ctx, accepted.ClusterID, change)
 	default:
 		return event.ErrInvalidPayload
 	}

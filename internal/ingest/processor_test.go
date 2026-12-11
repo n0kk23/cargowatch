@@ -6,8 +6,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+	"uuid"
 
-	"github.com/google/uuid"
 	"go.uber.org/zap"
 
 	"cargowatch/internal/event"
@@ -57,7 +57,7 @@ func TestProcessDeploymentBatch(t *testing.T) {
 	if err := processor.Process(t.Context(), accepted); err != nil {
 		t.Fatal(err)
 	}
-	if target.calls != 1 || target.cluster.ClusterID != cluster.String() ||
+	if target.calls != 1 || target.clusterID != cluster ||
 		target.change.DeploymentUID != change.DeploymentUID || target.change.Generation != change.Generation ||
 		len(target.change.Changes) != 1 || target.change.Changes[0].Variable != "MODE" {
 		t.Fatalf("unexpected Deployment delivery: %+v", target)
@@ -73,14 +73,14 @@ func TestProcessDeploymentBatch(t *testing.T) {
 }
 
 type deploymentRecorder struct {
-	calls   int
-	cluster event.Cluster
-	change  deployment.Transition
+	calls     int
+	clusterID uuid.UUID
+	change    deployment.Transition
 }
 
-func (r *deploymentRecorder) Ingest(_ context.Context, cluster event.Cluster, change deployment.Transition) error {
+func (r *deploymentRecorder) Ingest(_ context.Context, clusterID uuid.UUID, change deployment.Transition) error {
 	r.calls++
-	r.cluster = cluster
+	r.clusterID = clusterID
 	r.change = change
 	return nil
 }

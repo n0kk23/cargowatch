@@ -3,8 +3,7 @@ package service
 import (
 	"context"
 	"time"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"cargowatch/internal/cluster"
 )
@@ -46,11 +45,6 @@ func (s *Service) SetClusterEnabled(ctx context.Context, clusterID uuid.UUID, en
 	return s.store.SetClusterEnabled(ctx, clusterID, enabled, version)
 }
 
-func (s *Service) IsClusterEnabled(ctx context.Context, rawID string) (bool, error) {
-	id, err := uuid.Parse(rawID)
-	if err != nil || id == uuid.Nil || id.String() != rawID {
-		return false, nil
-	}
-
-	return s.store.IsClusterEnabled(ctx, id)
+func (s *Service) IsClusterEnabled(ctx context.Context, clusterID uuid.UUID) (bool, error) {
+	return s.store.IsClusterEnabled(ctx, clusterID)
 }

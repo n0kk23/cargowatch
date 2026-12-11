@@ -3,8 +3,8 @@ package service
 import (
 	"context"
 	"slices"
-	"strings"
 	"time"
+	"uuid"
 
 	"cargowatch/internal/event"
 	"cargowatch/internal/event/audit"
@@ -23,15 +23,15 @@ func New(store Store) *Service {
 	return &Service{store: store}
 }
 
-func (s *Service) Ingest(ctx context.Context, cluster event.Cluster, events []audit.Event) error {
-	clusterID := strings.TrimSpace(cluster.ClusterID)
-	if clusterID == "" {
+func (s *Service) Ingest(ctx context.Context, clusterID uuid.UUID, events []audit.Event) error {
+	if clusterID == uuid.Nil() {
 		return event.ErrInvalidPayload
 	}
 
+	id := clusterID.String()
 	records := slices.Clone(events)
 	for i := range records {
-		records[i].ClusterID = clusterID
+		records[i].ClusterID = id
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)

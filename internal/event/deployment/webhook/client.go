@@ -9,8 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"time"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"cargowatch/internal/event"
 	"cargowatch/internal/event/deployment"
@@ -25,7 +24,7 @@ type Client struct {
 
 func New(baseURL secret.Secret, clusterID string) (*Client, error) {
 	id, err := uuid.Parse(clusterID)
-	if err != nil || id == uuid.Nil {
+	if err != nil || id == uuid.Nil() {
 		return nil, errors.New("a registered Deployment watcher cluster UUID is required")
 	}
 	base, err := url.Parse(baseURL.Reveal())

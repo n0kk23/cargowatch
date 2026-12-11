@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"uuid"
 
 	"go.uber.org/zap"
 
@@ -14,11 +15,11 @@ import (
 )
 
 type Service interface {
-	Ingest(context.Context, event.Cluster, []process.Event) error
+	Ingest(context.Context, uuid.UUID, []process.Event) error
 	List(context.Context, process.Query) (event.Page[process.Event, process.Key], error)
 }
 
-func Ingest(svc Service, cluster event.Cluster, logger *zap.Logger) http.HandlerFunc {
+func Ingest(svc Service, clusterID uuid.UUID, logger *zap.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		data := http.MaxBytesReader(w, r.Body, httpx.MaxWebhookBytes)
 		batch, err := tetragon.Read(data, httpx.MaxWebhookBytes+1)
@@ -31,7 +32,7 @@ func Ingest(svc Service, cluster event.Cluster, logger *zap.Logger) http.Handler
 			return
 		}
 
-		if err := svc.Ingest(r.Context(), cluster, batch.Records); err != nil {
+		if err := svc.Ingest(r.Context(), clusterID, batch.Records); err != nil {
 			if errors.Is(err, event.ErrInvalidPayload) {
 				httpx.WriteError(w, http.StatusBadRequest, "invalid runtime event scope")
 				return
@@ -44,7 +45,7 @@ func Ingest(svc Service, cluster event.Cluster, logger *zap.Logger) http.Handler
 		if len(result.Rejected) > 0 && logger != nil {
 			logger.Warn(
 				"Tetragon batch contained rejected records",
-				zap.String("clusterId", cluster.ClusterID),
+				zap.Stringer("clusterId", clusterID),
 				zap.Int("accepted", result.Accepted),
 				zap.Int("filtered", result.Filtered),
 				zap.Int("rejected", len(result.Rejected)),

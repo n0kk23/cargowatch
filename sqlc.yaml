@@ -29,3 +29,12 @@ sql:
         out: "internal/postgres/queries"
         sql_package: "database/sql"
         emit_empty_slices: true
+        overrides:
+          - db_type: "uuid"
+            go_type: "uuid.UUID"
+          - db_type: "uuid"
+            nullable: true
+            go_type:
+              import: "uuid"
+              type: "UUID"
+              pointer: true

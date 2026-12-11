@@ -3,8 +3,7 @@ package postgres
 import (
 	"context"
 	"database/sql"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"cargowatch/internal/cluster"
 	"cargowatch/internal/postgres/queries"

@@ -7,8 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"cargowatch/internal/account"
 	accounthandler "cargowatch/internal/account/handler"

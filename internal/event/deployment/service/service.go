@@ -3,8 +3,8 @@ package service
 import (
 	"context"
 	"time"
+	"uuid"
 
-	"github.com/google/uuid"
 	"k8s.io/apimachinery/pkg/util/validation"
 
 	"cargowatch/internal/event"
@@ -24,9 +24,8 @@ func New(store Store) *Service {
 	return &Service{store: store}
 }
 
-func (s *Service) Ingest(ctx context.Context, cluster event.Cluster, change deployment.Transition) error {
-	clusterID, err := uuid.Parse(cluster.ClusterID)
-	if err != nil || !validTransition(change) {
+func (s *Service) Ingest(ctx context.Context, clusterID uuid.UUID, change deployment.Transition) error {
+	if clusterID == uuid.Nil() || !validTransition(change) {
 		return event.ErrInvalidPayload
 	}
 

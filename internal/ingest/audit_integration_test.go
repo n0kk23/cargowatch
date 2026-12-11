@@ -10,9 +10,9 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/cilium/tetragon/api/v1/tetragon"
-	"github.com/google/uuid"
 	natsgo "github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/testcontainers/testcontainers-go"
@@ -81,7 +81,7 @@ func TestConsumeLegacyStream(t *testing.T) {
 	batch := service.AcceptedBatch{
 		ClusterID: uuid.MustParse("00000000-0000-0000-0002-000000000001"),
 		Batch: service.Batch{
-			ID:      uuid.MustParse("00000000-0000-0000-0003-000000000001"),
+			ID:      service.BatchID(uuid.MustParse("00000000-0000-0000-0003-000000000001")),
 			Source:  service.Audit,
 			Payload: []byte(testpayload.Audit(t)),
 		},

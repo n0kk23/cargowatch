@@ -1,6 +1,6 @@
 package handler
 
-import "github.com/google/uuid"
+import "uuid"
 
 type profileResponse struct {
 	ID            uuid.UUID `json:"id"`
