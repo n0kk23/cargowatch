@@ -89,48 +89,6 @@ func isPodPullReference(event corev1.Event) bool {
 		(event.Source.Component == "kubelet" || event.ReportingController == "kubelet")
 }
 
-// PullEvidence projects a kubelet event onto the fields used for image normalization.
-func PullEvidence(event *corev1.Event) (corev1.Event, bool) {
-	ref := event.InvolvedObject
-	if !isPodPullReference(*event) {
-		return corev1.Event{}, false
-	}
-	kind, imageName := pullKind(*event)
-	var message string
-	switch kind {
-	case image.Pulled:
-		message = "Successfully pulled image \"" + imageName + "\""
-	case image.Cached:
-		message = "Container image \"" + imageName + "\" already present on machine"
-	case image.PullFailed:
-		message = "Failed to pull image \"" + imageName + "\""
-	default:
-		return corev1.Event{}, false
-	}
-
-	evidence := corev1.Event{
-		InvolvedObject: corev1.ObjectReference{
-			Kind:            ref.Kind,
-			Namespace:       ref.Namespace,
-			Name:            ref.Name,
-			UID:             ref.UID,
-			FieldPath:       ref.FieldPath,
-			ResourceVersion: ref.ResourceVersion,
-		},
-		Reason:              event.Reason,
-		Message:             message,
-		Source:              event.Source,
-		ReportingController: event.ReportingController,
-		EventTime:           event.EventTime,
-		FirstTimestamp:      event.FirstTimestamp,
-		LastTimestamp:       event.LastTimestamp,
-		Count:               event.Count,
-		Series:              event.Series.DeepCopy(),
-	}
-	evidence.UID, evidence.CreationTimestamp = event.UID, event.CreationTimestamp
-	return evidence, true
-}
-
 func pullKind(event corev1.Event) (image.Kind, string) {
 	prefix, remainder, ok := strings.Cut(event.Message, "\"")
 	reportedImage, suffix, closed := strings.Cut(remainder, "\"")

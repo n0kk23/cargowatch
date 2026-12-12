@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/moby/moby/client"
+	natsgo "github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"go.uber.org/zap"
@@ -36,7 +38,7 @@ func TestJetStreamReadiness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	broker, err := nats.Open(ctx, secret.New(url), secret.Secret{}, zap.NewNop())
+	broker, err := nats.Open(ctx, nats.Config{URL: secret.New(url)}, zap.NewNop())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,4 +88,63 @@ func TestJetStreamReadiness(t *testing.T) {
 	poll(t, recoveryCtx, "broker readiness after reconnect", func() bool {
 		return status("/readyz") == http.StatusOK
 	})
+
+	checkBrokerOverrides(t, ctx, url)
+}
+
+func checkBrokerOverrides(t *testing.T, ctx context.Context, url string) {
+	t.Helper()
+
+	const (
+		streamMaxBytes  = 33_554_432       // bytes of queued telemetry for the test
+		ackWait         = 45 * time.Second // time allowed to acknowledge a test batch
+		duplicateWindow = time.Minute      // time to detect a repeated test batch
+	)
+	// An instance without overrides must be able to reopen the updated resources.
+	brokerURL := secret.New(url)
+	for _, config := range []nats.Config{
+		{
+			URL:             brokerURL,
+			StreamMaxBytes:  streamMaxBytes,
+			ConsumerAckWait: ackWait,
+			DuplicateWindow: duplicateWindow,
+		},
+		{URL: brokerURL},
+	} {
+		broker, err := nats.Open(ctx, config, zap.NewNop())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer broker.Close()
+		if _, err := broker.OpenConsumer(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	conn, err := natsgo.Connect(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	client, err := jetstream.New(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, err := client.Stream(ctx, "CARGOWATCH_INGEST_V1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := stream.CachedInfo().Config.MaxBytes; got != streamMaxBytes {
+		t.Fatalf("stream MaxBytes = %d, want %d", got, streamMaxBytes)
+	}
+	if got := stream.CachedInfo().Config.Duplicates; got != duplicateWindow {
+		t.Fatalf("stream Duplicates = %s, want %s", got, duplicateWindow)
+	}
+	consumer, err := stream.Consumer(ctx, "cargowatch_ingest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := consumer.CachedInfo().Config.AckWait; got != ackWait {
+		t.Fatalf("consumer AckWait = %s, want %s", got, ackWait)
+	}
 }

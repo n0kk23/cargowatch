@@ -1,6 +1,7 @@
 package nats
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -20,20 +21,28 @@ import (
 )
 
 const (
-	consumerName      = "cargowatch_ingest"
-	quarantineStream  = "CARGOWATCH_INGEST_QUARANTINE_V1"
-	quarantineSubject = "cargowatch.ingest-quarantine.v1"
-	retryDelay        = 2 * time.Second
+	consumerName             = "cargowatch_ingest"
+	quarantineStream         = "CARGOWATCH_INGEST_QUARANTINE_V1"
+	quarantineSubject        = "cargowatch.ingest-quarantine.v1"
+	defaultRetryDelay        = 2 * time.Second
+	defaultAckWait           = 30 * time.Second
+	unlimitedDeliveries      = -1
+	pullBufferMessages       = 1
+	quarantineCopiesPerBatch = 1
+	quarantineMaxBytes       = 67_108_864
+	quarantineMaxAge         = 7 * 24 * time.Hour
 )
 
 type Consumer struct {
-	client   jetstream.JetStream
-	stream   jetstream.Stream
-	consumer jetstream.Consumer
+	client         jetstream.JetStream
+	stream         jetstream.Stream
+	consumer       jetstream.Consumer
+	requestTimeout time.Duration
+	retryDelay     time.Duration
 }
 
 func (p *Broker) OpenConsumer(ctx context.Context) (*Consumer, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, p.requestTimeout)
 	defer cancel()
 
 	stream, err := p.client.Stream(ctx, streamName)
@@ -45,25 +54,59 @@ func (p *Broker) OpenConsumer(ctx context.Context) (*Consumer, error) {
 		Subjects:          []string{quarantineSubject + ".*"},
 		Storage:           jetstream.FileStorage,
 		Discard:           jetstream.DiscardOld,
-		MaxMsgsPerSubject: 1,
-		MaxBytes:          67_108_864, // bytes
-		MaxAge:            7 * 24 * time.Hour,
+		MaxMsgsPerSubject: quarantineCopiesPerBatch,
+		MaxBytes:          quarantineMaxBytes,
+		MaxAge:            quarantineMaxAge,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("open ingest quarantine: %w", secret.RedactError(err))
 	}
-	consumer, err := stream.CreateConsumer(ctx, jetstream.ConsumerConfig{
-		Durable:       consumerName,
-		DeliverPolicy: jetstream.DeliverAllPolicy,
-		AckPolicy:     jetstream.AckExplicitPolicy,
-		AckWait:       30 * time.Second,
-		MaxDeliver:    -1,
-	})
+	consumer, err := openDurableConsumer(ctx, stream, p.consumerAckWait)
 	if err != nil {
 		return nil, fmt.Errorf("open ingest consumer: %w", secret.RedactError(err))
 	}
 
-	return &Consumer{client: p.client, stream: stream, consumer: consumer}, nil
+	return &Consumer{
+		client:         p.client,
+		stream:         stream,
+		consumer:       consumer,
+		requestTimeout: p.requestTimeout,
+		retryDelay:     p.retryDelay,
+	}, nil
+}
+
+func openDurableConsumer(ctx context.Context, stream jetstream.Stream, ackWait time.Duration) (jetstream.Consumer, error) {
+	consumer, err := stream.Consumer(ctx, consumerName)
+	if errors.Is(err, jetstream.ErrConsumerNotFound) {
+		return stream.CreateConsumer(ctx, jetstream.ConsumerConfig{
+			Durable:       consumerName,
+			DeliverPolicy: jetstream.DeliverAllPolicy,
+			AckPolicy:     jetstream.AckExplicitPolicy,
+			AckWait:       cmp.Or(ackWait, defaultAckWait),
+			MaxDeliver:    unlimitedDeliveries,
+		})
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	config := consumer.CachedInfo().Config
+	if config.DeliverPolicy != jetstream.DeliverAllPolicy || config.AckPolicy != jetstream.AckExplicitPolicy ||
+		config.MaxDeliver != unlimitedDeliveries || config.FilterSubject != "" || len(config.FilterSubjects) != 0 {
+		return nil, errors.New("incompatible durable consumer delivery policy")
+	}
+	if ackWait == 0 {
+		return consumer, nil
+	}
+	if len(config.BackOff) != 0 {
+		return nil, errors.New("consumer backoff overrides acknowledgment wait")
+	}
+	if config.AckWait == ackWait {
+		return consumer, nil
+	}
+
+	config.AckWait = ackWait
+	return stream.UpdateConsumer(ctx, config)
 }
 
 func (c *Consumer) Check(ctx context.Context) error {
@@ -75,7 +118,7 @@ func (c *Consumer) Check(ctx context.Context) error {
 }
 
 func (c *Consumer) Run(ctx context.Context, process func(context.Context, service.AcceptedBatch) error, logger *zap.Logger) error {
-	messages, err := c.consumer.Messages(jetstream.PullMaxMessages(1), jetstream.WithMessagesErrOnMissingHeartbeat(false))
+	messages, err := c.consumer.Messages(jetstream.PullMaxMessages(pullBufferMessages), jetstream.WithMessagesErrOnMissingHeartbeat(false))
 	if err != nil {
 		return fmt.Errorf("subscribe to ingest stream: %w", secret.RedactError(err))
 	}
@@ -96,7 +139,7 @@ func (c *Consumer) Run(ctx context.Context, process func(context.Context, servic
 		}
 		if err != nil {
 			logger.Warn("Telemetry processing will be retried", zap.Error(secret.RedactError(err)))
-			if err := msg.NakWithDelay(retryDelay); err != nil {
+			if err := msg.NakWithDelay(c.retryDelay); err != nil {
 				logger.Warn("Telemetry retry signal failed", zap.Error(secret.RedactError(err)))
 			}
 		}
@@ -124,7 +167,7 @@ func (c *Consumer) process(ctx context.Context, msg jetstream.Msg, process func(
 		return err
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, c.requestTimeout)
 	defer cancel()
 	if reason != "" {
 		if err := c.quarantine(ctx, msg, meta.Sequence.Stream, reason); err != nil {
