@@ -1,0 +1,22 @@
+# Agent image, including its tag or digest. Build with the agent/ directory as context.
+image: ""
+
+# HTTPS address of the CargoWatch gRPC ingest service, including its port.
+endpoint: ""
+
+# Existing Secret in the release namespace with ca.crt, tls.crt and tls.key.
+# The client certificate URI SAN must be urn:cargowatch:agent:<registered-agent-uuid>.
+tlsSecretName: ""
+
+tetragon:
+  # Use the same directory and filename as the Tetragon Helm release.
+  exportDirectory: /var/log/tetragon
+  exportFilename: tetragon.log
+
+# Reserve this node-local directory for one CargoWatch agent release.
+spoolDirectory: /var/lib/cargowatch-agent/spool
+
+# Further restrict scheduling to the nodes where Tetragon collection is enabled.
+nodeSelector: {}
+tolerations: []
+resources: {}
