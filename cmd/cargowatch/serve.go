@@ -30,6 +30,7 @@ import (
 	"cargowatch/internal/eventstore"
 	"cargowatch/internal/httpapi"
 	"cargowatch/internal/ingest"
+	"cargowatch/internal/ingest/kafka"
 	"cargowatch/internal/ingest/nats"
 	ingestservice "cargowatch/internal/ingest/service"
 	"cargowatch/internal/postgres"
@@ -74,40 +75,9 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		return errors.New("CARGOWATCH_BROKER_URL is required")
 	}
 
-	parsedUrl, err := url.Parse(brokerURL.Reveal())
-	if err != nil || parsedUrl.Host == "" {
+	parsedURL, err := url.Parse(brokerURL.Reveal())
+	if err != nil || parsedURL.Host == "" {
 		return errors.New("invalid broker URL")
-	}
-
-	var (
-		broker   ingestservice.Broker
-		consumer consumer
-	)
-	switch parsedUrl.Scheme {
-	case NatsScheme:
-		natsBroker, err := nats.Open(
-			context.Background(),
-			brokerURL,
-			secret.New(os.Getenv("CARGOWATCH_BROKER_CREDENTIALS")),
-			logger,
-		)
-		if err != nil {
-			return fmt.Errorf("failed to open nats: %w", err)
-		}
-
-		defer natsBroker.Close()
-
-		natsConsumer, err := natsBroker.OpenConsumer(context.Background())
-		if err != nil {
-			return fmt.Errorf("failed to open nats consumer: %w", err)
-		}
-
-		broker = natsBroker
-		consumer = natsConsumer
-	case KafkaScheme:
-		fmt.Println("aa")
-	default:
-		return fmt.Errorf("unsupported broker URL scheme: %s", parsedUrl.Scheme)
 	}
 
 	grpcConfig := ingest.Config{
@@ -159,8 +129,6 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		IsClusterEnabled: clusters.IsClusterEnabled,
 	}
 
-	config.CheckBroker = consumer.Check
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if authEnabled {
@@ -178,6 +146,53 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		config.CheckAccounts = accounts.Check
 	}
 
+	brokerCtx, cancelBroker := context.WithTimeout(ctx, 15*time.Second)
+	defer cancelBroker()
+	var (
+		broker   ingestservice.Broker
+		consumer consumer
+	)
+	switch parsedURL.Scheme {
+	case NatsScheme:
+		natsBroker, err := nats.Open(
+			brokerCtx,
+			brokerURL,
+			secret.New(os.Getenv("CARGOWATCH_BROKER_CREDENTIALS")),
+			logger,
+		)
+		if err != nil {
+			return fmt.Errorf("failed to open nats: %w", err)
+		}
+
+		defer natsBroker.Close()
+
+		natsConsumer, err := natsBroker.OpenConsumer(brokerCtx)
+		if err != nil {
+			return fmt.Errorf("failed to open nats consumer: %w", err)
+		}
+
+		broker = natsBroker
+		consumer = natsConsumer
+	case KafkaScheme:
+		kafkaBroker, err := kafka.Open(brokerCtx, parsedURL.Host)
+		if err != nil {
+			return err
+		}
+		defer kafkaBroker.Close()
+
+		kafkaConsumer, err := kafka.OpenConsumer(brokerCtx, parsedURL.Host)
+		if err != nil {
+			return err
+		}
+		defer kafkaConsumer.Close()
+
+		broker = kafkaBroker
+		consumer = kafkaConsumer
+	default:
+		return fmt.Errorf("unsupported broker URL scheme: %s", parsedURL.Scheme)
+	}
+
+	cancelBroker()
 	config.CheckBroker = consumer.Check
 
 	agents := postgres.NewAgentStore(registryDB)
@@ -185,7 +200,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	if err != nil {
 		return err
 	}
-	
+
 	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db), db, logger)
 	processor := ingest.NewProcessor(audit, deployments, processes, flows, detector, logger)
 	group, groupCtx := errgroup.WithContext(ctx)
