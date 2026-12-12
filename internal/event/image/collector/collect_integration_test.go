@@ -60,7 +60,7 @@ func TestCollectImagesFromKubernetes(t *testing.T) {
 	client := fake.NewClientset(pod, event)
 	store := &collectStore{observed: make(chan []image.Event, 2)}
 	images := imageservice.New(store)
-	clusterID := uuid.New()
+	clusterID := uuid.MustParse("00000000-0000-4000-8000-000000000001")
 	ingest := func(ctx context.Context, records []image.Event) error {
 		return images.Ingest(ctx, clusterID, records)
 	}

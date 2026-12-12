@@ -15,6 +15,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 	"golang.org/x/oauth2"
+	"sigs.k8s.io/randfill"
 
 	"cargowatch/internal/secret"
 )
@@ -54,7 +55,9 @@ const (
 )
 
 func TestClientRetriesDiscoveryAndJWKS(t *testing.T) {
-	key := jose.JSONWebKey{Key: ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)), KeyID: "test-key"}
+	var seed [ed25519.SeedSize]byte
+	randfill.NewWithSeed(2).Fill(&seed)
+	key := jose.JSONWebKey{Key: ed25519.NewKeyFromSeed(seed[:]), KeyID: "test-key"}
 	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.EdDSA, Key: key}, nil)
 	if err != nil {
 		t.Fatal(err)

@@ -4,7 +4,9 @@ package httpapi
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +17,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/randfill"
 
 	"cargowatch/internal/event/image"
 	"cargowatch/internal/event/image/observation"
@@ -33,7 +36,9 @@ func checkImageAudit(
 
 	at := time.Date(2026, 11, 21, 15, 1, 0, 0, time.UTC)
 	const imageRef = "example.test/cargo/demo:1"
-	const imageID = "sha256:demo"
+	var digest [sha256.Size]byte
+	randfill.NewWithSeed(1).Fill(&digest)
+	imageID := "sha256:" + hex.EncodeToString(digest[:])
 	pod := &corev1.Pod{
 		Spec: corev1.PodSpec{
 			NodeName:   "node-a",

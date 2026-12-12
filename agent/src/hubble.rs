@@ -210,17 +210,26 @@ mod tests {
     {
         let mut rng = fastrand::Rng::with_seed(1);
         let id = Uuid::from_u128(rng.u128(1..)).to_string();
+        let observed_at = "2026-12-12T12:00:00.123456789Z";
+        let node = format!("cluster-{:x}/worker-{:x}", rng.u32(..), rng.u32(..));
+        let source_ip = format!("2001:db8:1::{:x}", rng.u16(1..));
+        let destination_ip = format!("2001:db8:2::{:x}", rng.u16(1..));
+        let namespace = format!("namespace-{:x}", rng.u32(..));
+        let pod = format!("pod-{:x}", rng.u32(..));
         let port = rng.u16(1..);
+        let label = format!("k8s:app={:x}", rng.u32(..));
+        let url = format!("https://example.test/{:x}", rng.u32(..));
+
         let mut record = json!({"flow":{
             "uuid":id,
-            "time":"2026-12-12T12:00:00.123456789Z",
-            "node_name":"cluster/worker",
-            "IP":{"source":"2001:db8::1","destination":"2001:db8::2"},
-            "source":{"namespace":"frontend","pod_name":"client","labels":["private"]},
+            "time":observed_at,
+            "node_name":node,
+            "IP":{"source":source_ip,"destination":destination_ip},
+            "source":{"namespace":namespace,"pod_name":pod,"labels":[label]},
             "l4":{"TCP":{"destination_port":port}},
             "verdict":"DROPPED",
             "drop_reason_desc":"POLICY_DENIED",
-            "l7":{"http":{"url":"private"}}
+            "l7":{"http":{"url":url}}
         }});
         let bytes = select(&serde_json::to_vec(&record)?).ok_or("missing flow")?;
         let projected: Value = serde_json::from_slice(&bytes)?;
@@ -228,10 +237,10 @@ mod tests {
             projected,
             json!({
                 "id":id,
-                "observedAt":"2026-12-12T12:00:00.123456789Z",
-                "node":"cluster/worker",
-                "source":{"namespace":"frontend","podName":"client","ip":"2001:db8::1","port":null},
-                "destination":{"namespace":null,"podName":null,"ip":"2001:db8::2","port":port},
+                "observedAt":observed_at,
+                "node":node,
+                "source":{"namespace":namespace,"podName":pod,"ip":source_ip,"port":null},
+                "destination":{"namespace":null,"podName":null,"ip":destination_ip,"port":port},
                 "protocol":"tcp","verdict":"DROPPED","dropReason":"POLICY_DENIED"
             })
         );

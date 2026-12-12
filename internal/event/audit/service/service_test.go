@@ -13,7 +13,7 @@ import (
 func TestIngestBindsRegisteredScope(t *testing.T) {
 	store := &auditStore{}
 	svc := New(store)
-	clusterID := uuid.New()
+	clusterID := uuid.MustParse("00000000-0000-4000-8000-000000000001")
 	events := []audit.Event{{AuditID: "request", ClusterID: "foreign"}}
 
 	if err := svc.Ingest(t.Context(), clusterID, events); err != nil {

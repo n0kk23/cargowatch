@@ -346,7 +346,7 @@ func (ca testCA) client(t *testing.T, serial int64, agent string) *tls.Certifica
 
 func fixtureKey(index byte) ed25519.PrivateKey {
 	var seed [ed25519.SeedSize]byte
-	seed[0] = index
+	randfill.NewWithSeed(int64(index)).Fill(&seed)
 	return ed25519.NewKeyFromSeed(seed[:])
 }
 
