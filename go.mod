@@ -7,6 +7,7 @@ exclude github.com/cilium/tetragon v0.0.0-00010101000000-000000000000
 
 require (
 	github.com/ClickHouse/clickhouse-go/v2 v2.52.0
+	github.com/caarlos0/env/v11 v11.4.1
 	github.com/cilium/tetragon/api v1.8.0
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/go-chi/chi/v5 v5.5.0

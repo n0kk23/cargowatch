@@ -172,7 +172,7 @@ func (r testRegistry) FindEnabledAgentCluster(_ context.Context, id service.Agen
 func startReplica(t *testing.T, ctx context.Context, config Config, registry service.AgentRegistry, brokerURL string) (string, func()) {
 	t.Helper()
 
-	broker, err := nats.Open(ctx, secret.New(brokerURL), secret.Secret{}, zap.NewNop())
+	broker, err := nats.Open(ctx, nats.Config{URL: secret.New(brokerURL)}, zap.NewNop())
 	if err != nil {
 		t.Fatal(err)
 	}

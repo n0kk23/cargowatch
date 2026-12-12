@@ -31,7 +31,6 @@ import (
 	"cargowatch/internal/ingest/nats"
 	ingestservice "cargowatch/internal/ingest/service"
 	"cargowatch/internal/postgres"
-	"cargowatch/internal/secret"
 )
 
 func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
@@ -46,32 +45,22 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		return errors.New("usage: cargowatch [-listen ADDRESS]")
 	}
 
-	authEnabled := true
-	if value, ok := os.LookupEnv("CARGOWATCH_AUTH_ENABLED"); ok {
-		switch value {
-		case "true":
-		case "false":
-			authEnabled = false
-		default:
-			return errors.New("CARGOWATCH_AUTH_ENABLED must be true or false")
-		}
+	envConfig, err := readEnv[serveEnv]()
+	if err != nil {
+		return err
 	}
-
-	brokerURL := secret.New(os.Getenv("CARGOWATCH_BROKER_URL"))
-	if brokerURL.IsEmpty() {
-		return errors.New("CARGOWATCH_BROKER_URL is required")
+	if envConfig.AuthEnabled != "true" && envConfig.AuthEnabled != "false" {
+		return errors.New("CARGOWATCH_AUTH_ENABLED must be true or false")
+	}
+	brokerConfig, err := envConfig.Broker.brokerConfig()
+	if err != nil {
+		return err
 	}
 	grpcConfig := ingest.Config{
-		Address:         os.Getenv("CARGOWATCH_GRPC_ADDR"),
-		CertificatePath: os.Getenv("CARGOWATCH_GRPC_CERT"),
-		KeyPath:         secret.New(os.Getenv("CARGOWATCH_GRPC_KEY")),
-		ClientCAPath:    os.Getenv("CARGOWATCH_GRPC_CLIENT_CA"),
-	}
-	if grpcConfig.Address == "" {
-		return errors.New("CARGOWATCH_GRPC_ADDR is required")
-	}
-	if grpcConfig.CertificatePath == "" || grpcConfig.KeyPath.IsEmpty() || grpcConfig.ClientCAPath == "" {
-		return errors.New("CARGOWATCH_GRPC_CERT, CARGOWATCH_GRPC_KEY and CARGOWATCH_GRPC_CLIENT_CA are required")
+		Address:         envConfig.GRPC.Address,
+		CertificatePath: envConfig.GRPC.CertificatePath,
+		KeyPath:         envConfig.GRPC.KeyPath.Secret,
+		ClientCAPath:    envConfig.GRPC.ClientCAPath,
 	}
 
 	engine, err := detection.Compile(detection.BuiltinRules())
@@ -79,7 +68,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		return err
 	}
 
-	db, err := eventstore.Open(secret.New(os.Getenv("CARGOWATCH_CLICKHOUSE_DSN")))
+	db, err := eventstore.Open(envConfig.Database.ClickHouseDSN.Secret)
 	if err != nil {
 		return err
 	}
@@ -89,7 +78,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	deployments := deploymentservice.New(db)
 	processes := processservice.New(db)
 	flows := flowservice.New(db)
-	registryDB, err := postgres.Open(secret.New(os.Getenv("CARGOWATCH_POSTGRES_DSN")))
+	registryDB, err := postgres.Open(envConfig.Database.PostgresDSN.Secret)
 	if err != nil {
 		return err
 	}
@@ -112,12 +101,12 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if authEnabled {
+	if envConfig.AuthEnabled == "true" {
 		provider, secure, err := keycloak.New(ctx, keycloak.Config{
-			Issuer:       os.Getenv("CARGOWATCH_OIDC_ISSUER"),
-			ClientID:     os.Getenv("CARGOWATCH_OIDC_CLIENT_ID"),
-			ClientSecret: secret.New(os.Getenv("CARGOWATCH_OIDC_CLIENT_SECRET")),
-			PublicURL:    os.Getenv("CARGOWATCH_PUBLIC_URL"),
+			Issuer:       envConfig.OIDC.Issuer,
+			ClientID:     envConfig.OIDC.ClientID,
+			ClientSecret: envConfig.OIDC.ClientSecret.Secret,
+			PublicURL:    envConfig.OIDC.PublicURL,
 		}, accounthandler.CallbackPath)
 		if err != nil {
 			return err
@@ -127,7 +116,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		config.CheckAccounts = accounts.Check
 	}
 
-	broker, err := nats.Open(ctx, brokerURL, secret.New(os.Getenv("CARGOWATCH_BROKER_CREDENTIALS")), logger)
+	broker, err := nats.Open(ctx, brokerConfig, logger)
 	if err != nil {
 		return err
 	}

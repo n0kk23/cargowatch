@@ -78,7 +78,7 @@ func TestConsumeLegacyStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	broker, err := nats.Open(ctx, secret.New(url), secret.Secret{}, zap.NewNop())
+	broker, err := nats.Open(ctx, nats.Config{URL: secret.New(url)}, zap.NewNop())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func checkAuditPersistence(
 	processes := processservice.New(db)
 	flows := flowservice.New(db)
 	processor := NewProcessor(auditservice.New(db), deploymentservice.New(db), processes, flows, detector, zap.NewNop())
-	broker, err := nats.Open(ctx, secret.New(brokerURL), secret.Secret{}, zap.NewNop())
+	broker, err := nats.Open(ctx, nats.Config{URL: secret.New(brokerURL)}, zap.NewNop())
 	if err != nil {
 		t.Fatal(err)
 	}

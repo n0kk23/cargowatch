@@ -1,6 +1,7 @@
 package nats
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,64 +19,111 @@ import (
 )
 
 const (
-	streamName      = "CARGOWATCH_INGEST_V1"
-	subjectPrefix   = "cargowatch.ingest.v1."
-	streamSubject   = subjectPrefix + "*.*"
-	duplicateWindow = 2 * time.Minute
+	streamName             = "CARGOWATCH_INGEST_V1"
+	subjectPrefix          = "cargowatch.ingest.v1."
+	streamSubject          = subjectPrefix + "*.*"
+	defaultDuplicateWindow = 2 * time.Minute
+	defaultConnectTimeout  = 5 * time.Second
+	defaultRequestTimeout  = 5 * time.Second
+	unlimitedReconnects    = -1
+	defaultStreamMaxBytes  = 1_073_741_824
+	minStreamMaxBytes      = 1_048_576
 )
 
-type Broker struct {
-	connection *natsgo.Conn
-	client     jetstream.JetStream
+type Config struct {
+	URL             secret.Secret
+	CredentialsPath secret.Secret
+	StreamMaxBytes  int64
+	ConsumerAckWait time.Duration
+	DuplicateWindow time.Duration
+	ConnectTimeout  time.Duration
+	RequestTimeout  time.Duration
+	MaxReconnects   *int
+	RetryDelay      time.Duration
 }
 
-func Open(ctx context.Context, url, credentialsPath secret.Secret, logger *zap.Logger) (*Broker, error) {
+type Broker struct {
+	connection      *natsgo.Conn
+	client          jetstream.JetStream
+	consumerAckWait time.Duration
+	requestTimeout  time.Duration
+	retryDelay      time.Duration
+}
+
+func Open(ctx context.Context, config Config, logger *zap.Logger) (*Broker, error) {
+	if config.StreamMaxBytes != 0 && config.StreamMaxBytes < minStreamMaxBytes {
+		return nil, fmt.Errorf("broker stream limit must be at least %d bytes", minStreamMaxBytes)
+	}
+	if config.DuplicateWindow < 0 || config.ConnectTimeout < 0 || config.RequestTimeout < 0 ||
+		config.ConsumerAckWait < 0 || config.RetryDelay < 0 {
+		return nil, errors.New("broker durations cannot be negative")
+	}
+	if config.MaxReconnects != nil && *config.MaxReconnects < unlimitedReconnects {
+		return nil, errors.New("broker reconnect limit must be -1 or nonnegative")
+	}
+
+	connectTimeout := cmp.Or(config.ConnectTimeout, defaultConnectTimeout)
+	requestTimeout := cmp.Or(config.RequestTimeout, defaultRequestTimeout)
+	retryDelay := cmp.Or(config.RetryDelay, defaultRetryDelay)
 	options := []natsgo.Option{
-		natsgo.Timeout(5 * time.Second),
-		natsgo.MaxReconnects(-1),
+		natsgo.Timeout(connectTimeout),
 		natsgo.ErrorHandler(func(_ *natsgo.Conn, _ *natsgo.Subscription, err error) {
 			logger.Warn("NATS asynchronous error", zap.Error(secret.RedactError(err)))
 		}),
 	}
-	if !credentialsPath.IsEmpty() {
-		options = append(options, natsgo.UserCredentials(credentialsPath.Reveal()))
+	switch {
+	case config.MaxReconnects == nil:
+		options = append(options, natsgo.MaxReconnects(unlimitedReconnects))
+	case *config.MaxReconnects == 0:
+		options = append(options, natsgo.NoReconnect())
+	default:
+		options = append(options, natsgo.MaxReconnects(*config.MaxReconnects))
 	}
-	conn, err := natsgo.Connect(url.Reveal(), options...)
+	if !config.CredentialsPath.IsEmpty() {
+		options = append(options, natsgo.UserCredentials(config.CredentialsPath.Reveal()))
+	}
+	conn, err := natsgo.Connect(config.URL.Reveal(), options...)
 	if err != nil {
 		return nil, fmt.Errorf("connect ingest to NATS: %w", secret.RedactError(err))
 	}
-	client, err := jetstream.New(conn)
+	client, err := jetstream.New(conn, jetstream.WithDefaultTimeout(requestTimeout))
 	if err != nil {
 		conn.Close()
 		return nil, err
 	}
-	if err := prepareStream(ctx, client); err != nil {
+	setup, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	if err := prepareStream(setup, client, config.StreamMaxBytes, config.DuplicateWindow); err != nil {
 		conn.Close()
 		return nil, err
 	}
-	return &Broker{connection: conn, client: client}, nil
+	return &Broker{
+		connection:      conn,
+		client:          client,
+		consumerAckWait: config.ConsumerAckWait,
+		requestTimeout:  requestTimeout,
+		retryDelay:      retryDelay,
+	}, nil
 }
 
-func prepareStream(ctx context.Context, client jetstream.JetStream) error {
-	check, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-
-	stream, err := client.Stream(check, streamName)
+func prepareStream(ctx context.Context, client jetstream.JetStream, maxBytes int64, duplicateWindow time.Duration) error {
+	stream, err := client.Stream(ctx, streamName)
 	if errors.Is(err, jetstream.ErrStreamNotFound) {
-		stream, err = client.CreateStream(check, jetstream.StreamConfig{
+		stream, err = client.CreateStream(ctx, jetstream.StreamConfig{
 			Name:       streamName,
 			Subjects:   []string{streamSubject},
 			Retention:  jetstream.WorkQueuePolicy,
 			Storage:    jetstream.FileStorage,
 			Discard:    jetstream.DiscardNew,
-			MaxBytes:   1_073_741_824, // bytes
-			Duplicates: duplicateWindow,
+			MaxBytes:   cmp.Or(maxBytes, defaultStreamMaxBytes),
+			Duplicates: cmp.Or(duplicateWindow, defaultDuplicateWindow),
 		})
 	}
 	if err != nil {
 		return fmt.Errorf("open JetStream stream %s: %w", streamName, secret.RedactError(err))
 	}
-	config := stream.CachedInfo().Config
+	info := stream.CachedInfo()
+	config := info.Config
 	switch {
 	case config.NoAck:
 		return fmt.Errorf("JetStream stream %s requires acknowledgments", streamName)
@@ -83,11 +131,26 @@ func prepareStream(ctx context.Context, client jetstream.JetStream) error {
 		return fmt.Errorf("JetStream stream %s requires file storage", streamName)
 	case !slices.Contains(config.Subjects, streamSubject):
 		return fmt.Errorf("JetStream stream %s requires subject %s", streamName, streamSubject)
-	case config.Duplicates < duplicateWindow:
-		return fmt.Errorf("JetStream stream %s requires a duplicate window of at least %s", streamName, duplicateWindow)
+	case config.Duplicates <= 0 && duplicateWindow == 0:
+		return fmt.Errorf("JetStream stream %s requires a positive duplicate window", streamName)
 	case config.Retention != jetstream.WorkQueuePolicy &&
 		(config.Retention != jetstream.LimitsPolicy || config.DenyDelete):
 		return fmt.Errorf("JetStream stream %s requires WorkQueue or Limits with message deletion", streamName)
+	}
+
+	if maxBytes != 0 && config.MaxBytes != maxBytes {
+		if uint64(maxBytes) < info.State.Bytes {
+			return fmt.Errorf("JetStream stream %s already holds %d bytes, above the requested limit of %d bytes", streamName, info.State.Bytes, maxBytes)
+		}
+		config.MaxBytes = maxBytes
+	}
+	if duplicateWindow != 0 {
+		config.Duplicates = duplicateWindow
+	}
+	if config.MaxBytes != info.Config.MaxBytes || config.Duplicates != info.Config.Duplicates {
+		if _, err := client.UpdateStream(ctx, config); err != nil {
+			return fmt.Errorf("update JetStream stream: %w", secret.RedactError(err))
+		}
 	}
 
 	return nil
