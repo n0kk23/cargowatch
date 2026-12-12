@@ -38,8 +38,8 @@ type FlowIngester interface {
 }
 
 type Detector interface {
-	DetectAudit(context.Context, uuid.UUID, []audit.Event)
-	DetectProcess(context.Context, uuid.UUID, []process.Event)
+	DetectAudit(context.Context, uuid.UUID, []audit.Event) error
+	DetectProcess(context.Context, uuid.UUID, []process.Event) error
 }
 
 type Processor struct {
@@ -73,8 +73,9 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 		if err := p.audit.Ingest(ctx, accepted.ClusterID, records); err != nil {
 			return err
 		}
-		p.detector.DetectAudit(ctx, accepted.ClusterID, records)
-		return nil
+		// Detection reads persisted events. On failure the broker retries the
+		// batch, whose events and alerts retain their ClickHouse keys.
+		return p.detector.DetectAudit(ctx, accepted.ClusterID, records)
 	case service.Tetragon:
 		batch, err := tetragon.Read(payload, service.MaxPayloadBytes+1)
 		if err != nil {
@@ -86,7 +87,9 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 		if err := p.processes.Ingest(ctx, accepted.ClusterID, batch.Records); err != nil {
 			return err
 		}
-		p.detector.DetectProcess(ctx, accepted.ClusterID, batch.Records)
+		if err := p.detector.DetectProcess(ctx, accepted.ClusterID, batch.Records); err != nil {
+			return err
+		}
 		if len(batch.Rejected) > 0 {
 			p.logger.Warn(
 				"Tetragon batch contained rejected records",

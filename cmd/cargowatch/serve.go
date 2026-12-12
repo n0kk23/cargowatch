@@ -105,7 +105,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		return err
 	}
 
-	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db), db, logger)
+	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db), db, settings.DetectionTimeout, logger)
 	processor := ingest.NewProcessor(audit, deployments, processes, flows, detector, logger)
 	group, groupCtx := errgroup.WithContext(ctx)
 	logger.Info("Starting CargoWatch gRPC ingest", zap.String("address", settings.GRPC.Address))

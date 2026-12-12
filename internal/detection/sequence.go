@@ -3,6 +3,7 @@ package detection
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"go.uber.org/zap"
 
@@ -18,17 +19,20 @@ type SequenceMatcher interface {
 	MatchSequences(context.Context, string, []audit.Event, []process.Event) ([]exec.Sequence, error)
 }
 
-func (s *Service) detectSequences(ctx context.Context, clusterID string, audits []audit.Event, processes []process.Event) {
-	ctx, cancel := context.WithTimeout(ctx, batchTimeout)
+func (s *Service) detectSequences(ctx context.Context, clusterID string, audits []audit.Event, processes []process.Event) error {
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 
 	if err := s.storeSequences(ctx, clusterID, audits, processes); err != nil {
+		err = secret.RedactError(err)
 		s.logger.Warn(
 			"Exec sequence alerts could not be updated",
 			zap.String("clusterId", clusterID),
-			zap.Error(secret.RedactError(err)),
+			zap.Error(err),
 		)
+		return fmt.Errorf("update exec sequence alerts: %w", err)
 	}
+	return nil
 }
 
 func (s *Service) storeSequences(ctx context.Context, clusterID string, audits []audit.Event, processes []process.Event) error {

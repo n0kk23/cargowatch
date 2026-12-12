@@ -1,8 +1,10 @@
 package detection
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 	"uuid"
 
@@ -13,8 +15,8 @@ import (
 	"cargowatch/internal/secret"
 )
 
-// batchTimeout limits detection and alert persistence for one telemetry batch.
-const batchTimeout = 3 * time.Second
+// Each detection stage gets this default time budget per batch.
+const defaultBatchTimeout = 3 * time.Second
 
 type AlertStore interface {
 	InsertAlerts(context.Context, []Alert) error
@@ -24,34 +26,44 @@ type Service struct {
 	engine    *Engine
 	sequences SequenceMatcher
 	store     AlertStore
+	timeout   time.Duration
 	logger    *zap.Logger
 }
 
-func NewService(engine *Engine, sequences SequenceMatcher, store AlertStore, logger *zap.Logger) *Service {
+func NewService(engine *Engine, sequences SequenceMatcher, store AlertStore, timeout time.Duration, logger *zap.Logger) *Service {
 	return &Service{
 		engine:    engine,
 		sequences: sequences,
 		store:     store,
+		timeout:   cmp.Or(timeout, defaultBatchTimeout),
 		logger:    logger,
 	}
 }
 
-func (s *Service) DetectAudit(ctx context.Context, clusterID uuid.UUID, records []audit.Event) {
-	collect(ctx, s, KubernetesAudit, clusterID.String(), records, func(cluster string, record audit.Event) (int64, []Match[audit.Key], error) {
+func (s *Service) DetectAudit(ctx context.Context, clusterID uuid.UUID, records []audit.Event) error {
+	cluster := clusterID.String()
+	err := collect(ctx, s, KubernetesAudit, cluster, records, func(cluster string, record audit.Event) (int64, []Match[audit.Key], error) {
 		record.ClusterID = cluster
 		matches, err := s.engine.MatchAudit(record)
 		return record.CursorKey().RequestedUS, matches, err
 	})
-	s.detectSequences(ctx, clusterID.String(), records, nil)
+	if err != nil {
+		return err
+	}
+	return s.detectSequences(ctx, cluster, records, nil)
 }
 
-func (s *Service) DetectProcess(ctx context.Context, clusterID uuid.UUID, records []process.Event) {
-	collect(ctx, s, Tetragon, clusterID.String(), records, func(cluster string, record process.Event) (int64, []Match[process.Key], error) {
+func (s *Service) DetectProcess(ctx context.Context, clusterID uuid.UUID, records []process.Event) error {
+	cluster := clusterID.String()
+	err := collect(ctx, s, Tetragon, cluster, records, func(cluster string, record process.Event) (int64, []Match[process.Key], error) {
 		record.ClusterID = cluster
 		matches, err := s.engine.MatchProcess(record)
 		return record.CursorKey().OccurredUS, matches, err
 	})
-	s.detectSequences(ctx, clusterID.String(), nil, records)
+	if err != nil {
+		return err
+	}
+	return s.detectSequences(ctx, cluster, nil, records)
 }
 
 func collect[E audit.Event | process.Event, K audit.Key | process.Key](
@@ -61,8 +73,8 @@ func collect[E audit.Event | process.Event, K audit.Key | process.Key](
 	clusterID string,
 	records []E,
 	match func(string, E) (int64, []Match[K], error),
-) {
-	ctx, cancel := context.WithTimeout(ctx, batchTimeout)
+) error {
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 
 	var alerts []Alert
@@ -99,26 +111,29 @@ func collect[E audit.Event | process.Event, K audit.Key | process.Key](
 			zap.Int("failures", failed),
 		)
 	}
-	if ctx.Err() != nil {
+	if err := ctx.Err(); err != nil {
 		s.logger.Warn(
 			"Detection interrupted",
 			zap.String("source", string(source)),
 			zap.String("clusterId", clusterID),
-			zap.Error(ctx.Err()),
+			zap.Error(err),
 		)
-		return
+		return fmt.Errorf("evaluate detection rules: %w", err)
 	}
 	if len(alerts) == 0 {
-		return
+		return nil
 	}
 
 	if err := s.store.InsertAlerts(ctx, alerts); err != nil {
+		err = secret.RedactError(err)
 		s.logger.Warn(
 			"Detection alerts could not be stored",
 			zap.String("source", string(source)),
 			zap.String("clusterId", clusterID),
 			zap.Int("alerts", len(alerts)),
-			zap.Error(secret.RedactError(err)),
+			zap.Error(err),
 		)
+		return fmt.Errorf("persist detection alerts: %w", err)
 	}
+	return nil
 }

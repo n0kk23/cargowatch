@@ -3,24 +3,27 @@ package config
 import (
 	"errors"
 	"net"
+	"time"
 
 	"cargowatch/internal/account/keycloak"
 	"cargowatch/internal/ingest"
 )
 
 type Server struct {
-	Database Database
-	Broker   Broker
-	GRPC     ingest.Config
-	OIDC     *keycloak.Config
+	Database         Database
+	Broker           Broker
+	GRPC             ingest.Config
+	OIDC             *keycloak.Config
+	DetectionTimeout time.Duration
 }
 
 type serverEnv struct {
-	Database    databaseEnv
-	Broker      brokerEnv
-	GRPC        grpcEnv
-	OIDC        oidcEnv
-	AuthEnabled string `env:"CARGOWATCH_AUTH_ENABLED" envDefault:"true"`
+	Database         databaseEnv
+	Broker           brokerEnv
+	GRPC             grpcEnv
+	OIDC             oidcEnv
+	AuthEnabled      string           `env:"CARGOWATCH_AUTH_ENABLED" envDefault:"true"`
+	DetectionTimeout positiveDuration `env:"CARGOWATCH_DETECTION_BATCH_TIMEOUT"`
 }
 
 type grpcEnv struct {
@@ -73,6 +76,7 @@ func (settings serverEnv) config() (Server, error) {
 			KeyPath:         settings.GRPC.KeyPath.Secret,
 			ClientCAPath:    settings.GRPC.ClientCAPath,
 		},
-		OIDC: oidc,
+		OIDC:             oidc,
+		DetectionTimeout: time.Duration(settings.DetectionTimeout),
 	}, nil
 }

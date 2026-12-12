@@ -181,7 +181,7 @@ func checkAuditPersistence(
 		t.Fatal(err)
 	}
 	core, logs := observer.New(zap.WarnLevel)
-	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db), db, zap.New(core))
+	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db), db, 0, zap.New(core))
 	processes := processservice.New(db)
 	flows := flowservice.New(db)
 	processor := NewProcessor(auditservice.New(db), deploymentservice.New(db), processes, flows, detector, zap.NewNop())
@@ -362,7 +362,7 @@ func checkAuditPersistence(
 	}
 	checkExecSequences(t, ctx, stream, sender, other, alertQueries, first.cluster.String())
 
-	if _, err := alertDB.ExecContext(ctx, "DROP TABLE cargowatch_detection_alerts"); err != nil {
+	if _, err := alertDB.ExecContext(ctx, "RENAME TABLE cargowatch_detection_alerts TO offline_detection_alerts"); err != nil {
 		t.Fatal(err)
 	}
 	const failedAlertAuditID = "audit-with-unavailable-alerts"
@@ -373,16 +373,49 @@ func checkAuditPersistence(
 		Payload: []byte(testpayload.Audit(t, execAuditEvent(failedAlertAuditID, at))),
 	}
 	checkReceipt(t, sender, failedAlert, false)
-	waitForStreamMessages(t, ctx, stream, 0)
-	page, err := auditservice.New(db).List(ctx, audit.Query{ClusterID: first.cluster.String(), Limit: 1})
+	poll(t, ctx, "first alert write failure", func() bool {
+		return logs.FilterMessage("Detection alerts could not be stored").Len() > 0
+	})
+	waitForStreamMessages(t, ctx, stream, 1)
+	audits := auditservice.New(db)
+	page, err := audits.List(ctx, audit.Query{ClusterID: first.cluster.String(), Limit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(page.Items) != 1 || page.Items[0].AuditID != failedAlertAuditID {
 		t.Fatalf("audit event was lost after an alert write failure: %+v", page.Items)
 	}
-	if logs.FilterMessage("Detection alerts could not be stored").Len() != 1 {
-		t.Fatal("expected one logged alert storage failure")
+	if _, err := alertDB.ExecContext(ctx, "RENAME TABLE offline_detection_alerts TO cargowatch_detection_alerts"); err != nil {
+		t.Fatal(err)
+	}
+	waitForStreamMessages(t, ctx, stream, 0)
+
+	// The agent sent the batch once. JetStream retried it after the alert table recovered.
+	recovered, err := alertQueries.ListDetectionAlerts(ctx, queries.ListDetectionAlertsParams{ArgRule: "accepted-pods-exec"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recoveredKey := page.Items[0].CursorKey()
+	matches := 0
+	for _, alert := range recovered {
+		var key audit.Key
+		if err := json.Unmarshal([]byte(alert.EventKey), &key); err != nil {
+			t.Fatal(err)
+		}
+		if key == recoveredKey && alert.ClusterID == first.cluster.String() {
+			matches++
+		}
+	}
+	if matches != 1 {
+		t.Fatalf("got %d alerts for the retried event, want 1", matches)
+	}
+	page, err = audits.List(ctx, audit.Query{ClusterID: first.cluster.String(), Limit: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 2 || page.Items[0].CursorKey() != recoveredKey ||
+		page.Items[1].AuditID == failedAlertAuditID {
+		t.Fatalf("retried event was missing or duplicated: %+v", page.Items)
 	}
 }
 
