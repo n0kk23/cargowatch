@@ -8,7 +8,14 @@ endpoint: ""
 # The client certificate URI SAN must be urn:cargowatch:agent:<registered-agent-uuid>.
 tlsSecretName: ""
 
+hubble:
+  # Enable after configuring the Cilium static exporter with cilium-hubble-values.yaml.
+  enabled: false
+  exportDirectory: /var/run/cilium/hubble
+  exportFilename: events.log
+
 tetragon:
+  enabled: true
   # Use the same directory and filename as the Tetragon Helm release.
   exportDirectory: /var/log/tetragon
   exportFilename: tetragon.log

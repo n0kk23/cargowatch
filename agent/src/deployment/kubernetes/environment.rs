@@ -141,9 +141,8 @@ impl Environment {
             changes.push(Change {
                 container: key.name.clone(),
                 init: key.init,
-                field: Field::Env {
-                    variable: variable.clone(),
-                },
+                field: Field::Env,
+                variable: Some(variable.clone()),
                 kind: ChangeKind::between(before, after),
                 before: references(before),
                 after: references(after),
@@ -155,16 +154,17 @@ impl Environment {
                 container: key.name.clone(),
                 init: key.init,
                 field: Field::EnvFrom,
+                variable: None,
                 kind: ChangeKind::between(&self.sources, &current.sources),
-                before: self.sources.clone(),
-                after: current.sources.clone(),
+                before: (!self.sources.is_empty()).then(|| self.sources.clone()),
+                after: (!current.sources.is_empty()).then(|| current.sources.clone()),
             });
         }
     }
 }
 
-fn references(values: &[EnvValue]) -> Vec<Reference> {
-    values
+fn references(values: &[EnvValue]) -> Option<Vec<Reference>> {
+    let references: Vec<_> = values
         .iter()
         .filter_map(|value| {
             let source = value.source.as_ref()?;
@@ -187,7 +187,8 @@ fn references(values: &[EnvValue]) -> Vec<Reference> {
                 })
             }
         })
-        .collect()
+        .collect();
+    (!references.is_empty()).then_some(references)
 }
 
 fn env_from_reference(source: EnvFromSource) -> Option<Reference> {
@@ -267,10 +268,11 @@ mod tests {
                 "previousGeneration": 1,
                 "generation": 2,
                 "changes": [
-                    {"container": app_name, "init": false, "field": "env", "variable": "LITERAL", "kind": "modified"},
-                    {"container": app_name, "init": false, "field": "env", "variable": "TOKEN", "kind": "added",
+                    {"container": app_name, "init": false, "field": "env", "variable": "LITERAL", "kind": "modified",
+                     "before": null, "after": null},
+                    {"container": app_name, "init": false, "field": "env", "variable": "TOKEN", "kind": "added", "before": null,
                      "after": [{"kind": "secret", "name": credentials, "key": "token", "prefix": null, "optional": true}]},
-                    {"container": setup_name, "init": true, "field": "envFrom", "kind": "removed",
+                    {"container": setup_name, "init": true, "field": "envFrom", "variable": null, "kind": "removed", "after": null,
                      "before": [{"kind": "configMap", "name": "settings", "key": null, "prefix": "SETUP_", "optional": false}]}
                 ]
             })

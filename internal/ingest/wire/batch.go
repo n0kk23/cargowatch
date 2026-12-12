@@ -18,6 +18,8 @@ func DecodeBatch(message *ingestv1.Batch) (service.Batch, error) {
 	switch message.GetSource() {
 	case ingestv1.Source_SOURCE_KUBERNETES_AUDIT:
 		source = service.Audit
+	case ingestv1.Source_SOURCE_CILIUM_HUBBLE:
+		source = service.Hubble
 	case ingestv1.Source_SOURCE_TETRAGON:
 		source = service.Tetragon
 	case ingestv1.Source_SOURCE_KUBERNETES_DEPLOYMENT_CHANGE:
@@ -50,6 +52,8 @@ func EncodeAcceptedBatch(accepted service.AcceptedBatch) *ingestv1.AcceptedBatch
 	switch accepted.Batch.Source {
 	case service.Audit:
 		source = ingestv1.Source_SOURCE_KUBERNETES_AUDIT
+	case service.Hubble:
+		source = ingestv1.Source_SOURCE_CILIUM_HUBBLE
 	case service.Tetragon:
 		source = ingestv1.Source_SOURCE_TETRAGON
 	case service.DeploymentChange:

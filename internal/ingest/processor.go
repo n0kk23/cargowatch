@@ -14,6 +14,8 @@ import (
 	"cargowatch/internal/event/audit"
 	"cargowatch/internal/event/audit/kubernetes"
 	"cargowatch/internal/event/deployment"
+	"cargowatch/internal/event/flow"
+	"cargowatch/internal/event/flow/hubble"
 	"cargowatch/internal/event/process"
 	"cargowatch/internal/event/process/tetragon"
 	"cargowatch/internal/ingest/service"
@@ -31,6 +33,10 @@ type ProcessIngester interface {
 	Ingest(context.Context, uuid.UUID, []process.Event) error
 }
 
+type FlowIngester interface {
+	Ingest(context.Context, uuid.UUID, []flow.Observation) error
+}
+
 type Detector interface {
 	DetectAudit(context.Context, uuid.UUID, []audit.Event)
 	DetectProcess(context.Context, uuid.UUID, []process.Event)
@@ -40,15 +46,17 @@ type Processor struct {
 	audit       AuditIngester
 	deployments DeploymentIngester
 	processes   ProcessIngester
+	flows       FlowIngester
 	detector    Detector
 	logger      *zap.Logger
 }
 
-func NewProcessor(audit AuditIngester, deployments DeploymentIngester, processes ProcessIngester, detector Detector, logger *zap.Logger) *Processor {
+func NewProcessor(audit AuditIngester, deployments DeploymentIngester, processes ProcessIngester, flows FlowIngester, detector Detector, logger *zap.Logger) *Processor {
 	return &Processor{
 		audit:       audit,
 		deployments: deployments,
 		processes:   processes,
+		flows:       flows,
 		detector:    detector,
 		logger:      logger,
 	}
@@ -90,6 +98,12 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 			)
 		}
 		return nil
+	case service.Hubble:
+		records, err := hubble.Read(payload)
+		if err != nil {
+			return err
+		}
+		return p.flows.Ingest(ctx, accepted.ClusterID, records)
 	case service.DeploymentChange:
 		var change deployment.Transition
 		decoder := json.NewDecoder(payload)

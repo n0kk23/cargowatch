@@ -6,6 +6,7 @@ pub(crate) const MAX_PAYLOAD_BYTES: usize = 900_000;
 pub(crate) enum Source {
     KubernetesAudit,
     Tetragon,
+    Hubble,
     DeploymentChange,
 }
 

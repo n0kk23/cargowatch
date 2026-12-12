@@ -16,6 +16,7 @@ type Source string
 
 const (
 	Audit            Source = "audit"
+	Hubble           Source = "hubble"
 	Tetragon         Source = "tetragon"
 	DeploymentChange Source = "deployment"
 )
@@ -42,7 +43,7 @@ func (b Batch) Validate() error {
 	if b.ID == (BatchID{}) {
 		return fmt.Errorf("%w: empty batch ID", event.ErrInvalidPayload)
 	}
-	if b.Source != Audit && b.Source != Tetragon && b.Source != DeploymentChange {
+	if b.Source != Audit && b.Source != Tetragon && b.Source != Hubble && b.Source != DeploymentChange {
 		return fmt.Errorf("%w: unsupported batch source", event.ErrInvalidPayload)
 	}
 	if len(b.Payload) == 0 {

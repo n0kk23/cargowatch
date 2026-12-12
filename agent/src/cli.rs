@@ -44,11 +44,11 @@ pub(crate) struct Args {
     pub(crate) spool_max_bytes: u64,
 
     /// Kubernetes Audit v1 `EventList` file
-    #[arg(long, required_unless_present_any = ["listen", "watch_deployments", "tetragon_export"], conflicts_with_all = ["listen", "watch_deployments", "tetragon_export"])]
+    #[arg(long, required_unless_present_any = ["listen", "watch_deployments", "tetragon_export", "hubble_export"], conflicts_with_all = ["listen", "watch_deployments", "tetragon_export", "hubble_export"])]
     payload: Option<PathBuf>,
 
     /// UUID to reuse when resending the same payload
-    #[arg(long, required_unless_present_any = ["listen", "watch_deployments", "tetragon_export"], conflicts_with_all = ["listen", "watch_deployments", "tetragon_export"])]
+    #[arg(long, required_unless_present_any = ["listen", "watch_deployments", "tetragon_export", "hubble_export"], conflicts_with_all = ["listen", "watch_deployments", "tetragon_export", "hubble_export"])]
     batch_id: Option<Uuid>,
 
     /// Listen address of the Kubernetes Audit HTTP webhook
@@ -62,6 +62,10 @@ pub(crate) struct Args {
     /// Follow the node's Tetragon JSON export file from the beginning.
     #[arg(long, value_name = "PATH", conflicts_with_all = ["listen", "watch_deployments"])]
     tetragon_export: Option<PathBuf>,
+
+    /// Follow the node's Cilium Hubble JSON export file.
+    #[arg(long, value_name = "PATH", conflicts_with_all = ["listen", "watch_deployments", "tetragon_export"])]
+    hubble_export: Option<PathBuf>,
 }
 
 pub(crate) enum Input {
@@ -69,6 +73,7 @@ pub(crate) enum Input {
     Webhook(SocketAddr),
     WatchDeployments(Vec<String>),
     Tetragon(PathBuf),
+    Hubble(PathBuf),
 }
 
 impl Input {
@@ -78,6 +83,7 @@ impl Input {
             Self::Webhook(_) => "audit-webhook",
             Self::WatchDeployments(_) => "deployment",
             Self::Tetragon(_) => "tetragon",
+            Self::Hubble(_) => "hubble",
         }
     }
 }
@@ -96,6 +102,9 @@ impl Args {
     pub(crate) fn input(&mut self) -> Result<Input, InputError> {
         if let Some(path) = self.tetragon_export.take() {
             return Ok(Input::Tetragon(path));
+        }
+        if let Some(path) = self.hubble_export.take() {
+            return Ok(Input::Hubble(path));
         }
         if let Some(address) = self.listen {
             return Ok(Input::Webhook(address));

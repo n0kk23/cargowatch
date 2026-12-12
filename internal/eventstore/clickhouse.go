@@ -54,7 +54,10 @@ func (db *ClickHouse) Check(ctx context.Context) error {
 	if _, err := db.queries.CheckImageEvents(ctx); err != nil {
 		return err
 	}
-	_, err := db.queries.CheckDeploymentChanges(ctx)
+	if _, err := db.queries.CheckDeploymentChanges(ctx); err != nil {
+		return err
+	}
+	_, err := db.queries.CheckNetworkFlows(ctx)
 	return err
 }
 

@@ -35,9 +35,9 @@ impl ChangeKind {
 }
 
 #[derive(Serialize)]
-#[serde(tag = "field", rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub(super) enum Field {
-    Env { variable: String },
+    Env,
     EnvFrom,
 }
 
@@ -46,13 +46,11 @@ pub(super) enum Field {
 pub(super) struct Change {
     pub(super) container: String,
     pub(super) init: bool,
-    #[serde(flatten)]
     pub(super) field: Field,
+    pub(super) variable: Option<String>,
     pub(super) kind: ChangeKind,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub(super) before: Vec<Reference>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub(super) after: Vec<Reference>,
+    pub(super) before: Option<Vec<Reference>>,
+    pub(super) after: Option<Vec<Reference>>,
 }
 
 #[derive(Clone, PartialEq, Serialize)]

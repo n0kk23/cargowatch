@@ -1,3 +1,7 @@
+{{- $sources := dict "tetragon" .Values.tetragon "hubble" .Values.hubble }}
+{{- if not (or .Values.tetragon.enabled .Values.hubble.enabled) }}
+{{- fail "enable at least one event source" }}
+{{- end }}
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -41,17 +45,19 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       containers:
-        - name: agent
-          image: {{ required "image must reference a CargoWatch agent image" .Values.image | quote }}
+        {{- range $name, $config := $sources }}
+        {{- if $config.enabled }}
+        - name: {{ if eq $name "tetragon" }}agent{{ else }}hubble{{ end }}
+          image: {{ required "image must reference a CargoWatch agent image" $.Values.image | quote }}
           args:
-            - {{ printf "--endpoint=%s" (required "endpoint must point to the CargoWatch gRPC service" .Values.endpoint) | quote }}
+            - {{ printf "--endpoint=%s" (required "endpoint must point to the CargoWatch gRPC service" $.Values.endpoint) | quote }}
             - --ca=/etc/cargowatch/tls/ca.crt
             - --cert=/etc/cargowatch/tls/tls.crt
             - --key=/etc/cargowatch/tls/tls.key
-            - {{ printf "--tetragon-export=/var/log/tetragon/%s" .Values.tetragon.exportFilename | quote }}
+            - {{ printf "--%s-export=/var/log/%s/%s" $name $name $config.exportFilename | quote }}
             - --spool-dir=/var/lib/cargowatch-agent/spool
           securityContext:
-            # Tetragon creates its export as root with mode 0600.
+            # Node exports and the queue are owned by root.
             runAsUser: 0
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -59,24 +65,30 @@ spec:
               drop: ["ALL"]
             seccompProfile:
               type: RuntimeDefault
-          {{- with .Values.resources }}
+          {{- with $.Values.resources }}
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           volumeMounts:
-            - name: tetragon
-              mountPath: /var/log/tetragon
+            - name: {{ $name }}
+              mountPath: /var/log/{{ $name }}
               readOnly: true
             - name: spool
               mountPath: /var/lib/cargowatch-agent/spool
             - name: tls
               mountPath: /etc/cargowatch/tls
               readOnly: true
+        {{- end }}
+        {{- end }}
       volumes:
-        - name: tetragon
+        {{- range $name, $config := $sources }}
+        {{- if $config.enabled }}
+        - name: {{ $name }}
           hostPath:
-            path: {{ .Values.tetragon.exportDirectory | quote }}
+            path: {{ $config.exportDirectory | quote }}
             type: DirectoryOrCreate
+        {{- end }}
+        {{- end }}
         - name: spool
           hostPath:
             path: {{ .Values.spoolDirectory | quote }}

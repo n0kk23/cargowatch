@@ -22,6 +22,7 @@ import (
 	auditservice "cargowatch/internal/event/audit/service"
 	deploymentservice "cargowatch/internal/event/deployment/service"
 	execservice "cargowatch/internal/event/exec/service"
+	flowservice "cargowatch/internal/event/flow/service"
 	imageservice "cargowatch/internal/event/image/service"
 	processservice "cargowatch/internal/event/process/service"
 	"cargowatch/internal/eventstore"
@@ -87,6 +88,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	images := imageservice.New(db)
 	deployments := deploymentservice.New(db)
 	processes := processservice.New(db)
+	flows := flowservice.New(db)
 	registryDB, err := postgres.Open(secret.New(os.Getenv("CARGOWATCH_POSTGRES_DSN")))
 	if err != nil {
 		return err
@@ -98,6 +100,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		Logger:           logger,
 		Audit:            audit,
 		Runtime:          processes,
+		Flows:            flows,
 		Images:           images,
 		Deployments:      deployments,
 		ExecMatcher:      execservice.New(db),
@@ -142,7 +145,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		return err
 	}
 	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db), db, logger)
-	processor := ingest.NewProcessor(audit, deployments, processes, detector, logger)
+	processor := ingest.NewProcessor(audit, deployments, processes, flows, detector, logger)
 	group, groupCtx := errgroup.WithContext(ctx)
 	logger.Info("Starting CargoWatch gRPC ingest", zap.String("address", grpcConfig.Address))
 	group.Go(func() error { return transport.Run(groupCtx) })

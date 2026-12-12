@@ -109,6 +109,13 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	const beforeNetworkFlows = 9
+	if _, err := provider.UpTo(ctx, beforeNetworkFlows); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Check(ctx); err == nil {
+		t.Fatal("unexpected readiness before the network flow migration")
+	}
 	for range 2 {
 		if err := eventstore.Migrate(ctx, secret.New(dsn)); err != nil {
 			t.Fatal(err)
@@ -121,7 +128,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	t.Cleanup(func() { _ = migrationDB.Close() })
 	checkMigrationVersions := func() {
 		t.Helper()
-		const latestMigration = 9
+		const latestMigration = 10
 		var versions uint64
 		if err := migrationDB.QueryRowContext(ctx,
 			"SELECT count() FROM goose_db_version WHERE version_id BETWEEN 1 AND ?", latestMigration,

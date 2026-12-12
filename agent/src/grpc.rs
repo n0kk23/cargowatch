@@ -150,6 +150,7 @@ impl Publisher for GrpcPublisher {
         } = batch;
         let source = match source {
             Source::KubernetesAudit => proto::Source::KubernetesAudit,
+            Source::Hubble => proto::Source::CiliumHubble,
             Source::Tetragon => proto::Source::Tetragon,
             Source::DeploymentChange => proto::Source::KubernetesDeploymentChange,
         };

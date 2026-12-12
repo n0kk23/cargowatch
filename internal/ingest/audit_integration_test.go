@@ -32,6 +32,7 @@ import (
 	auditservice "cargowatch/internal/event/audit/service"
 	deploymentservice "cargowatch/internal/event/deployment/service"
 	execservice "cargowatch/internal/event/exec/service"
+	flowservice "cargowatch/internal/event/flow/service"
 	"cargowatch/internal/event/process"
 	processservice "cargowatch/internal/event/process/service"
 	"cargowatch/internal/eventstore"
@@ -181,7 +182,8 @@ func checkAuditPersistence(
 	core, logs := observer.New(zap.WarnLevel)
 	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db), db, zap.New(core))
 	processes := processservice.New(db)
-	processor := NewProcessor(auditservice.New(db), deploymentservice.New(db), processes, detector, zap.NewNop())
+	flows := flowservice.New(db)
+	processor := NewProcessor(auditservice.New(db), deploymentservice.New(db), processes, flows, detector, zap.NewNop())
 	broker, err := nats.Open(ctx, secret.New(brokerURL), secret.Secret{}, zap.NewNop())
 	if err != nil {
 		t.Fatal(err)
@@ -320,7 +322,13 @@ func checkAuditPersistence(
 		alertByCluster[alert.ClusterID] = alert
 	}
 
-	handler := httpapi.New(httpapi.Config{Audit: auditservice.New(db), Runtime: processes, CheckReady: db.Check})
+	handler := httpapi.New(httpapi.Config{
+		Audit:      auditservice.New(db),
+		Runtime:    processes,
+		Flows:      flows,
+		CheckReady: db.Check,
+	})
+	checkFlowPersistence(t, ctx, stream, sender, handler, first, second)
 	for _, scope := range []agentScope{first, second} {
 		w := httptest.NewRecorder()
 		path := "/v1/events?cluster_id=" + scope.cluster.String()

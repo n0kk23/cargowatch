@@ -1,6 +1,7 @@
 mod cli;
 mod deployment;
 mod grpc;
+mod hubble;
 mod ingest;
 mod secret;
 mod tetragon;
@@ -41,7 +42,7 @@ enum RunError {
     #[error(transparent)]
     Deployment(#[from] deployment::WatchError),
     #[error(transparent)]
-    Tetragon(#[from] tetragon::CollectError),
+    Export(#[from] ingest::export::CollectError),
 }
 
 #[tokio::main]
@@ -90,6 +91,9 @@ async fn run(mut args: Args) -> Result<(), RunError> {
             .await
             .map_err(RunError::from),
         Input::WatchDeployments(namespaces) => deployment::watch(namespaces, &sender)
+            .await
+            .map_err(RunError::from),
+        Input::Hubble(path) => hubble::collect(&path, &sender)
             .await
             .map_err(RunError::from),
         Input::Tetragon(path) => tetragon::collect(&path, &sender)

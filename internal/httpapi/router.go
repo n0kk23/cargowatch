@@ -14,6 +14,7 @@ import (
 	audithandler "cargowatch/internal/event/audit/handler"
 	deploymenthandler "cargowatch/internal/event/deployment/handler"
 	exechandler "cargowatch/internal/event/exec/handler"
+	flowhandler "cargowatch/internal/event/flow/handler"
 	imagehandler "cargowatch/internal/event/image/handler"
 	processhandler "cargowatch/internal/event/process/handler"
 )
@@ -37,6 +38,7 @@ type Config struct {
 	Logger           *zap.Logger
 	Audit            audithandler.Service
 	Runtime          processhandler.Service
+	Flows            flowhandler.Service
 	Images           imagehandler.Service
 	Deployments      deploymenthandler.Service
 	ExecMatcher      exechandler.Matcher

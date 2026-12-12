@@ -1,20 +1,100 @@
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
+use std::time::Duration;
 
+use thiserror::Error;
 use tokio::fs::{self, File};
 use tokio::io::{AsyncBufReadExt, AsyncSeekExt, BufReader, SeekFrom};
+use uuid::Uuid;
 
-use crate::ingest::batch::MAX_PAYLOAD_BYTES;
+use super::batch::{Batch, BatchError, MAX_PAYLOAD_BYTES, Source};
+use super::delivery::{Publisher, SendError, Sender};
 
-pub(super) enum ReadLine {
+/// Maximum records per outgoing batch.
+const MAX_BATCH_EVENTS: usize = 500;
+const POLL_INTERVAL: Duration = Duration::from_millis(250);
+
+#[derive(Debug, Error)]
+pub(crate) enum CollectError {
+    #[error("could not read the event export")]
+    Export(#[from] io::Error),
+    #[error(transparent)]
+    Send(#[from] SendError<BatchError>),
+}
+
+pub(crate) async fn collect<P: Publisher>(
+    path: &Path,
+    sender: &Sender<P>,
+    source: Source,
+    batch_namespace: Uuid,
+    select: fn(&[u8]) -> Option<Vec<u8>>,
+) -> Result<(), CollectError> {
+    let mut export = Export::default();
+    let mut buffer = Vec::new();
+    let mut payload = Vec::new();
+    let mut events = 0;
+    let take_batch = |payload: &mut Vec<u8>| ExportBatch {
+        source,
+        namespace: batch_namespace,
+        payload: std::mem::take(payload),
+    };
+
+    loop {
+        match export.read_line(path, &mut buffer).await? {
+            ReadLine::Complete => {
+                let record = select(&buffer);
+                buffer.clear();
+                let Some(record) = record else { continue };
+                if record.len() >= MAX_PAYLOAD_BYTES {
+                    tracing::warn!("exported event exceeds the ingest limit");
+                    continue;
+                }
+                if events == MAX_BATCH_EVENTS
+                    || payload.len() + record.len() + 1 > MAX_PAYLOAD_BYTES
+                {
+                    sender.send(take_batch(&mut payload)).await?;
+                    events = 0;
+                }
+                payload.extend_from_slice(&record);
+                payload.push(b'\n');
+                events += 1;
+            }
+            ReadLine::Oversized => tracing::warn!("export line exceeds the ingest limit"),
+            ReadLine::Pending => {
+                if events > 0 {
+                    sender.send(take_batch(&mut payload)).await?;
+                    events = 0;
+                }
+                tokio::time::sleep(POLL_INTERVAL).await;
+            }
+        }
+    }
+}
+
+struct ExportBatch {
+    source: Source,
+    namespace: Uuid,
+    payload: Vec<u8>,
+}
+
+impl TryFrom<ExportBatch> for Batch {
+    type Error = BatchError;
+
+    fn try_from(events: ExportBatch) -> Result<Self, Self::Error> {
+        let id = Uuid::new_v5(&events.namespace, &events.payload);
+        Self::new(events.source, id, events.payload)
+    }
+}
+
+enum ReadLine {
     Complete,
     Oversized,
     Pending,
 }
 
 #[derive(Default)]
-pub(super) struct Export {
+struct Export {
     file: Option<OpenExport>,
     oversized: bool,
 }
@@ -27,11 +107,7 @@ struct OpenExport {
 }
 
 impl Export {
-    pub(super) async fn read_line(
-        &mut self,
-        path: &Path,
-        line: &mut Vec<u8>,
-    ) -> io::Result<ReadLine> {
+    async fn read_line(&mut self, path: &Path, line: &mut Vec<u8>) -> io::Result<ReadLine> {
         loop {
             let file = if let Some(file) = &mut self.file {
                 file
@@ -126,6 +202,24 @@ mod tests {
     use tokio::io::AsyncWriteExt;
 
     use super::*;
+
+    #[test]
+    fn test_preserves_tetragon_batch_source_id_and_payload()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let namespace = Uuid::from_u128(0x84de_b5a9_0620_47f6_85f1_48a9_b049_ca25);
+        let payload = serde_json::to_vec(
+            &serde_json::json!({"process_exec":{"process":{"pod":{"namespace":"default","name":"app"}}}}),
+        )?;
+        let batch = Batch::try_from(ExportBatch {
+            source: Source::Tetragon,
+            namespace,
+            payload: payload.clone(),
+        })?;
+        assert!(matches!(batch.source, Source::Tetragon));
+        assert_eq!(batch.id, Uuid::new_v5(&namespace, &payload));
+        assert_eq!(batch.payload, payload);
+        Ok(())
+    }
 
     #[tokio::test]
     async fn test_follows_partial_lines_and_renamed_exports() -> io::Result<()> {
