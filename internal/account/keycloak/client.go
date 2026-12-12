@@ -19,9 +19,10 @@ import (
 const requestTimeout = 5 * time.Second
 
 type profileClaims struct {
-	Email         string `json:"email"`
-	EmailVerified bool   `json:"email_verified"`
-	Name          string `json:"name"`
+	Email         string   `json:"email"`
+	EmailVerified bool     `json:"email_verified"`
+	Name          string   `json:"name"`
+	Groups        []string `json:"cargowatch_groups"`
 }
 
 type Config struct {
@@ -122,5 +123,6 @@ func (c *Client) Exchange(ctx context.Context, code, nonce, verifier secret.Secr
 		Email:         claims.Email,
 		EmailVerified: claims.EmailVerified,
 		Name:          claims.Name,
+		Groups:        claims.Groups,
 	}, nil
 }

@@ -70,11 +70,11 @@ func TestBrowserRegistrationAndSession(t *testing.T) {
 		body.ID != testProfileID || body.Email != "user@example.test" {
 		t.Fatalf("unexpected profile: %d %s", profile.Code, profile.Body)
 	}
-	if got := request(http.MethodGet, testAPIPath+"/events", session, false).Code; got != http.StatusNotFound {
+	if got := request(http.MethodGet, testAPIPath+"/events?cluster_id="+testClusterID, session, false).Code; got != http.StatusForbidden {
 		t.Fatalf("profile without operator permissions can reach events: %d", got)
 	}
-	if got := request(http.MethodPost, testAPIPath+"/clusters", session, false).Code; got != http.StatusNotFound {
-		t.Fatalf("profile with no subscription can reach cluster registration: %d", got)
+	if got := request(http.MethodPost, testAPIPath+"/clusters", session, false).Code; got != http.StatusForbidden {
+		t.Fatalf("profile without admin permissions can reach cluster registration: %d", got)
 	}
 	if got := request(http.MethodPost, "/auth/logout", session, true).Code; got != http.StatusForbidden || !sessions.active {
 		t.Fatalf("unexpected cross-origin logout: %d, active=%v", got, sessions.active)
@@ -109,6 +109,7 @@ func (p *testIdentityProvider) Exchange(_ context.Context, code, nonce, verifier
 
 type testSessions struct {
 	active bool
+	grants []account.Grant
 }
 
 func (s *testSessions) SignIn(_ context.Context, identity account.Identity) (secret.Secret, error) {
@@ -120,7 +121,7 @@ func (s *testSessions) Profile(_ context.Context, token secret.Secret) (account.
 	if !s.active || token.Reveal() != "token" {
 		return account.Profile{}, account.ErrSessionNotFound
 	}
-	return account.Profile{ID: testProfileID, Email: "user@example.test"}, nil
+	return account.Profile{ID: testProfileID, Email: "user@example.test", Grants: s.grants}, nil
 }
 
 func (s *testSessions) SignOut(_ context.Context, token secret.Secret) error {

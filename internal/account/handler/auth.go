@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"crypto/subtle"
-	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -11,6 +10,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"cargowatch/internal/account"
+	"cargowatch/internal/account/service"
 	"cargowatch/internal/httpx"
 	"cargowatch/internal/secret"
 )
@@ -28,8 +28,8 @@ type IdentityProvider interface {
 }
 
 type Sessions interface {
+	service.ProfileReader
 	SignIn(context.Context, account.Identity) (secret.Secret, error)
-	Profile(context.Context, secret.Secret) (account.Profile, error)
 	SignOut(context.Context, secret.Secret) error
 }
 
@@ -98,17 +98,7 @@ func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-	defer cancel()
-	profile, err := h.sessions.Profile(ctx, h.readCookie(r, sessionCookie))
-	switch {
-	case errors.Is(err, account.ErrSessionNotFound):
-		httpx.WriteError(w, http.StatusUnauthorized, "sign-in required")
-	case err != nil:
-		httpx.WriteError(w, http.StatusServiceUnavailable, "account store unavailable")
-	default:
-		httpx.WriteJSON(w, http.StatusOK, profileResponse(profile))
-	}
+	httpx.WriteJSON(w, http.StatusOK, currentProfileResponse(CurrentUser(r.Context())))
 }
 
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {

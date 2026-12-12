@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"testing"
+	"uuid"
 
 	"cargowatch/internal/account"
 	accountservice "cargowatch/internal/account/service"
@@ -15,7 +16,7 @@ import (
 	"cargowatch/internal/secret"
 )
 
-func checkAccounts(t *testing.T, ctx context.Context, db *sql.DB) {
+func checkAccounts(t *testing.T, ctx context.Context, db *sql.DB, firstCluster, secondCluster uuid.UUID) {
 	t.Helper()
 
 	store := postgres.NewAccountStore(db)
@@ -36,18 +37,63 @@ func checkAccounts(t *testing.T, ctx context.Context, db *sql.DB) {
 		return token, profile
 	}
 
+	const group = "/Security/SOC"
 	identity := account.Identity{Issuer: "https://keycloak.example/realms/cargowatch", Subject: "subject", Email: "first@example.test"}
 	firstToken, firstProfile := signIn(identity)
 	identity.Email = "updated@example.test"
 	identity.EmailVerified = true
+	identity.Groups = []string{group}
 	secondToken, secondProfile := signIn(identity)
 	if firstToken.Reveal() == secondToken.Reveal() || firstProfile.ID != secondProfile.ID || secondProfile.Email != identity.Email || !secondProfile.EmailVerified {
 		t.Fatalf("identity or email was not carried over correctly: %v %v", firstProfile, secondProfile)
 	}
-	identity.Issuer = "https://keycloak.example/realms/another"
-	_, distinctProfile := signIn(identity)
-	if distinctProfile.ID == secondProfile.ID {
-		t.Fatal("accounts from different issuers shared a user ID")
+	if len(secondProfile.Grants) != 0 {
+		t.Fatalf("an unbound group received grants: %+v", secondProfile.Grants)
+	}
+	reader := account.RoleBinding{Group: group, Grant: account.Grant{Role: account.ClusterReader, ClusterID: &firstCluster}}
+	operator := account.RoleBinding{Group: group, Grant: account.Grant{Role: account.ClusterOperator, ClusterID: &secondCluster}}
+	for _, binding := range []account.RoleBinding{reader, operator, reader} {
+		if err := store.GrantRole(ctx, identity.Issuer, binding); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bindings, err := store.ListRoleBindings(ctx, identity.Issuer)
+	if err != nil || len(bindings) != 2 {
+		t.Fatalf("duplicate grant changed the bindings: %+v, err=%v", bindings, err)
+	}
+
+	current, err := service.Profile(ctx, secondToken)
+	if err != nil || !current.CanReadCluster(firstCluster) || current.CanManageCluster(firstCluster) ||
+		!current.CanReadCluster(secondCluster) || !current.CanManageCluster(secondCluster) || current.IsInstallationAdmin() {
+		t.Fatalf("unexpected cluster grants for active session: %+v, err=%v", current.Grants, err)
+	}
+	previous, err := service.Profile(ctx, firstToken)
+	if err != nil || len(previous.Grants) != 0 {
+		t.Fatalf("session without the group received grants: %+v, err=%v", previous.Grants, err)
+	}
+	anotherIssuer := identity
+	anotherIssuer.Issuer = "https://keycloak.example/realms/another"
+	_, distinctProfile := signIn(anotherIssuer)
+	if distinctProfile.ID == secondProfile.ID || len(distinctProfile.Grants) != 0 {
+		t.Fatalf("identity or grants crossed issuer boundary: %+v", distinctProfile)
+	}
+
+	admin := account.RoleBinding{Group: group, Grant: account.Grant{Role: account.InstallationAdmin}}
+	if err := store.GrantRole(ctx, identity.Issuer, admin); err != nil {
+		t.Fatal(err)
+	}
+	current, err = service.Profile(ctx, secondToken)
+	if err != nil || !current.IsInstallationAdmin() {
+		t.Fatalf("installation grant was not applied: %+v, err=%v", current.Grants, err)
+	}
+	for _, binding := range []account.RoleBinding{admin, reader} {
+		if err := store.RevokeRole(ctx, identity.Issuer, binding); err != nil {
+			t.Fatal(err)
+		}
+	}
+	current, err = service.Profile(ctx, secondToken)
+	if err != nil || current.IsInstallationAdmin() || current.CanReadCluster(firstCluster) || !current.CanManageCluster(secondCluster) {
+		t.Fatalf("revocation did not take effect for active session: %+v, err=%v", current.Grants, err)
 	}
 
 	if err := service.SignOut(ctx, secondToken); err != nil {

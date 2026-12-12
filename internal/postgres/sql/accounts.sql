@@ -11,12 +11,19 @@ WITH current_user_row AS (
     DELETE FROM user_sessions
     WHERE user_id = (SELECT id FROM current_user_row) AND expires_at <= CURRENT_TIMESTAMP
 )
-INSERT INTO user_sessions (token_hash, user_id, expires_at)
-SELECT sqlc.arg(token_hash), id, CURRENT_TIMESTAMP + sqlc.arg(lifetime_seconds)::bigint * INTERVAL '1 second'
+INSERT INTO user_sessions (token_hash, user_id, expires_at, groups)
+SELECT sqlc.arg(token_hash), id, CURRENT_TIMESTAMP + sqlc.arg(lifetime_seconds)::bigint * INTERVAL '1 second', sqlc.arg(groups)::jsonb
 FROM current_user_row;
 
 -- name: FindSessionProfile :one
-SELECT users.id, users.email, users.email_verified, users.name
+-- Groups belong to the session; their grants are resolved against current bindings.
+SELECT users.id, users.email, users.email_verified, users.name,
+       COALESCE((
+           SELECT jsonb_agg(jsonb_build_object('role', binding.role, 'clusterId', binding.cluster_id))
+           FROM role_bindings AS binding
+           WHERE binding.issuer = users.issuer
+             AND jsonb_exists(user_sessions.groups, binding.group_name)
+       ), '[]'::jsonb)::jsonb AS grants
 FROM users JOIN user_sessions ON user_sessions.user_id = users.id
 WHERE user_sessions.token_hash = $1 AND user_sessions.expires_at > CURRENT_TIMESTAMP;
 
@@ -25,6 +32,22 @@ DELETE FROM user_sessions WHERE token_hash = $1;
 
 -- name: CheckAccounts :exec
 SELECT users.id, users.issuer, users.subject, users.email, users.email_verified, users.name,
-       user_sessions.token_hash, user_sessions.user_id, user_sessions.expires_at
-FROM users CROSS JOIN user_sessions
+       user_sessions.token_hash, user_sessions.user_id, user_sessions.expires_at, user_sessions.groups
+FROM users CROSS JOIN user_sessions CROSS JOIN role_bindings
 LIMIT 0;
+
+-- name: GrantRole :exec
+INSERT INTO role_bindings (issuer, group_name, role, cluster_id)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (issuer, group_name, role, cluster_id) DO NOTHING;
+
+-- name: RevokeRole :exec
+DELETE FROM role_bindings
+WHERE issuer = $1 AND group_name = $2 AND role = $3
+  AND cluster_id IS NOT DISTINCT FROM sqlc.narg(cluster_id)::uuid;
+
+-- name: ListRoleBindings :many
+SELECT group_name, role, cluster_id
+FROM role_bindings
+WHERE issuer = $1
+ORDER BY group_name, role, cluster_id;

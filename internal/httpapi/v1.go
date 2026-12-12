@@ -1,10 +1,6 @@
 package httpapi
 
-import (
-	"net/http"
-
-	"github.com/go-chi/chi/v5"
-)
+import "github.com/go-chi/chi/v5"
 
 func registerV1(router chi.Router, config Config) {
 	read := router
@@ -12,13 +8,15 @@ func registerV1(router chi.Router, config Config) {
 		read = read.With(config.Auth.ProtectRead)
 	}
 	if config.Accounts != nil {
-		router.Get("/me", config.Accounts.Me)
-		read = read.With(func(http.Handler) http.Handler {
-			return http.HandlerFunc(http.NotFound)
-		})
+		router.With(config.Accounts.RequireUser).Get("/me", config.Accounts.Me)
+		read = read.With(config.Accounts.RequireUser)
 	}
 
-	registerEventRoutes(read, config)
-	registerClusterRoutes(read, config.Clusters, config.RegistryAuth)
+	events := read
+	if config.Accounts != nil {
+		events = events.With(requireClusterRead)
+	}
+	registerEventRoutes(events, config)
+	registerClusterRoutes(read, config)
 	registerIngestRoutes(router, config)
 }

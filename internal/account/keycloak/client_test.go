@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -80,6 +81,7 @@ func TestClientRetriesDiscoveryAndJWKS(t *testing.T) {
 		}
 		writeTestJSON(t, w, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{key.Public()}})
 	})
+	groups := []string{"/cargowatch/admin"}
 	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
 		tokenCalls.Add(1)
 		claims := jwt.Claims{
@@ -89,8 +91,9 @@ func TestClientRetriesDiscoveryAndJWKS(t *testing.T) {
 			Expiry:   jwt.NewNumericDate(time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)),
 		}
 		token, err := jwt.Signed(signer).Claims(claims).Claims(struct {
-			Nonce string `json:"nonce"`
-		}{Nonce: "test-nonce"}).Serialize()
+			Nonce  string   `json:"nonce"`
+			Groups []string `json:"cargowatch_groups"`
+		}{Nonce: "test-nonce", Groups: groups}).Serialize()
 		if err != nil {
 			t.Error(err)
 			w.WriteHeader(http.StatusInternalServerError)
@@ -114,6 +117,9 @@ func TestClientRetriesDiscoveryAndJWKS(t *testing.T) {
 	identity, err := client.Exchange(t.Context(), secret.New("test-code"), secret.New("test-nonce"), secret.New("test-verifier"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Equal(identity.Groups, groups) {
+		t.Fatalf("unexpected groups: %v", identity.Groups)
 	}
 	if identity.Subject != "test-user" || discoveryCalls.Load() != 2 || keyCalls.Load() != 2 || tokenCalls.Load() != 1 {
 		t.Fatalf("subject = %q, requests: discovery=%d, jwks=%d, token=%d", identity.Subject, discoveryCalls.Load(), keyCalls.Load(), tokenCalls.Load())

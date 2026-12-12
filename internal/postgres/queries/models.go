@@ -5,6 +5,7 @@
 package queries
 
 import (
+	"encoding/json"
 	"time"
 
 	"uuid"
@@ -24,6 +25,13 @@ type KubernetesCluster struct {
 	UpdatedAt time.Time
 }
 
+type RoleBinding struct {
+	Issuer    string
+	GroupName string
+	Role      string
+	ClusterID *uuid.UUID
+}
+
 type User struct {
 	ID            uuid.UUID
 	Issuer        string
@@ -37,4 +45,5 @@ type UserSession struct {
 	TokenHash []byte
 	UserID    uuid.UUID
 	ExpiresAt time.Time
+	Groups    json.RawMessage
 }

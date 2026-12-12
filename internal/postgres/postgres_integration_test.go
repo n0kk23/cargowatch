@@ -316,7 +316,7 @@ func TestPostgresClusterRegistry(t *testing.T) {
 	}
 	checkCluster(secondCluster, true, 1)
 	t.Run("account sessions", func(t *testing.T) {
-		checkAccounts(t, ctx, db)
+		checkAccounts(t, ctx, db, initialID, registeredCluster.ID)
 	})
 }
 

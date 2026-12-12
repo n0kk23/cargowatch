@@ -32,16 +32,18 @@ func Create(registry Registry) http.HandlerFunc {
 	}
 }
 
-func List(registry Registry) http.HandlerFunc {
+func List(registry Registry, visible func(context.Context, uuid.UUID) bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		clusters, err := registry.ListClusters(r.Context())
 		if err != nil {
 			httpx.WriteError(w, http.StatusServiceUnavailable, "cluster registry unavailable")
 			return
 		}
-		items := make([]clusterResponse, len(clusters))
-		for i, registered := range clusters {
-			items[i] = clusterResponse(registered)
+		items := make([]clusterResponse, 0, len(clusters))
+		for _, registered := range clusters {
+			if visible == nil || visible(r.Context(), registered.ID) {
+				items = append(items, clusterResponse(registered))
+			}
 		}
 		httpx.WriteJSON(w, http.StatusOK, items)
 	}

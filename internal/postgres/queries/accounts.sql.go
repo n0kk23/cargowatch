@@ -7,14 +7,15 @@ package queries
 
 import (
 	"context"
+	"encoding/json"
 
 	"uuid"
 )
 
 const checkAccounts = `-- name: CheckAccounts :exec
 SELECT users.id, users.issuer, users.subject, users.email, users.email_verified, users.name,
-       user_sessions.token_hash, user_sessions.user_id, user_sessions.expires_at
-FROM users CROSS JOIN user_sessions
+       user_sessions.token_hash, user_sessions.user_id, user_sessions.expires_at, user_sessions.groups
+FROM users CROSS JOIN user_sessions CROSS JOIN role_bindings
 LIMIT 0
 `
 
@@ -33,7 +34,13 @@ func (q *Queries) EndUserSession(ctx context.Context, tokenHash []byte) error {
 }
 
 const findSessionProfile = `-- name: FindSessionProfile :one
-SELECT users.id, users.email, users.email_verified, users.name
+SELECT users.id, users.email, users.email_verified, users.name,
+       COALESCE((
+           SELECT jsonb_agg(jsonb_build_object('role', binding.role, 'clusterId', binding.cluster_id))
+           FROM role_bindings AS binding
+           WHERE binding.issuer = users.issuer
+             AND jsonb_exists(user_sessions.groups, binding.group_name)
+       ), '[]'::jsonb)::jsonb AS grants
 FROM users JOIN user_sessions ON user_sessions.user_id = users.id
 WHERE user_sessions.token_hash = $1 AND user_sessions.expires_at > CURRENT_TIMESTAMP
 `
@@ -43,8 +50,10 @@ type FindSessionProfileRow struct {
 	Email         string
 	EmailVerified bool
 	Name          string
+	Grants        json.RawMessage
 }
 
+// Groups belong to the session; their grants are resolved against current bindings.
 func (q *Queries) FindSessionProfile(ctx context.Context, tokenHash []byte) (FindSessionProfileRow, error) {
 	row := q.db.QueryRowContext(ctx, findSessionProfile, tokenHash)
 	var i FindSessionProfileRow
@@ -53,8 +62,91 @@ func (q *Queries) FindSessionProfile(ctx context.Context, tokenHash []byte) (Fin
 		&i.Email,
 		&i.EmailVerified,
 		&i.Name,
+		&i.Grants,
 	)
 	return i, err
+}
+
+const grantRole = `-- name: GrantRole :exec
+INSERT INTO role_bindings (issuer, group_name, role, cluster_id)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (issuer, group_name, role, cluster_id) DO NOTHING
+`
+
+type GrantRoleParams struct {
+	Issuer    string
+	GroupName string
+	Role      string
+	ClusterID *uuid.UUID
+}
+
+func (q *Queries) GrantRole(ctx context.Context, arg GrantRoleParams) error {
+	_, err := q.db.ExecContext(ctx, grantRole,
+		arg.Issuer,
+		arg.GroupName,
+		arg.Role,
+		arg.ClusterID,
+	)
+	return err
+}
+
+const listRoleBindings = `-- name: ListRoleBindings :many
+SELECT group_name, role, cluster_id
+FROM role_bindings
+WHERE issuer = $1
+ORDER BY group_name, role, cluster_id
+`
+
+type ListRoleBindingsRow struct {
+	GroupName string
+	Role      string
+	ClusterID *uuid.UUID
+}
+
+func (q *Queries) ListRoleBindings(ctx context.Context, issuer string) ([]ListRoleBindingsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRoleBindings, issuer)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRoleBindingsRow{}
+	for rows.Next() {
+		var i ListRoleBindingsRow
+		if err := rows.Scan(&i.GroupName, &i.Role, &i.ClusterID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const revokeRole = `-- name: RevokeRole :exec
+DELETE FROM role_bindings
+WHERE issuer = $1 AND group_name = $2 AND role = $3
+  AND cluster_id IS NOT DISTINCT FROM $4::uuid
+`
+
+type RevokeRoleParams struct {
+	Issuer    string
+	GroupName string
+	Role      string
+	ClusterID *uuid.UUID
+}
+
+func (q *Queries) RevokeRole(ctx context.Context, arg RevokeRoleParams) error {
+	_, err := q.db.ExecContext(ctx, revokeRole,
+		arg.Issuer,
+		arg.GroupName,
+		arg.Role,
+		arg.ClusterID,
+	)
+	return err
 }
 
 const startUserSession = `-- name: StartUserSession :exec
@@ -70,8 +162,8 @@ WITH current_user_row AS (
     DELETE FROM user_sessions
     WHERE user_id = (SELECT id FROM current_user_row) AND expires_at <= CURRENT_TIMESTAMP
 )
-INSERT INTO user_sessions (token_hash, user_id, expires_at)
-SELECT $6, id, CURRENT_TIMESTAMP + $7::bigint * INTERVAL '1 second'
+INSERT INTO user_sessions (token_hash, user_id, expires_at, groups)
+SELECT $6, id, CURRENT_TIMESTAMP + $7::bigint * INTERVAL '1 second', $8::jsonb
 FROM current_user_row
 `
 
@@ -83,6 +175,7 @@ type StartUserSessionParams struct {
 	Name            string
 	TokenHash       []byte
 	LifetimeSeconds int64
+	Groups          json.RawMessage
 }
 
 func (q *Queries) StartUserSession(ctx context.Context, arg StartUserSessionParams) error {
@@ -94,6 +187,7 @@ func (q *Queries) StartUserSession(ctx context.Context, arg StartUserSessionPara
 		arg.Name,
 		arg.TokenHash,
 		arg.LifetimeSeconds,
+		arg.Groups,
 	)
 	return err
 }

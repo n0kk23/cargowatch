@@ -22,9 +22,16 @@ func main() {
 	}
 
 	args := os.Args[1:]
-	if len(args) > 0 && args[0] == "migrate" {
+	command := ""
+	if len(args) > 0 {
+		command = args[0]
+	}
+	switch command {
+	case "migrate":
 		err = migrate(args[1:], os.Stderr)
-	} else {
+	case "role-binding":
+		err = roleBinding(args[1:], os.Stdout, os.Stderr)
+	default:
 		err = serve(args, os.Stderr, logger)
 	}
 	if err != nil && !errors.Is(err, flag.ErrHelp) {

@@ -16,6 +16,7 @@ type Identity struct {
 	Email         string
 	EmailVerified bool
 	Name          string
+	Groups        []string
 }
 
 type Profile struct {
@@ -23,4 +24,5 @@ type Profile struct {
 	Email         string
 	EmailVerified bool
 	Name          string
+	Grants        []Grant
 }
