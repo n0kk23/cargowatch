@@ -103,7 +103,11 @@ func TestClientRetriesDiscoveryAndJWKS(t *testing.T) {
 	})
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
-	client, _, err := New(t.Context(), Config{Issuer: server.URL, ClientID: testClientID, PublicURL: server.URL}, "/callback")
+	endpoint, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, _, err := New(t.Context(), Config{Issuer: *endpoint, ClientID: testClientID, PublicURL: *endpoint}, "/callback")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +134,11 @@ func TestClientLimitsDiscoveryAttempts(t *testing.T) {
 				_, _ = w.Write([]byte(upstreamDetail))
 			}))
 			t.Cleanup(server.Close)
-			_, _, err := New(t.Context(), Config{Issuer: server.URL, ClientID: testClientID, PublicURL: server.URL}, "/callback")
+			endpoint, err := url.Parse(server.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _, err = New(t.Context(), Config{Issuer: *endpoint, ClientID: testClientID, PublicURL: *endpoint}, "/callback")
 			if err == nil || int(calls.Load()) != test.attempts {
 				t.Fatalf("discovery calls = %d, want %d, error = %v", calls.Load(), test.attempts, err)
 			}
@@ -160,11 +168,15 @@ func TestExchangeDoesNotResendAuthorizationCode(t *testing.T) {
 			})
 			server := httptest.NewServer(mux)
 			t.Cleanup(server.Close)
+			endpoint, err := url.Parse(server.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
 			config := Config{
-				Issuer:       server.URL,
+				Issuer:       *endpoint,
 				ClientID:     testClientID,
 				ClientSecret: secret.New("test-secret"),
-				PublicURL:    server.URL,
+				PublicURL:    *endpoint,
 			}
 			client, _, err := New(t.Context(), config, "/callback")
 			if err != nil {

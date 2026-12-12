@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 
+	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/pressly/goose/v3"
 
 	"cargowatch/internal/secret"
@@ -14,15 +15,12 @@ import (
 //go:embed sql/migrations/*.sql
 var migrationFiles embed.FS
 
-func Migrate(ctx context.Context, dsn secret.Secret) error {
+func Migrate(ctx context.Context, config Config) error {
 	migrations, err := fs.Sub(migrationFiles, "sql/migrations")
 	if err != nil {
 		return err
 	}
-	conn, err := openConnection(dsn)
-	if err != nil {
-		return err
-	}
+	conn := clickhouse.OpenDB(config.options)
 	provider, err := goose.NewProvider(goose.DialectClickHouse, conn, migrations)
 	if err != nil {
 		_ = conn.Close()

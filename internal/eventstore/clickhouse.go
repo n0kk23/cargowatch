@@ -19,25 +19,27 @@ type ClickHouse struct {
 	queries *queries.Queries
 }
 
-func Open(dsn secret.Secret) (*ClickHouse, error) {
-	conn, err := openConnection(dsn)
-	if err != nil {
-		return nil, err
-	}
-	return &ClickHouse{conn: conn, queries: queries.New(conn)}, nil
+// Config holds driver options prepared by ParseDSN. The options can contain credentials.
+type Config struct {
+	options *clickhouse.Options
 }
 
-func openConnection(dsn secret.Secret) (*sql.DB, error) {
+func ParseDSN(dsn secret.Secret) (Config, error) {
 	if dsn.IsEmpty() {
-		return nil, errors.New("CARGOWATCH_CLICKHOUSE_DSN is required")
+		return Config{}, errors.New("ClickHouse DSN is required")
 	}
 	options, err := clickhouse.ParseDSN(dsn.Reveal())
 	if err != nil {
-		return nil, errors.New("invalid CARGOWATCH_CLICKHOUSE_DSN")
+		return Config{}, errors.New("invalid ClickHouse DSN")
 	}
 
 	options.Logger = slog.New(slog.DiscardHandler)
-	return clickhouse.OpenDB(options), nil
+	return Config{options: options}, nil
+}
+
+func Open(config Config) *ClickHouse {
+	conn := clickhouse.OpenDB(config.options)
+	return &ClickHouse{conn: conn, queries: queries.New(conn)}
 }
 
 func (db *ClickHouse) Close() error {

@@ -18,6 +18,7 @@ import (
 	"cargowatch/internal/account/keycloak"
 	accountservice "cargowatch/internal/account/service"
 	clusterservice "cargowatch/internal/cluster/service"
+	"cargowatch/internal/config"
 	"cargowatch/internal/detection"
 	auditservice "cargowatch/internal/event/audit/service"
 	deploymentservice "cargowatch/internal/event/deployment/service"
@@ -44,18 +45,9 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		return errors.New("usage: cargowatch [-listen ADDRESS]")
 	}
 
-	envConfig, err := readEnv[serveEnv]()
+	settings, err := config.LoadServer()
 	if err != nil {
 		return err
-	}
-	if envConfig.AuthEnabled != "true" && envConfig.AuthEnabled != "false" {
-		return errors.New("CARGOWATCH_AUTH_ENABLED must be true or false")
-	}
-	grpcConfig := ingest.Config{
-		Address:         envConfig.GRPC.Address,
-		CertificatePath: envConfig.GRPC.CertificatePath,
-		KeyPath:         envConfig.GRPC.KeyPath.Secret,
-		ClientCAPath:    envConfig.GRPC.ClientCAPath,
 	}
 
 	engine, err := detection.Compile(detection.BuiltinRules())
@@ -63,24 +55,18 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		return err
 	}
 
-	db, err := eventstore.Open(envConfig.Database.ClickHouseDSN.Secret)
-	if err != nil {
-		return err
-	}
+	db := eventstore.Open(settings.Database.ClickHouse)
 	defer func() { _ = db.Close() }()
 	audit := auditservice.New(db)
 	images := imageservice.New(db)
 	deployments := deploymentservice.New(db)
 	processes := processservice.New(db)
 	flows := flowservice.New(db)
-	registryDB, err := postgres.Open(envConfig.Database.PostgresDSN.Secret)
-	if err != nil {
-		return err
-	}
+	registryDB := postgres.Open(settings.Database.Postgres)
 	defer func() { _ = registryDB.Close() }()
 
 	clusters := clusterservice.New(postgres.NewClusterStore(registryDB))
-	config := httpapi.Config{
+	api := httpapi.Config{
 		Logger:           logger,
 		Audit:            audit,
 		Runtime:          processes,
@@ -96,30 +82,25 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if envConfig.AuthEnabled == "true" {
-		provider, secure, err := keycloak.New(ctx, keycloak.Config{
-			Issuer:       envConfig.OIDC.Issuer,
-			ClientID:     envConfig.OIDC.ClientID,
-			ClientSecret: envConfig.OIDC.ClientSecret.Secret,
-			PublicURL:    envConfig.OIDC.PublicURL,
-		}, accounthandler.CallbackPath)
+	if settings.OIDC != nil {
+		provider, secure, err := keycloak.New(ctx, *settings.OIDC, accounthandler.CallbackPath)
 		if err != nil {
 			return err
 		}
 		accounts := postgres.NewAccountStore(registryDB)
-		config.Accounts = accounthandler.New(provider, accountservice.New(accounts), secure)
-		config.CheckAccounts = accounts.Check
+		api.Accounts = accounthandler.New(provider, accountservice.New(accounts), secure)
+		api.CheckAccounts = accounts.Check
 	}
 
-	broker, err := openBroker(ctx, envConfig.Broker, logger)
+	broker, err := openBroker(ctx, settings.Broker, logger)
 	if err != nil {
 		return err
 	}
 	defer broker.close()
-	config.CheckBroker = broker.consumer.Check
+	api.CheckBroker = broker.consumer.Check
 
 	agents := postgres.NewAgentStore(registryDB)
-	transport, err := ingest.Open(ctx, grpcConfig, ingestservice.New(agents, broker.publisher), logger)
+	transport, err := ingest.Open(ctx, settings.GRPC, ingestservice.New(agents, broker.publisher), logger)
 	if err != nil {
 		return err
 	}
@@ -127,13 +108,13 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db), db, logger)
 	processor := ingest.NewProcessor(audit, deployments, processes, flows, detector, logger)
 	group, groupCtx := errgroup.WithContext(ctx)
-	logger.Info("Starting CargoWatch gRPC ingest", zap.String("address", grpcConfig.Address))
+	logger.Info("Starting CargoWatch gRPC ingest", zap.String("address", settings.GRPC.Address))
 	group.Go(func() error { return transport.Run(groupCtx) })
 	group.Go(func() error { return broker.consumer.Run(groupCtx, processor.Process, logger) })
 
 	server := http.Server{
 		Addr:              *listen,
-		Handler:           httpapi.New(config),
+		Handler:           httpapi.New(api),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,

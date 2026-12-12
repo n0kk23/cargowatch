@@ -19,37 +19,44 @@ import (
 //go:embed sql/migrations/*.sql
 var migrationFiles embed.FS
 
-func Open(dsn secret.Secret) (*sql.DB, error) {
+// Config holds driver options prepared by ParseDSN. The options can contain credentials.
+type Config struct {
+	connection *pgx.ConnConfig
+}
+
+func ParseDSN(dsn secret.Secret) (Config, error) {
 	if dsn.IsEmpty() {
-		return nil, errors.New("CARGOWATCH_POSTGRES_DSN is required")
+		return Config{}, errors.New("PostgreSQL DSN is required")
 	}
 
-	config, err := pgx.ParseConfig(dsn.Reveal())
+	connection, err := pgx.ParseConfig(dsn.Reveal())
 	if err != nil {
-		return nil, fmt.Errorf("parse CARGOWATCH_POSTGRES_DSN: %w", secret.RedactError(err))
+		return Config{}, fmt.Errorf("parse PostgreSQL DSN: %w", secret.RedactError(err))
 	}
-	return stdlib.OpenDB(*config), nil
+	return Config{connection: connection}, nil
+}
+
+func Open(config Config) *sql.DB {
+	return stdlib.OpenDB(*config.connection)
 }
 
 func CheckRegistry(ctx context.Context, db *sql.DB) error {
 	return queries.New(db).CheckRegistry(ctx)
 }
 
-func Migrate(ctx context.Context, dsn secret.Secret) error {
+func Migrate(ctx context.Context, config Config) error {
 	migrations, err := fs.Sub(migrationFiles, "sql/migrations")
 	if err != nil {
 		return err
 	}
 
-	db, err := Open(dsn)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = db.Close() }()
+	db := Open(config)
 	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations)
 	if err != nil {
+		_ = db.Close()
 		return err
 	}
+	defer func() { _ = provider.Close() }()
 
 	_, err = provider.Up(ctx)
 	if err != nil {

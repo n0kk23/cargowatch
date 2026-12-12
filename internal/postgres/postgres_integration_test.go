@@ -70,10 +70,11 @@ func TestPostgresClusterRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	dsn := connectionString(endpoint)
-	db, err := postgres.Open(secret.New(dsn))
+	database, err := postgres.ParseDSN(secret.New(dsn))
 	if err != nil {
 		t.Fatal(err)
 	}
+	db := postgres.Open(database)
 	t.Cleanup(func() { _ = db.Close() })
 	probes := httpapi.New(httpapi.Config{
 		CheckReady:    func(context.Context) error { return nil },
@@ -91,10 +92,7 @@ func TestPostgresClusterRegistry(t *testing.T) {
 
 	checkReady(http.StatusServiceUnavailable)
 
-	legacy, err := postgres.Open(secret.New(dsn))
-	if err != nil {
-		t.Fatal(err)
-	}
+	legacy := postgres.Open(database)
 	provider, err := goose.NewProvider(goose.DialectPostgres, legacy, os.DirFS("sql/migrations"))
 	if err != nil {
 		_ = legacy.Close()
@@ -118,7 +116,7 @@ func TestPostgresClusterRegistry(t *testing.T) {
 	}
 
 	for range 2 {
-		if err := postgres.Migrate(ctx, secret.New(dsn)); err != nil {
+		if err := postgres.Migrate(ctx, database); err != nil {
 			t.Fatal(err)
 		}
 	}

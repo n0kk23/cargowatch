@@ -164,10 +164,11 @@ func checkAuditPersistence(
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := eventstore.Open(secret.New(dsn))
+	database, err := eventstore.ParseDSN(secret.New(dsn))
 	if err != nil {
 		t.Fatal(err)
 	}
+	db := eventstore.Open(database)
 	t.Cleanup(func() { _ = db.Close() })
 
 	rules := append(detection.BuiltinRules(), detection.Rule{
@@ -233,7 +234,7 @@ func checkAuditPersistence(
 	if info, err := stream.Info(ctx); err != nil || info.State.Msgs != 2 {
 		t.Fatalf("expected both messages to remain pending: %v %v", info, err)
 	}
-	if err := eventstore.Migrate(ctx, secret.New(dsn)); err != nil {
+	if err := eventstore.Migrate(ctx, database); err != nil {
 		t.Fatal(err)
 	}
 	select {

@@ -7,6 +7,7 @@ import (
 	"io"
 	"time"
 
+	"cargowatch/internal/config"
 	"cargowatch/internal/eventstore"
 	"cargowatch/internal/postgres"
 )
@@ -26,15 +27,15 @@ func migrate(args []string, diagnostics io.Writer) error {
 		return errors.New("migration timeout must be positive")
 	}
 
-	config, err := readEnv[databaseEnv]()
+	settings, err := config.LoadDatabase()
 	if err != nil {
 		return err
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
-	if err := eventstore.Migrate(ctx, config.ClickHouseDSN.Secret); err != nil {
+	if err := eventstore.Migrate(ctx, settings.ClickHouse); err != nil {
 		return err
 	}
-	return postgres.Migrate(ctx, config.PostgresDSN.Secret)
+	return postgres.Migrate(ctx, settings.Postgres)
 }

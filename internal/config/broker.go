@@ -1,0 +1,117 @@
+package config
+
+import (
+	"cmp"
+	"errors"
+	"net/url"
+	"strings"
+	"time"
+
+	"cargowatch/internal/ingest/nats"
+)
+
+type BrokerType string
+
+const (
+	NATS  BrokerType = "nats"
+	Kafka BrokerType = "kafka"
+
+	defaultKafkaStartupTimeout = 15 * time.Second
+)
+
+type brokerEnv struct {
+	Type            BrokerType       `env:"CARGOWATCH_BROKER_TYPE" envDefault:"nats"`
+	URL             envSecret        `env:"CARGOWATCH_BROKER_URL,required,notEmpty"`
+	CredentialsPath envSecret        `env:"CARGOWATCH_BROKER_CREDENTIALS"`
+	StreamMaxBytes  *int64           `env:"CARGOWATCH_BROKER_STREAM_MAX_BYTES"`
+	ConsumerAckWait positiveDuration `env:"CARGOWATCH_BROKER_CONSUMER_ACK_WAIT"`
+	DuplicateWindow positiveDuration `env:"CARGOWATCH_BROKER_DUPLICATE_WINDOW"`
+	ConnectTimeout  positiveDuration `env:"CARGOWATCH_BROKER_CONNECT_TIMEOUT"`
+	RequestTimeout  positiveDuration `env:"CARGOWATCH_BROKER_REQUEST_TIMEOUT"`
+	MaxReconnects   *int             `env:"CARGOWATCH_BROKER_MAX_RECONNECTS"`
+	RetryDelay      positiveDuration `env:"CARGOWATCH_BROKER_RETRY_DELAY"`
+}
+
+type Broker struct {
+	Type                BrokerType
+	NATS                nats.Config
+	KafkaAddresses      []string
+	KafkaStartupTimeout time.Duration
+}
+
+func (cfg brokerEnv) config() (Broker, error) {
+	switch cfg.Type {
+	case NATS:
+		options, err := cfg.natsConfig()
+		if err != nil {
+			return Broker{}, err
+		}
+		return Broker{Type: NATS, NATS: options}, nil
+	case Kafka:
+		addresses, err := kafkaAddresses(cfg.URL.Reveal())
+		if err != nil {
+			return Broker{}, err
+		}
+		timeout := cmp.Or(time.Duration(cfg.ConnectTimeout), defaultKafkaStartupTimeout)
+		return Broker{Type: Kafka, KafkaAddresses: addresses, KafkaStartupTimeout: timeout}, nil
+	default:
+		return Broker{}, errors.New("CARGOWATCH_BROKER_TYPE must be nats or kafka")
+	}
+}
+
+func kafkaAddresses(value string) ([]string, error) {
+	addresses := strings.Split(value, ",")
+	for index, address := range addresses {
+		address = strings.TrimSpace(address)
+		if !strings.Contains(address, "://") {
+			address = "kafka://" + address
+		}
+		parsed, err := url.Parse(address)
+		if err != nil || parsed.Scheme != "kafka" || parsed.Hostname() == "" {
+			return nil, errors.New("invalid Kafka bootstrap address in CARGOWATCH_BROKER_URL")
+		}
+		if parsed.User != nil || parsed.Path != "" || parsed.ForceQuery || parsed.RawQuery != "" || parsed.Fragment != "" {
+			return nil, errors.New("CARGOWATCH_BROKER_URL must contain only host and port for Kafka")
+		}
+		addresses[index] = parsed.Host
+	}
+	return addresses, nil
+}
+
+func (cfg brokerEnv) natsConfig() (nats.Config, error) {
+	var streamMaxBytes int64
+	if cfg.StreamMaxBytes != nil {
+		streamMaxBytes = *cfg.StreamMaxBytes
+		if streamMaxBytes <= 0 {
+			return nats.Config{}, errors.New("CARGOWATCH_BROKER_STREAM_MAX_BYTES must be positive")
+		}
+	}
+
+	options := nats.Config{
+		URL:             cfg.URL.Secret,
+		CredentialsPath: cfg.CredentialsPath.Secret,
+		StreamMaxBytes:  streamMaxBytes,
+		ConsumerAckWait: time.Duration(cfg.ConsumerAckWait),
+		DuplicateWindow: time.Duration(cfg.DuplicateWindow),
+		ConnectTimeout:  time.Duration(cfg.ConnectTimeout),
+		RequestTimeout:  time.Duration(cfg.RequestTimeout),
+		MaxReconnects:   cfg.MaxReconnects,
+		RetryDelay:      time.Duration(cfg.RetryDelay),
+	}
+	if err := options.Validate(); err != nil {
+		return nats.Config{}, err
+	}
+	return options, nil
+}
+
+// A zero field signals an omitted override. An explicitly entered duration must be positive.
+type positiveDuration time.Duration
+
+func (value *positiveDuration) UnmarshalText(text []byte) error {
+	duration, err := time.ParseDuration(string(text))
+	if err != nil || duration <= 0 {
+		return errors.New("duration must be positive")
+	}
+	*value = positiveDuration(duration)
+	return nil
+}

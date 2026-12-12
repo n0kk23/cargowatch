@@ -59,10 +59,11 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := eventstore.Open(secret.New(dsn))
+	database, err := eventstore.ParseDSN(secret.New(dsn))
 	if err != nil {
 		t.Fatal(err)
 	}
+	db := eventstore.Open(database)
 	t.Cleanup(func() { _ = db.Close() })
 	previous, err := sql.Open("clickhouse", dsn)
 	if err != nil {
@@ -117,7 +118,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		t.Fatal("unexpected readiness before the network flow migration")
 	}
 	for range 2 {
-		if err := eventstore.Migrate(ctx, secret.New(dsn)); err != nil {
+		if err := eventstore.Migrate(ctx, database); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -200,7 +201,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	if _, err := migrationDB.ExecContext(ctx, "DROP TABLE goose_db_version"); err != nil {
 		t.Fatal(err)
 	}
-	if err := eventstore.Migrate(ctx, secret.New(dsn)); err != nil {
+	if err := eventstore.Migrate(ctx, database); err != nil {
 		t.Fatal(err)
 	}
 	checkMigrationVersions()
@@ -208,10 +209,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reader, err := eventstore.Open(secret.New(dsn))
-	if err != nil {
-		t.Fatal(err)
-	}
+	reader := eventstore.Open(database)
 	t.Cleanup(func() { _ = reader.Close() })
 
 	images := imageservice.New(reader)

@@ -50,16 +50,23 @@ type Broker struct {
 	retryDelay      time.Duration
 }
 
-func Open(ctx context.Context, config Config, logger *zap.Logger) (*Broker, error) {
+func (config Config) Validate() error {
 	if config.StreamMaxBytes != 0 && config.StreamMaxBytes < minStreamMaxBytes {
-		return nil, fmt.Errorf("broker stream limit must be at least %d bytes", minStreamMaxBytes)
+		return fmt.Errorf("broker stream limit must be at least %d bytes", minStreamMaxBytes)
 	}
 	if config.DuplicateWindow < 0 || config.ConnectTimeout < 0 || config.RequestTimeout < 0 ||
 		config.ConsumerAckWait < 0 || config.RetryDelay < 0 {
-		return nil, errors.New("broker durations cannot be negative")
+		return errors.New("broker durations cannot be negative")
 	}
 	if config.MaxReconnects != nil && *config.MaxReconnects < unlimitedReconnects {
-		return nil, errors.New("broker reconnect limit must be -1 or nonnegative")
+		return errors.New("broker reconnect limit must be -1 or nonnegative")
+	}
+	return nil
+}
+
+func Open(ctx context.Context, config Config, logger *zap.Logger) (*Broker, error) {
+	if err := config.Validate(); err != nil {
+		return nil, err
 	}
 
 	connectTimeout := cmp.Or(config.ConnectTimeout, defaultConnectTimeout)

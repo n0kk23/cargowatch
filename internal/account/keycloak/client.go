@@ -25,10 +25,10 @@ type profileClaims struct {
 }
 
 type Config struct {
-	Issuer       string
+	Issuer       url.URL
 	ClientID     string
 	ClientSecret secret.Secret
-	PublicURL    string
+	PublicURL    url.URL
 }
 
 type Client struct {
@@ -39,18 +39,6 @@ type Client struct {
 }
 
 func New(ctx context.Context, config Config, callbackPath string) (*Client, bool, error) {
-	issuer, err := parseURL(config.Issuer)
-	if err != nil {
-		return nil, false, errors.New("invalid CARGOWATCH_OIDC_ISSUER")
-	}
-	public, err := parseURL(config.PublicURL)
-	if err != nil || (public.Path != "" && public.Path != "/") {
-		return nil, false, errors.New("CARGOWATCH_PUBLIC_URL must be the public site origin")
-	}
-	if config.ClientID == "" {
-		return nil, false, errors.New("CARGOWATCH_OIDC_CLIENT_ID is required")
-	}
-
 	retries := retryablehttp.NewClient()
 	retries.RetryMax = 2
 	retries.RetryWaitMin = 100 * time.Millisecond
@@ -59,7 +47,7 @@ func New(ctx context.Context, config Config, callbackPath string) (*Client, bool
 	retries.ErrorHandler = retryablehttp.PassthroughErrorHandler
 	metadataHTTP := retries.StandardClient()
 	metadataHTTP.Timeout = requestTimeout
-	provider, err := oidc.NewProvider(oidc.ClientContext(ctx, metadataHTTP), issuer.String())
+	provider, err := oidc.NewProvider(oidc.ClientContext(ctx, metadataHTTP), config.Issuer.String())
 	if err != nil {
 		return nil, false, fmt.Errorf("discover Keycloak provider: %w", secret.RedactError(err))
 	}
@@ -77,6 +65,7 @@ func New(ctx context.Context, config Config, callbackPath string) (*Client, bool
 		},
 	}
 
+	public := config.PublicURL
 	secure := public.Scheme == "https"
 	public.Path, public.RawPath = callbackPath, ""
 	return &Client{
@@ -134,16 +123,4 @@ func (c *Client) Exchange(ctx context.Context, code, nonce, verifier secret.Secr
 		EmailVerified: claims.EmailVerified,
 		Name:          claims.Name,
 	}, nil
-}
-
-func parseURL(raw string) (*url.URL, error) {
-	value, err := url.Parse(raw)
-	if err != nil || value.Hostname() == "" || value.User != nil || value.RawQuery != "" || value.Fragment != "" || value.ForceQuery {
-		return nil, errors.New("absolute URL without credentials, query or fragment required")
-	}
-	host := value.Hostname()
-	if value.Scheme != "https" && (value.Scheme != "http" || host != "localhost" && host != "127.0.0.1" && host != "::1") {
-		return nil, errors.New("HTTPS required outside loopback")
-	}
-	return value, nil
 }

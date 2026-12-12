@@ -1,4 +1,4 @@
-package main
+package config
 
 import (
 	"slices"
@@ -32,15 +32,16 @@ func TestBrokerEnvDistinguishesUnsetFromZeroReconnects(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			options.Environment[reconnects] = test.raw
-			settings, err := env.ParseAsWithOptions[brokerEnv](options)
+			settings, err := parseEnv[brokerEnv](options)
 			if err != nil {
 				t.Fatal(err)
 			}
-			config, err := settings.brokerConfig()
+			broker, err := settings.config()
 			if err != nil {
 				t.Fatal(err)
 			}
-			if settings.Type != natsBrokerType || config.URL.Reveal() != brokerURL || config.RequestTimeout != requestWait ||
+			config := broker.NATS
+			if broker.Type != NATS || config.URL.Reveal() != brokerURL || config.RequestTimeout != requestWait ||
 				config.ConsumerAckWait != 0 || config.StreamMaxBytes != 0 {
 				t.Fatal("broker settings did not preserve the optional overrides")
 			}
@@ -53,21 +54,22 @@ func TestBrokerEnvDistinguishesUnsetFromZeroReconnects(t *testing.T) {
 }
 
 func TestBrokerEnvSelectsKafkaWithMultipleBootstrapAddresses(t *testing.T) {
-	settings, err := env.ParseAsWithOptions[brokerEnv](env.Options{Environment: map[string]string{
+	settings, err := parseEnv[brokerEnv](env.Options{Environment: map[string]string{
 		"CARGOWATCH_BROKER_TYPE": "kafka",
 		"CARGOWATCH_BROKER_URL":  "kafka://broker-a.example.test:9092, broker-b.example.test:9092",
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if settings.Type != kafkaBrokerType {
-		t.Fatalf("broker type = %q, want Kafka", settings.Type)
-	}
-
-	addresses, err := kafkaAddresses(settings.URL.Reveal())
+	broker, err := settings.config()
 	if err != nil {
 		t.Fatal(err)
 	}
+	if broker.Type != Kafka {
+		t.Fatalf("broker type = %q, want Kafka", broker.Type)
+	}
+
+	addresses := broker.KafkaAddresses
 	if !slices.Equal(addresses, []string{"broker-a.example.test:9092", "broker-b.example.test:9092"}) {
 		t.Fatalf("unexpected Kafka bootstrap addresses: %v", addresses)
 	}

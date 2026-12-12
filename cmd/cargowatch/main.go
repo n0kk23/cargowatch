@@ -6,10 +6,9 @@ import (
 	"log"
 	"os"
 
-	"github.com/joho/godotenv"
 	"go.uber.org/zap"
 
-	"cargowatch/internal/secret"
+	"cargowatch/internal/config"
 )
 
 func main() {
@@ -18,8 +17,8 @@ func main() {
 		log.Fatal(err)
 	}
 
-	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
-		logger.Fatal("Failed to load .env", zap.Error(secret.RedactError(err)))
+	if err := config.LoadDotEnv(); err != nil {
+		logger.Fatal("Failed to load configuration", zap.Error(err))
 	}
 
 	args := os.Args[1:]
