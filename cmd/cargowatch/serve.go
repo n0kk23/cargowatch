@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
@@ -34,6 +36,16 @@ import (
 	"cargowatch/internal/secret"
 )
 
+const (
+	NatsScheme  = "nats"
+	KafkaScheme = "kafka"
+)
+
+type consumer interface {
+	Check(context.Context) error
+	Run(context.Context, func(context.Context, ingestservice.AcceptedBatch) error, *zap.Logger) error
+}
+
 func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	flags.SetOutput(diagnostics)
@@ -61,6 +73,43 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	if brokerURL.IsEmpty() {
 		return errors.New("CARGOWATCH_BROKER_URL is required")
 	}
+
+	parsedUrl, err := url.Parse(brokerURL.Reveal())
+	if err != nil || parsedUrl.Host == "" {
+		return errors.New("invalid broker URL")
+	}
+
+	var (
+		broker   ingestservice.Broker
+		consumer consumer
+	)
+	switch parsedUrl.Scheme {
+	case NatsScheme:
+		natsBroker, err := nats.Open(
+			context.Background(),
+			brokerURL,
+			secret.New(os.Getenv("CARGOWATCH_BROKER_CREDENTIALS")),
+			logger,
+		)
+		if err != nil {
+			return fmt.Errorf("failed to open nats: %w", err)
+		}
+
+		defer natsBroker.Close()
+
+		natsConsumer, err := natsBroker.OpenConsumer(context.Background())
+		if err != nil {
+			return fmt.Errorf("failed to open nats consumer: %w", err)
+		}
+
+		broker = natsBroker
+		consumer = natsConsumer
+	case KafkaScheme:
+		fmt.Println("aa")
+	default:
+		return fmt.Errorf("unsupported broker URL scheme: %s", parsedUrl.Scheme)
+	}
+
 	grpcConfig := ingest.Config{
 		Address:         os.Getenv("CARGOWATCH_GRPC_ADDR"),
 		CertificatePath: os.Getenv("CARGOWATCH_GRPC_CERT"),
@@ -110,6 +159,8 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		IsClusterEnabled: clusters.IsClusterEnabled,
 	}
 
+	config.CheckBroker = consumer.Check
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if authEnabled {
@@ -127,16 +178,6 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		config.CheckAccounts = accounts.Check
 	}
 
-	broker, err := nats.Open(ctx, brokerURL, secret.New(os.Getenv("CARGOWATCH_BROKER_CREDENTIALS")), logger)
-	if err != nil {
-		return err
-	}
-	defer broker.Close()
-
-	consumer, err := broker.OpenConsumer(ctx)
-	if err != nil {
-		return err
-	}
 	config.CheckBroker = consumer.Check
 
 	agents := postgres.NewAgentStore(registryDB)
@@ -144,6 +185,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	if err != nil {
 		return err
 	}
+	
 	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db), db, logger)
 	processor := ingest.NewProcessor(audit, deployments, processes, flows, detector, logger)
 	group, groupCtx := errgroup.WithContext(ctx)
