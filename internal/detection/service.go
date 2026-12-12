@@ -21,13 +21,19 @@ type AlertStore interface {
 }
 
 type Service struct {
-	engine *Engine
-	store  AlertStore
-	logger *zap.Logger
+	engine    *Engine
+	sequences SequenceMatcher
+	store     AlertStore
+	logger    *zap.Logger
 }
 
-func NewService(engine *Engine, store AlertStore, logger *zap.Logger) *Service {
-	return &Service{engine: engine, store: store, logger: logger}
+func NewService(engine *Engine, sequences SequenceMatcher, store AlertStore, logger *zap.Logger) *Service {
+	return &Service{
+		engine:    engine,
+		sequences: sequences,
+		store:     store,
+		logger:    logger,
+	}
 }
 
 func (s *Service) DetectAudit(ctx context.Context, clusterID uuid.UUID, records []audit.Event) {
@@ -36,6 +42,7 @@ func (s *Service) DetectAudit(ctx context.Context, clusterID uuid.UUID, records 
 		matches, err := s.engine.MatchAudit(record)
 		return record.CursorKey().RequestedUS, matches, err
 	})
+	s.detectSequences(ctx, clusterID.String(), records, nil)
 }
 
 func (s *Service) DetectProcess(ctx context.Context, clusterID uuid.UUID, records []process.Event) {
@@ -44,6 +51,7 @@ func (s *Service) DetectProcess(ctx context.Context, clusterID uuid.UUID, record
 		matches, err := s.engine.MatchProcess(record)
 		return record.CursorKey().OccurredUS, matches, err
 	})
+	s.detectSequences(ctx, clusterID.String(), nil, records)
 }
 
 func collect[E audit.Event | process.Event, K audit.Key | process.Key](

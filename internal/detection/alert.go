@@ -1,6 +1,10 @@
 package detection
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"cargowatch/internal/event/exec"
+)
 
 type Alert struct {
 	RuleID      string
@@ -8,4 +12,5 @@ type Alert struct {
 	ClusterID   string
 	EventTimeUS int64
 	EventKey    json.RawMessage
+	Sequence    *exec.Sequence
 }

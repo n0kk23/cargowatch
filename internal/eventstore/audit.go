@@ -75,7 +75,10 @@ func (db *ClickHouse) ListAudit(ctx context.Context, query audit.Query) ([]audit
 	if err != nil {
 		return nil, err
 	}
+	return decodeAuditEvents(payloads)
+}
 
+func decodeAuditEvents(payloads []string) ([]audit.Event, error) {
 	records := make([]audit.Event, 0, len(payloads))
 	for _, payload := range payloads {
 		var record audit.Event

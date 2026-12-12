@@ -16,4 +16,5 @@ type Search struct {
 	From      time.Time
 	Through   time.Time
 	Limit     uint64
+	Sequence  bool
 }

@@ -12,8 +12,9 @@ FROM cargowatch_cluster_runtime_events FINAL
 WHERE cluster_id = {arg_cluster:String}
   AND namespace = {arg_namespace:String}
   AND pod = {arg_pod:String}
-  AND ({arg_pod_uid:String} = '' OR JSONExtractString(payload, 'podUid') = {arg_pod_uid:String})
-  AND ({arg_container:String} = '' OR container = {arg_container:String})
+  AND ({arg_pod_uid:String} = '' OR JSONExtractString(payload, 'podUid') = {arg_pod_uid:String}
+       OR ({arg_sequence:Bool} AND JSONExtractString(payload, 'podUid') = ''))
+  AND ({arg_container:String} = '' OR container = {arg_container:String} OR ({arg_sequence:Bool} AND container = ''))
   AND event_type = 'process_exec'
   AND occurred_us >= {arg_from:Int64}
   AND occurred_us <= {arg_through:Int64}
@@ -32,6 +33,7 @@ FROM (
           AND audit_id != {arg_audit_id:String}
           AND requested_us >= {arg_from:Int64}
           AND requested_us <= {arg_through:Int64}
+          AND (NOT {arg_sequence:Bool} OR stage = 'ResponseComplete')
         ORDER BY requested_us DESC, multiIf(stage = 'Panic', 0, stage = 'ResponseComplete', 1, stage = 'ResponseStarted', 2, 3)
         LIMIT 1 BY audit_id
     )
@@ -50,3 +52,19 @@ FROM (
            OR observed_us >= {arg_completed_after:Int64})
     LIMIT 1
 );
+
+-- name: FindSequenceAudits :many
+SELECT payload
+FROM cargowatch_cluster_audit_events FINAL
+WHERE cluster_id = {arg_cluster:String}
+  AND requested_us >= {arg_from:Int64}
+  AND requested_us <= {arg_through:Int64}
+  AND namespace = {arg_namespace:String}
+  AND stage = 'ResponseComplete'
+  AND outcome = 'accepted'
+  AND verb IN ('get', 'create')
+  AND JSONExtractString(payload, 'target', 'apiGroup') = ''
+  AND JSONExtractString(payload, 'target', 'resource') = 'pods'
+  AND JSONExtractString(payload, 'target', 'subresource') = 'exec'
+  AND JSONExtractString(payload, 'target', 'name') = {arg_pod:String}
+ORDER BY requested_us ASC, audit_id ASC;

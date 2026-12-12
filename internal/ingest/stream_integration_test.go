@@ -146,7 +146,8 @@ func TestStreamDelivery(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 		defer cancel()
 		stream := openStream(t, ctx, replicaB, roots, firstCert)
-		checkAuditPersistence(t, ctx, brokerURL, client, brokerStream, stream, batch, first, second)
+		other := openStream(t, ctx, replicaB, roots, secondCert)
+		checkAuditPersistence(t, ctx, brokerURL, client, brokerStream, stream, other, batch, first, second)
 	})
 }
 

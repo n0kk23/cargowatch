@@ -24,6 +24,7 @@ import (
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
 	"sigs.k8s.io/randfill"
 
+	"cargowatch/internal/detection"
 	auditservice "cargowatch/internal/event/audit/service"
 	deploymentservice "cargowatch/internal/event/deployment/service"
 	execservice "cargowatch/internal/event/exec/service"
@@ -31,6 +32,7 @@ import (
 	"cargowatch/internal/event/process"
 	processservice "cargowatch/internal/event/process/service"
 	"cargowatch/internal/eventstore"
+	"cargowatch/internal/eventstore/queries"
 	"cargowatch/internal/httpx"
 	"cargowatch/internal/secret"
 	"cargowatch/internal/testpayload"
@@ -93,6 +95,20 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		t.Fatal("unexpected readiness before the deployment change migration")
 	}
 
+	const previousMigration = 8
+	if _, err := provider.UpTo(ctx, previousMigration); err != nil {
+		t.Fatal(err)
+	}
+	const existingRule = "existing-rule"
+	if err := queries.New(previous).InsertLegacyDetectionAlert(ctx, queries.InsertLegacyDetectionAlertParams{
+		ArgCluster: "migration-cluster",
+		ArgTime:    1,
+		ArgSource:  string(detection.KubernetesAudit),
+		ArgRule:    existingRule,
+		ArgKey:     "{}",
+	}); err != nil {
+		t.Fatal(err)
+	}
 	for range 2 {
 		if err := eventstore.Migrate(ctx, secret.New(dsn)); err != nil {
 			t.Fatal(err)
@@ -105,7 +121,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	t.Cleanup(func() { _ = migrationDB.Close() })
 	checkMigrationVersions := func() {
 		t.Helper()
-		const latestMigration = 8
+		const latestMigration = 9
 		var versions uint64
 		if err := migrationDB.QueryRowContext(ctx,
 			"SELECT count() FROM goose_db_version WHERE version_id BETWEEN 1 AND ?", latestMigration,
@@ -117,6 +133,10 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		}
 	}
 	checkMigrationVersions()
+	existingAlerts, err := queries.New(migrationDB).ListDetectionAlerts(ctx, queries.ListDetectionAlertsParams{ArgRule: existingRule})
+	if err != nil || len(existingAlerts) != 1 || existingAlerts[0].Sequence != "" {
+		t.Fatalf("existing alerts = %+v, error = %v", existingAlerts, err)
+	}
 	if err := db.Check(ctx); err != nil {
 		t.Fatal(err)
 	}

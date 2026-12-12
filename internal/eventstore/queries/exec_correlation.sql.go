@@ -22,6 +22,7 @@ FROM (
           AND audit_id != {arg_audit_id:String}
           AND requested_us >= {arg_from:Int64}
           AND requested_us <= {arg_through:Int64}
+          AND (NOT {arg_sequence:Bool} OR stage = 'ResponseComplete')
         ORDER BY requested_us DESC, multiIf(stage = 'Panic', 0, stage = 'ResponseComplete', 1, stage = 'ResponseStarted', 2, 3)
         LIMIT 1 BY audit_id
     )
@@ -47,6 +48,7 @@ type CountCompetingExecParams struct {
 	ArgAuditID        string
 	ArgFrom           int64
 	ArgThrough        int64
+	ArgSequence       bool
 	ArgNamespace      string
 	ArgPod            string
 	ArgPodUid         string
@@ -60,6 +62,7 @@ func (q *Queries) CountCompetingExec(ctx context.Context, arg CountCompetingExec
 		sql.Named("arg_audit_id", arg.ArgAuditID),
 		sql.Named("arg_from", arg.ArgFrom),
 		sql.Named("arg_through", arg.ArgThrough),
+		sql.Named("arg_sequence", arg.ArgSequence),
 		sql.Named("arg_namespace", arg.ArgNamespace),
 		sql.Named("arg_pod", arg.ArgPod),
 		sql.Named("arg_pod_uid", arg.ArgPodUid),
@@ -98,8 +101,9 @@ FROM cargowatch_cluster_runtime_events FINAL
 WHERE cluster_id = {arg_cluster:String}
   AND namespace = {arg_namespace:String}
   AND pod = {arg_pod:String}
-  AND ({arg_pod_uid:String} = '' OR JSONExtractString(payload, 'podUid') = {arg_pod_uid:String})
-  AND ({arg_container:String} = '' OR container = {arg_container:String})
+  AND ({arg_pod_uid:String} = '' OR JSONExtractString(payload, 'podUid') = {arg_pod_uid:String}
+       OR ({arg_sequence:Bool} AND JSONExtractString(payload, 'podUid') = ''))
+  AND ({arg_container:String} = '' OR container = {arg_container:String} OR ({arg_sequence:Bool} AND container = ''))
   AND event_type = 'process_exec'
   AND occurred_us >= {arg_from:Int64}
   AND occurred_us <= {arg_through:Int64}
@@ -112,6 +116,7 @@ type FindExecProcessesParams struct {
 	ArgNamespace string
 	ArgPod       string
 	ArgPodUid    string
+	ArgSequence  bool
 	ArgContainer string
 	ArgFrom      int64
 	ArgThrough   int64
@@ -124,10 +129,65 @@ func (q *Queries) FindExecProcesses(ctx context.Context, arg FindExecProcessesPa
 		sql.Named("arg_namespace", arg.ArgNamespace),
 		sql.Named("arg_pod", arg.ArgPod),
 		sql.Named("arg_pod_uid", arg.ArgPodUid),
+		sql.Named("arg_sequence", arg.ArgSequence),
 		sql.Named("arg_container", arg.ArgContainer),
 		sql.Named("arg_from", arg.ArgFrom),
 		sql.Named("arg_through", arg.ArgThrough),
 		sql.Named("arg_limit", arg.ArgLimit),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var payload string
+		if err := rows.Scan(&payload); err != nil {
+			return nil, err
+		}
+		items = append(items, payload)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findSequenceAudits = `-- name: FindSequenceAudits :many
+SELECT payload
+FROM cargowatch_cluster_audit_events FINAL
+WHERE cluster_id = {arg_cluster:String}
+  AND requested_us >= {arg_from:Int64}
+  AND requested_us <= {arg_through:Int64}
+  AND namespace = {arg_namespace:String}
+  AND stage = 'ResponseComplete'
+  AND outcome = 'accepted'
+  AND verb IN ('get', 'create')
+  AND JSONExtractString(payload, 'target', 'apiGroup') = ''
+  AND JSONExtractString(payload, 'target', 'resource') = 'pods'
+  AND JSONExtractString(payload, 'target', 'subresource') = 'exec'
+  AND JSONExtractString(payload, 'target', 'name') = {arg_pod:String}
+ORDER BY requested_us ASC, audit_id ASC;
+`
+
+type FindSequenceAuditsParams struct {
+	ArgCluster   string
+	ArgFrom      int64
+	ArgThrough   int64
+	ArgNamespace string
+	ArgPod       string
+}
+
+func (q *Queries) FindSequenceAudits(ctx context.Context, arg FindSequenceAuditsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, findSequenceAudits,
+		sql.Named("arg_cluster", arg.ArgCluster),
+		sql.Named("arg_from", arg.ArgFrom),
+		sql.Named("arg_through", arg.ArgThrough),
+		sql.Named("arg_namespace", arg.ArgNamespace),
+		sql.Named("arg_pod", arg.ArgPod),
 	)
 	if err != nil {
 		return nil, err

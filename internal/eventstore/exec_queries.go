@@ -42,6 +42,7 @@ func (db *ClickHouse) FindExecProcesses(ctx context.Context, search exec.Search)
 		ArgFrom:      search.From.UnixMicro(),
 		ArgThrough:   search.Through.UnixMicro(),
 		ArgLimit:     search.Limit,
+		ArgSequence:  search.Sequence,
 	})
 	if err != nil {
 		return nil, err
@@ -60,6 +61,21 @@ func (db *ClickHouse) HasCompetingExec(ctx context.Context, auditID string, sear
 		ArgFrom:           search.From.UnixMicro(),
 		ArgThrough:        search.Through.UnixMicro(),
 		ArgCompletedAfter: completedAfter.UnixMicro(),
+		ArgSequence:       search.Sequence,
 	})
 	return count != 0, err
+}
+
+func (db *ClickHouse) FindSequenceAudits(ctx context.Context, search exec.Search) ([]audit.Event, error) {
+	payloads, err := db.queries.FindSequenceAudits(ctx, queries.FindSequenceAuditsParams{
+		ArgCluster:   search.ClusterID,
+		ArgNamespace: search.Namespace,
+		ArgPod:       search.Pod,
+		ArgFrom:      search.From.UnixMicro(),
+		ArgThrough:   search.Through.UnixMicro(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return decodeAuditEvents(payloads)
 }

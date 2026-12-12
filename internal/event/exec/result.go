@@ -1,6 +1,9 @@
 package exec
 
-import "cargowatch/internal/event/process"
+import (
+	"cargowatch/internal/event/audit"
+	"cargowatch/internal/event/process"
+)
 
 type State string
 
@@ -28,4 +31,12 @@ type Result struct {
 	Reason     Reason          `json:"reason"`
 	Candidates []process.Event `json:"candidates"`
 	Truncated  bool            `json:"truncated,omitempty"`
+}
+
+type Sequence struct {
+	AuditKey    audit.Key     `json:"-"`
+	State       State         `json:"state"`
+	Reason      Reason        `json:"reason"`
+	ProcessKeys []process.Key `json:"processKeys"`
+	Truncated   bool          `json:"truncated,omitempty"`
 }
