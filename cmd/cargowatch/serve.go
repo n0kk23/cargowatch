@@ -18,6 +18,7 @@ import (
 	"cargowatch/internal/account/keycloak"
 	accountservice "cargowatch/internal/account/service"
 	clusterservice "cargowatch/internal/cluster/service"
+	"cargowatch/internal/detection"
 	auditservice "cargowatch/internal/event/audit/service"
 	deploymentservice "cargowatch/internal/event/deployment/service"
 	execservice "cargowatch/internal/event/exec/service"
@@ -70,6 +71,11 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	}
 	if grpcConfig.CertificatePath == "" || grpcConfig.KeyPath.IsEmpty() || grpcConfig.ClientCAPath == "" {
 		return errors.New("CARGOWATCH_GRPC_CERT, CARGOWATCH_GRPC_KEY and CARGOWATCH_GRPC_CLIENT_CA are required")
+	}
+
+	engine, err := detection.Compile(detection.BuiltinRules())
+	if err != nil {
+		return err
 	}
 
 	db, err := eventstore.Open(secret.New(os.Getenv("CARGOWATCH_CLICKHOUSE_DSN")))
@@ -135,7 +141,8 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	if err != nil {
 		return err
 	}
-	processor := ingest.NewProcessor(audit, deployments, processes, logger)
+	detector := detection.NewService(engine, db, logger)
+	processor := ingest.NewProcessor(audit, deployments, processes, detector, logger)
 	group, groupCtx := errgroup.WithContext(ctx)
 	logger.Info("Starting CargoWatch gRPC ingest", zap.String("address", grpcConfig.Address))
 	group.Go(func() error { return transport.Run(groupCtx) })

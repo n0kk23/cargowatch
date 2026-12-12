@@ -53,7 +53,7 @@ func TestProcessDeploymentBatch(t *testing.T) {
 	}
 
 	target := &deploymentRecorder{}
-	processor := NewProcessor(nil, target, nil, zap.NewNop())
+	processor := NewProcessor(nil, target, nil, nil, zap.NewNop())
 	if err := processor.Process(t.Context(), accepted); err != nil {
 		t.Fatal(err)
 	}

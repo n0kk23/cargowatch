@@ -13,6 +13,7 @@ import (
 	"errors"
 	"io"
 	"math/big"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -30,6 +31,9 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
 	"sigs.k8s.io/randfill"
 
 	"cargowatch/internal/ingest/nats"
@@ -97,7 +101,7 @@ func TestStreamDelivery(t *testing.T) {
 	}
 
 	at := time.Date(2026, time.December, 7, 12, 0, 0, 0, time.UTC)
-	event := testpayload.NewAuditEvent(randfill.NewWithSeed(1), "audit-a", at, at.Add(time.Second))
+	event := execAuditEvent("audit-a", at)
 	batch := &ingestv1.Batch{
 		Id:      "00000000-0000-0000-0003-000000000001",
 		Source:  ingestv1.Source_SOURCE_KUBERNETES_AUDIT,
@@ -144,6 +148,13 @@ func TestStreamDelivery(t *testing.T) {
 		stream := openStream(t, ctx, replicaB, roots, firstCert)
 		checkAuditPersistence(t, ctx, brokerURL, client, brokerStream, stream, batch, first, second)
 	})
+}
+
+func execAuditEvent(id types.UID, at time.Time) auditv1.Event {
+	record := testpayload.NewAuditEvent(randfill.NewWithSeed(1), id, at, at.Add(time.Second))
+	record.ObjectRef = &auditv1.ObjectReference{Resource: "pods", Subresource: "exec", Name: "example"}
+	record.ResponseStatus = &metav1.Status{Code: http.StatusSwitchingProtocols}
+	return record
 }
 
 type agentScope struct {

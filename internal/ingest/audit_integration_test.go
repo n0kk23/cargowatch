@@ -4,6 +4,7 @@ package ingest
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -19,12 +20,14 @@ import (
 	"github.com/testcontainers/testcontainers-go/modules/clickhouse"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 	"sigs.k8s.io/randfill"
 
+	"cargowatch/internal/detection"
 	"cargowatch/internal/event/audit"
 	auditservice "cargowatch/internal/event/audit/service"
 	deploymentservice "cargowatch/internal/event/deployment/service"
@@ -164,8 +167,19 @@ func checkAuditPersistence(
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
+	rules := append(detection.BuiltinRules(), detection.Rule{
+		ID:        "example-process",
+		Source:    detection.Tetragon,
+		Condition: fmt.Sprintf(`eventType == %q && binary == "/bin/example"`, process.Exec),
+	})
+	engine, err := detection.Compile(rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	core, logs := observer.New(zap.WarnLevel)
+	detector := detection.NewService(engine, db, zap.New(core))
 	processes := processservice.New(db)
-	processor := NewProcessor(auditservice.New(db), deploymentservice.New(db), processes, zap.NewNop())
+	processor := NewProcessor(auditservice.New(db), deploymentservice.New(db), processes, detector, zap.NewNop())
 	broker, err := nats.Open(ctx, secret.New(brokerURL), secret.Secret{}, zap.NewNop())
 	if err != nil {
 		t.Fatal(err)
@@ -286,6 +300,12 @@ func checkAuditPersistence(
 	checkReceipt(t, sender, following, false)
 	waitForStreamMessages(t, ctx, stream, 0)
 
+	alertDB, err := sql.Open("clickhouse", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = alertDB.Close() })
+
 	handler := httpapi.New(httpapi.Config{Audit: auditservice.New(db), Runtime: processes, CheckReady: db.Check})
 	for _, scope := range []agentScope{first, second} {
 		w := httptest.NewRecorder()
@@ -299,8 +319,54 @@ func checkAuditPersistence(
 			page.Items[0].AuditID != "audit-a" || page.Items[0].ClusterID != scope.cluster.String() {
 			t.Fatalf("unexpected audit history for %s: %d %s", scope.cluster, w.Code, w.Body)
 		}
+		var ruleID, eventKey string
+		err := alertDB.QueryRowContext(ctx, `
+			SELECT rule_id, event_key FROM cargowatch_detection_alerts FINAL
+			WHERE cluster_id = ? AND source = ?
+		`, scope.cluster.String(), string(detection.KubernetesAudit)).Scan(&ruleID, &eventKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var key audit.Key
+		if err := json.Unmarshal([]byte(eventKey), &key); err != nil {
+			t.Fatal(err)
+		}
+		if ruleID != "accepted-pods-exec" || key != page.Items[0].CursorKey() {
+			t.Fatalf("unexpected audit alert for %s: %s %s", scope.cluster, ruleID, eventKey)
+		}
 	}
 	checkRuntimePersistence(t, ctx, stream, sender, handler, first, second)
+
+	var alerts uint64
+	if err := alertDB.QueryRowContext(ctx, "SELECT count() FROM cargowatch_detection_alerts FINAL").Scan(&alerts); err != nil {
+		t.Fatal(err)
+	}
+	if alerts != 3 {
+		t.Fatalf("got %d alerts, want one audit alert in each cluster and one process alert", alerts)
+	}
+
+	if _, err := alertDB.ExecContext(ctx, "DROP TABLE cargowatch_detection_alerts"); err != nil {
+		t.Fatal(err)
+	}
+	const failedAlertAuditID = "audit-with-unavailable-alerts"
+	at := time.Date(2026, time.December, 12, 12, 0, 0, 0, time.UTC)
+	failedAlert := &ingestv1.Batch{
+		Id:      "00000000-0000-0000-0003-000000000007",
+		Source:  ingestv1.Source_SOURCE_KUBERNETES_AUDIT,
+		Payload: []byte(testpayload.Audit(t, execAuditEvent(failedAlertAuditID, at))),
+	}
+	checkReceipt(t, sender, failedAlert, false)
+	waitForStreamMessages(t, ctx, stream, 0)
+	page, err := auditservice.New(db).List(ctx, audit.Query{ClusterID: first.cluster.String(), Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 1 || page.Items[0].AuditID != failedAlertAuditID {
+		t.Fatalf("audit event was lost after an alert write failure: %+v", page.Items)
+	}
+	if logs.FilterMessage("Detection alerts could not be stored").Len() != 1 {
+		t.Fatal("expected one logged alert storage failure")
+	}
 }
 
 func checkRuntimePersistence(t *testing.T, ctx context.Context, stream jetstream.Stream, sender ingestv1.Ingest_StreamClient, handler http.Handler, first, second agentScope) {

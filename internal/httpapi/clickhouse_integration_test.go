@@ -105,14 +105,15 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	t.Cleanup(func() { _ = migrationDB.Close() })
 	checkMigrationVersions := func() {
 		t.Helper()
+		const latestMigration = 8
 		var versions uint64
 		if err := migrationDB.QueryRowContext(ctx,
-			"SELECT count() FROM goose_db_version WHERE version_id IN (1, 2, 3, 4, 5, 6, 7)",
+			"SELECT count() FROM goose_db_version WHERE version_id BETWEEN 1 AND ?", latestMigration,
 		).Scan(&versions); err != nil {
 			t.Fatal(err)
 		}
-		if versions != 7 {
-			t.Fatalf("recorded migration versions = %d, want 7", versions)
+		if versions != latestMigration {
+			t.Fatalf("recorded migration versions = %d, want %d", versions, latestMigration)
 		}
 	}
 	checkMigrationVersions()

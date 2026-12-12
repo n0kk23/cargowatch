@@ -1,0 +1,91 @@
+package detection
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/google/cel-go/cel"
+	"github.com/google/cel-go/common/types"
+
+	"cargowatch/internal/event/audit"
+	"cargowatch/internal/event/process"
+)
+
+// ruleCostLimit bounds a single evaluation in CEL runtime cost units.
+const ruleCostLimit = 100_000
+
+type compiledRule struct {
+	id      string
+	program cel.Program
+}
+
+// Engine holds rules compiled at load time, grouped by event source.
+type Engine struct {
+	auditRules   []compiledRule
+	processRules []compiledRule
+}
+
+func Compile(rules []Rule) (*Engine, error) {
+	auditEnv, err := cel.NewEnv(auditVariables()...)
+	if err != nil {
+		return nil, fmt.Errorf("create Kubernetes Audit CEL environment: %w", err)
+	}
+	processEnv, err := cel.NewEnv(processVariables()...)
+	if err != nil {
+		return nil, fmt.Errorf("create Tetragon CEL environment: %w", err)
+	}
+
+	engine := &Engine{}
+	seen := make(map[string]struct{}, len(rules))
+	for _, rule := range rules {
+		if strings.TrimSpace(rule.ID) == "" {
+			return nil, errors.New("detection rule ID is required")
+		}
+		if _, exists := seen[rule.ID]; exists {
+			return nil, fmt.Errorf("duplicate detection rule ID %q", rule.ID)
+		}
+		seen[rule.ID] = struct{}{}
+
+		var env *cel.Env
+		var group *[]compiledRule
+		switch rule.Source {
+		case KubernetesAudit:
+			env, group = auditEnv, &engine.auditRules
+		case Tetragon:
+			env, group = processEnv, &engine.processRules
+		default:
+			return nil, fmt.Errorf("detection rule %q has unknown source %q", rule.ID, rule.Source)
+		}
+
+		ast, issues := env.Compile(rule.Condition)
+		if err := issues.Err(); err != nil {
+			return nil, fmt.Errorf("compile detection rule %q: %w", rule.ID, err)
+		}
+		if !ast.OutputType().IsExactType(cel.BoolType) {
+			return nil, fmt.Errorf("detection rule %q must return bool, got %s", rule.ID, ast.OutputType())
+		}
+		program, err := env.Program(ast, cel.CostLimit(ruleCostLimit))
+		if err != nil {
+			return nil, fmt.Errorf("prepare detection rule %q: %w", rule.ID, err)
+		}
+
+		*group = append(*group, compiledRule{id: rule.ID, program: program})
+	}
+
+	return engine, nil
+}
+
+func evaluate[K audit.Key | process.Key](rules []compiledRule, input cel.Activation, key K) ([]Match[K], error) {
+	var matches []Match[K]
+	for _, rule := range rules {
+		result, _, err := rule.program.Eval(input)
+		if err != nil {
+			return nil, fmt.Errorf("evaluate detection rule %q: %w", rule.id, err)
+		}
+		if result == types.True {
+			matches = append(matches, Match[K]{RuleID: rule.id, EventKey: key})
+		}
+	}
+	return matches, nil
+}

@@ -31,18 +31,25 @@ type ProcessIngester interface {
 	Ingest(context.Context, uuid.UUID, []process.Event) error
 }
 
+type Detector interface {
+	DetectAudit(context.Context, uuid.UUID, []audit.Event)
+	DetectProcess(context.Context, uuid.UUID, []process.Event)
+}
+
 type Processor struct {
 	audit       AuditIngester
 	deployments DeploymentIngester
 	processes   ProcessIngester
+	detector    Detector
 	logger      *zap.Logger
 }
 
-func NewProcessor(audit AuditIngester, deployments DeploymentIngester, processes ProcessIngester, logger *zap.Logger) *Processor {
+func NewProcessor(audit AuditIngester, deployments DeploymentIngester, processes ProcessIngester, detector Detector, logger *zap.Logger) *Processor {
 	return &Processor{
 		audit:       audit,
 		deployments: deployments,
 		processes:   processes,
+		detector:    detector,
 		logger:      logger,
 	}
 }
@@ -55,7 +62,11 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 		if err != nil {
 			return fmt.Errorf("%w: %w", event.ErrInvalidPayload, err)
 		}
-		return p.audit.Ingest(ctx, accepted.ClusterID, records)
+		if err := p.audit.Ingest(ctx, accepted.ClusterID, records); err != nil {
+			return err
+		}
+		p.detector.DetectAudit(ctx, accepted.ClusterID, records)
+		return nil
 	case service.Tetragon:
 		batch, err := tetragon.Read(payload, service.MaxPayloadBytes+1)
 		if err != nil {
@@ -67,6 +78,7 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 		if err := p.processes.Ingest(ctx, accepted.ClusterID, batch.Records); err != nil {
 			return err
 		}
+		p.detector.DetectProcess(ctx, accepted.ClusterID, batch.Records)
 		if len(batch.Rejected) > 0 {
 			p.logger.Warn(
 				"Tetragon batch contained rejected records",
