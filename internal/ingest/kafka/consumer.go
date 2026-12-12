@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/proto"
@@ -17,19 +18,18 @@ import (
 )
 
 const (
-	group           = "cargowatch_ingest"
-	quarantineTopic = "cargowatch.ingest.quarantine.v1"
-	retryDelay      = 2 * time.Second
-	recordTimeout   = 30 * time.Second
+	group         = "cargowatch_ingest"
+	retryDelay    = 2 * time.Second
+	recordTimeout = 30 * time.Second
 )
 
 type Consumer struct {
 	conn *kgo.Client
 }
 
-func OpenConsumer(ctx context.Context, addr string) (*Consumer, error) {
+func OpenConsumer(ctx context.Context, addr ...string) (*Consumer, error) {
 	conn, err := kgo.NewClient(
-		kgo.SeedBrokers(addr),
+		kgo.SeedBrokers(addr...),
 		kgo.ConsumerGroup(group),
 		kgo.ConsumeTopics(ingestTopic),
 		kgo.DisableAutoCommit(),
@@ -52,7 +52,24 @@ func (c *Consumer) Close() {
 }
 
 func (c *Consumer) Check(ctx context.Context) error {
-	return c.conn.Ping(ctx)
+	topics, err := describeTopics(ctx, c.conn)
+	if err != nil {
+		return err
+	}
+	for _, topic := range topics {
+		if err := kerr.ErrorForCode(topic.ErrorCode); err != nil {
+			return fmt.Errorf("kafka topic %q unavailable: %w", *topic.Topic, err)
+		}
+		if len(topic.Partitions) == 0 {
+			return fmt.Errorf("kafka topic %q has no partitions", *topic.Topic)
+		}
+		for _, partition := range topic.Partitions {
+			if partition.Leader < 0 || partition.ErrorCode != 0 {
+				return fmt.Errorf("kafka topic %q partition %d unavailable", *topic.Topic, partition.Partition)
+			}
+		}
+	}
+	return nil
 }
 
 func (c *Consumer) Run(ctx context.Context, process func(context.Context, service.AcceptedBatch) error, logger *zap.Logger) error {

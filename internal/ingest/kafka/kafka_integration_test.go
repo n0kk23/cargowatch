@@ -6,18 +6,17 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
-	"net"
-	"reflect"
 	"testing"
 	"time"
 	"uuid"
 
 	"github.com/testcontainers/testcontainers-go"
+	testkafka "github.com/testcontainers/testcontainers-go/modules/kafka"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.uber.org/zap"
 
 	"cargowatch/internal/ingest/service"
+	"cargowatch/internal/testpayload"
 )
 
 func TestKafkaDelivery(t *testing.T) {
@@ -31,11 +30,11 @@ func TestKafkaDelivery(t *testing.T) {
 	t.Cleanup(broker.Close)
 
 	batch := service.AcceptedBatch{
-		ClusterID: uuid.New(),
+		ClusterID: uuid.MustParse("00000000-0000-0000-0000-000000000001"),
 		Batch: service.Batch{
-			ID:      service.BatchID(uuid.New()),
+			ID:      service.BatchID(uuid.MustParse("00000000-0000-0000-0000-000000000002")),
 			Source:  service.Audit,
-			Payload: []byte("test payload"),
+			Payload: []byte(testpayload.Audit(t)),
 		},
 	}
 	if duplicate, err := broker.Publish(ctx, batch); err != nil || duplicate {
@@ -48,10 +47,16 @@ func TestKafkaDelivery(t *testing.T) {
 	// A marker immediately after the malformed record proves consumption advanced
 	// past quarantine and lets the next consumer verify the committed offset.
 	marker := service.AcceptedBatch{ClusterID: batch.ClusterID, Batch: batch.Batch}
-	marker.Batch.ID = service.BatchID(uuid.New())
+	marker.Batch.ID = service.BatchID(uuid.MustParse("00000000-0000-0000-0000-000000000003"))
 	if _, err := broker.Publish(ctx, marker); err != nil {
 		t.Fatal(err)
 	}
+
+	reopened, err := Open(ctx, address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened.Close()
 
 	consumer, err := OpenConsumer(ctx, address)
 	if err != nil {
@@ -65,11 +70,12 @@ func TestKafkaDelivery(t *testing.T) {
 	runCtx, stop := context.WithCancel(ctx)
 	defer stop()
 	err = consumer.Run(runCtx, func(_ context.Context, received service.AcceptedBatch) error {
-		if reflect.DeepEqual(received, marker) {
+		if received.Batch.ID == marker.Batch.ID {
 			stop()
 			return context.Canceled
 		}
-		if !reflect.DeepEqual(received, batch) {
+		if received.ClusterID != batch.ClusterID || received.Batch.ID != batch.Batch.ID ||
+			received.Batch.Source != batch.Batch.Source || !bytes.Equal(received.Batch.Payload, batch.Batch.Payload) {
 			stop()
 			t.Errorf("unexpected batch: %+v", received)
 			return context.Canceled
@@ -127,54 +133,27 @@ func TestKafkaDelivery(t *testing.T) {
 
 func startKafka(t *testing.T, ctx context.Context) string {
 	t.Helper()
-	container, err := testcontainers.Run(ctx, "docker.io/apache/kafka:4.1.1",
-		testcontainers.WithExposedPorts("9092/tcp"),
+	// The Kafka module configures advertised listeners for the mapped host port
+	// using the Confluent image. Confluent 8.1 is based on Apache Kafka 4.1.
+	container, err := testkafka.Run(ctx, "docker.io/confluentinc/confluent-local:8.1.1",
 		testcontainers.WithEnv(map[string]string{
-			"KAFKA_NODE_ID":                          "1",
-			"KAFKA_PROCESS_ROLES":                    "broker,controller",
-			"KAFKA_CONTROLLER_QUORUM_VOTERS":         "1@localhost:9093",
-			"KAFKA_CONTROLLER_LISTENER_NAMES":        "CONTROLLER",
-			"KAFKA_LISTENERS":                        "PLAINTEXT://:9092,CONTROLLER://:9093,INTERNAL://:29092",
-			"KAFKA_LISTENER_SECURITY_PROTOCOL_MAP":   "PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT",
-			"KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR": "1",
-			"KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS": "0",
+			"KAFKA_AUTO_CREATE_TOPICS_ENABLE": "false",
+			"KAFKA_NUM_PARTITIONS":            "1",
 		}),
-		testcontainers.WithEntrypoint("/bin/bash", "-ec", `
-			while [ ! -s /tmp/advertised-listeners ]; do sleep 0.1; done
-			export KAFKA_ADVERTISED_LISTENERS="$(cat /tmp/advertised-listeners)"
-			exec /etc/kafka/docker/run
-		`),
 	)
-	testcontainers.CleanupContainer(t, container)
+	if container != nil {
+		testcontainers.CleanupContainer(t, container)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	host, err := container.Host(ctx)
+	brokers, err := container.Brokers(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	port, err := container.MappedPort(ctx, "9092/tcp")
-	if err != nil {
-		t.Fatal(err)
+	if len(brokers) != 1 {
+		t.Fatalf("got %d bootstrap brokers, want one", len(brokers))
 	}
-	address := net.JoinHostPort(host, port.Port())
-	if err := container.CopyToContainer(ctx, []byte("PLAINTEXT://"+address+",INTERNAL://localhost:29092"), "/tmp/advertised-listeners", 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	exit, output, err := container.Exec(ctx, []string{"bash", "-ec", `
-		timeout 45s bash -c 'until /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:29092 --list >/dev/null 2>&1; do sleep 1; done'
-		for topic in cargowatch.ingest.v1 cargowatch.ingest.quarantine.v1; do
-			/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:29092 --create --topic "$topic" --partitions 1 --replication-factor 1
-		done
-	`})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if exit != 0 {
-		details, _ := io.ReadAll(output)
-		t.Fatalf("create topics: exit=%d, output=%s", exit, details)
-	}
-	return address
+	return brokers[0]
 }

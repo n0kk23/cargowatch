@@ -1,17 +1,14 @@
 package kafka
 
 import (
-	"cargowatch/internal/ingest/service"
-	"cargowatch/internal/ingest/wire"
 	"context"
 	"fmt"
 
 	"github.com/twmb/franz-go/pkg/kgo"
 	"google.golang.org/protobuf/proto"
-)
 
-const (
-	ingestTopic = "cargowatch.ingest.v1"
+	"cargowatch/internal/ingest/service"
+	"cargowatch/internal/ingest/wire"
 )
 
 type Broker struct {
@@ -27,9 +24,9 @@ func Open(ctx context.Context, addr ...string) (*Broker, error) {
 		return nil, fmt.Errorf("failed to create kafka conn: %w", err)
 	}
 
-	if err := conn.Ping(ctx); err != nil {
+	if err := prepareTopics(ctx, conn); err != nil {
 		conn.Close()
-		return nil, fmt.Errorf("failed to ping kafka conn: %w", err)
+		return nil, err
 	}
 
 	return &Broker{conn: conn}, nil
