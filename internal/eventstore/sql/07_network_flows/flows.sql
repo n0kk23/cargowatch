@@ -2,6 +2,7 @@
 SELECT payload
 FROM cargowatch_network_flows FINAL
 WHERE cluster_id = {cluster_id:String}
+  AND observed_us BETWEEN {from_us:Int64} AND {through_us:Int64}
   AND ({filter_verdict:String} = '' OR verdict = {filter_verdict:String})
   AND ({filter_protocol:String} = '' OR protocol = {filter_protocol:String})
   AND (

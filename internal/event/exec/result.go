@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"cargowatch/internal/event/audit"
+	"cargowatch/internal/event/flow"
 	"cargowatch/internal/event/process"
 )
 
@@ -36,6 +37,12 @@ type Result struct {
 	Candidates []process.Event `json:"candidates"`
 	Exits      []process.Event `json:"exits"`
 	Truncated  bool            `json:"truncated,omitempty"`
+	Network    *NetworkContext `json:"network,omitempty"`
+}
+
+type NetworkContext struct {
+	Flows     []flow.Event `json:"flows"`
+	Truncated bool         `json:"truncated"`
 }
 
 type SearchWindow struct {

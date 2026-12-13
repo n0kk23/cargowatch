@@ -11,17 +11,16 @@ import (
 )
 
 type SequenceStore interface {
-	Store
+	processStore
 	FindSequenceAudits(context.Context, exec.Search) ([]audit.Event, error)
 }
 
 type SequenceMatcher struct {
-	matcher *Matcher
-	store   SequenceStore
+	store SequenceStore
 }
 
 func NewSequenceMatcher(store SequenceStore) *SequenceMatcher {
-	return &SequenceMatcher{matcher: New(store), store: store}
+	return &SequenceMatcher{store: store}
 }
 
 func (m *SequenceMatcher) MatchSequences(ctx context.Context, clusterID string, audits []audit.Event, processes []process.Event) ([]exec.Sequence, error) {
@@ -70,7 +69,7 @@ func (m *SequenceMatcher) MatchSequences(ctx context.Context, clusterID string, 
 			}
 			checked[key] = struct{}{}
 
-			result, err := m.matcher.match(ctx, event, true)
+			result, err := match(ctx, m.store, event, true)
 			if err != nil {
 				return nil, err
 			}

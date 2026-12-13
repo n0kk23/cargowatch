@@ -6,8 +6,10 @@ import (
 
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
 
+	"cargowatch/internal/event"
 	"cargowatch/internal/event/audit"
 	"cargowatch/internal/event/exec"
+	"cargowatch/internal/event/flow"
 	"cargowatch/internal/event/process"
 )
 
@@ -19,32 +21,38 @@ const (
 	candidateLimit = 10
 )
 
-type Store interface {
-	FindAccessEvent(context.Context, string, string) (audit.Event, error)
+type processStore interface {
 	FindExecProcesses(context.Context, exec.Search) ([]process.Event, error)
-	FindProcessExits(context.Context, string, []process.Event) ([]process.Event, error)
 	HasCompetingExec(context.Context, string, exec.Search, time.Time) (bool, error)
 }
 
-type Matcher struct {
-	store Store
+type Store interface {
+	processStore
+	FindAccessEvent(context.Context, string, string) (audit.Event, error)
+	FindProcessExits(context.Context, string, []process.Event) ([]process.Event, error)
+	ListFlows(context.Context, flow.Query) ([]flow.Event, error)
 }
 
-func New(store Store) *Matcher {
-	return &Matcher{store: store}
+type Matcher struct {
+	store            Store
+	networkFlowLimit int
+}
+
+func New(store Store, networkFlowLimit int) *Matcher {
+	return &Matcher{store: store, networkFlowLimit: networkFlowLimit}
 }
 
 func (m *Matcher) Find(ctx context.Context, clusterID, auditID string) (exec.Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	event, err := m.store.FindAccessEvent(ctx, clusterID, auditID)
+	access, err := m.store.FindAccessEvent(ctx, clusterID, auditID)
 	if err != nil {
 		return exec.Result{}, err
 	}
 
-	event.ClusterID, event.AuditID = clusterID, auditID
-	result, err := m.match(ctx, event, false)
+	access.ClusterID, access.AuditID = clusterID, auditID
+	result, err := match(ctx, m.store, access, false)
 	if err != nil {
 		return exec.Result{}, err
 	}
@@ -59,6 +67,24 @@ func (m *Matcher) Find(ctx context.Context, clusterID, auditID string) (exec.Res
 			result.Exits = exits
 		}
 	}
+
+	// Flows describe Pod traffic around the request even when no process was observed.
+	if result.Window != nil {
+		flows, err := m.store.ListFlows(ctx, flow.Query{
+			ClusterID: clusterID,
+			Namespace: access.Target.Namespace,
+			Pod:       access.Target.Name,
+			From:      &result.Window.From,
+			Through:   &result.Window.Through,
+			Limit:     m.networkFlowLimit + 1,
+		})
+		if err != nil {
+			return exec.Result{}, err
+		}
+		page := event.PageFrom(flows, m.networkFlowLimit, flow.Event.CursorKey)
+		result.Network = &exec.NetworkContext{Flows: page.Items, Truncated: page.Next != nil}
+	}
+
 	return result, nil
 }
 
@@ -73,7 +99,7 @@ func execTarget(event audit.Event) *audit.Resource {
 	return target
 }
 
-func (m *Matcher) match(ctx context.Context, event audit.Event, sequence bool) (exec.Result, error) {
+func match(ctx context.Context, store processStore, event audit.Event, sequence bool) (exec.Result, error) {
 	result := exec.Result{
 		ClusterID:  event.ClusterID,
 		AuditID:    event.AuditID,
@@ -108,7 +134,7 @@ func (m *Matcher) match(ctx context.Context, event audit.Event, sequence bool) (
 	}
 	result.Window = &exec.SearchWindow{From: search.From, Through: search.Through}
 
-	candidates, err := m.store.FindExecProcesses(ctx, search)
+	candidates, err := store.FindExecProcesses(ctx, search)
 	if err != nil {
 		return exec.Result{}, err
 	}
@@ -144,7 +170,7 @@ func (m *Matcher) match(ctx context.Context, event audit.Event, sequence bool) (
 		}
 	}
 
-	competing, err := m.store.HasCompetingExec(ctx, event.AuditID, search, candidate.OccurredAt.Add(-clockSkew))
+	competing, err := store.HasCompetingExec(ctx, event.AuditID, search, candidate.OccurredAt.Add(-clockSkew))
 	if err != nil {
 		return exec.Result{}, err
 	}

@@ -2,30 +2,34 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"time"
 
 	"cargowatch/internal/account/keycloak"
+	"cargowatch/internal/event/flow"
 	"cargowatch/internal/ingest"
 )
 
 type Server struct {
-	Database         Database
-	Broker           Broker
-	GRPC             ingest.Config
-	OIDC             *keycloak.Config
-	DetectionTimeout time.Duration
-	AuditExecCommand bool
+	Database             Database
+	Broker               Broker
+	GRPC                 ingest.Config
+	OIDC                 *keycloak.Config
+	DetectionTimeout     time.Duration
+	AuditExecCommand     bool
+	ExecNetworkFlowLimit int
 }
 
 type serverEnv struct {
-	Database         databaseEnv
-	Broker           brokerEnv
-	GRPC             grpcEnv
-	OIDC             oidcEnv
-	AuthEnabled      string           `env:"CARGOWATCH_AUTH_ENABLED" envDefault:"true"`
-	DetectionTimeout positiveDuration `env:"CARGOWATCH_DETECTION_BATCH_TIMEOUT"`
-	AuditExecCommand bool             `env:"CARGOWATCH_AUDIT_CAPTURE_EXEC_COMMAND" envDefault:"false"`
+	Database             databaseEnv
+	Broker               brokerEnv
+	GRPC                 grpcEnv
+	OIDC                 oidcEnv
+	AuthEnabled          string           `env:"CARGOWATCH_AUTH_ENABLED" envDefault:"true"`
+	DetectionTimeout     positiveDuration `env:"CARGOWATCH_DETECTION_BATCH_TIMEOUT"`
+	AuditExecCommand     bool             `env:"CARGOWATCH_AUDIT_CAPTURE_EXEC_COMMAND" envDefault:"false"`
+	ExecNetworkFlowLimit int              `env:"CARGOWATCH_EXEC_NETWORK_FLOW_LIMIT" envDefault:"25"`
 }
 
 type grpcEnv struct {
@@ -69,6 +73,9 @@ func (settings serverEnv) config() (Server, error) {
 	if _, _, err := net.SplitHostPort(settings.GRPC.Address); err != nil {
 		return Server{}, errors.New("CARGOWATCH_GRPC_ADDR must be a host:port address")
 	}
+	if settings.ExecNetworkFlowLimit < 1 || settings.ExecNetworkFlowLimit > flow.MaxPageSize {
+		return Server{}, fmt.Errorf("CARGOWATCH_EXEC_NETWORK_FLOW_LIMIT must be between 1 and %d", flow.MaxPageSize)
+	}
 
 	return Server{
 		Database: database,
@@ -80,8 +87,9 @@ func (settings serverEnv) config() (Server, error) {
 			ClientCAPath:    settings.GRPC.ClientCAPath,
 			ReadyTimeout:    time.Duration(settings.GRPC.ReadyTimeout),
 		},
-		OIDC:             oidc,
-		DetectionTimeout: time.Duration(settings.DetectionTimeout),
-		AuditExecCommand: settings.AuditExecCommand,
+		OIDC:                 oidc,
+		DetectionTimeout:     time.Duration(settings.DetectionTimeout),
+		AuditExecCommand:     settings.AuditExecCommand,
+		ExecNetworkFlowLimit: settings.ExecNetworkFlowLimit,
 	}, nil
 }

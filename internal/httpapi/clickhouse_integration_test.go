@@ -39,6 +39,8 @@ import (
 	"cargowatch/internal/testpayload"
 )
 
+const execNetworkFlowLimit = 2 // observations returned per investigation fixture
+
 func TestClickHouseAuditRoundTrip(t *testing.T) {
 	startup, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
@@ -154,7 +156,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		Audit:       auditservice.New(db),
 		Runtime:     processservice.New(db),
 		Images:      imageservice.New(db),
-		ExecMatcher: execservice.New(db),
+		ExecMatcher: execservice.New(db, execNetworkFlowLimit),
 		CheckReady:  db.Check,
 	}
 	handler := New(config)
@@ -219,7 +221,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		Audit:            auditservice.New(reader),
 		Alerts:           alertservice.New(reader),
 		Runtime:          processservice.New(reader),
-		ExecMatcher:      execservice.New(reader),
+		ExecMatcher:      execservice.New(reader, execNetworkFlowLimit),
 		Images:           images,
 		CheckReady:       reader.Check,
 	})
@@ -245,7 +247,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		verifyTetragonRoundTrip(t, handler, clusterID)
 	})
 	t.Run("exec correlation", func(t *testing.T) {
-		verifyExecCorrelation(t, handler, clusterID)
+		verifyExecCorrelation(t, handler, reader, clusterID)
 	})
 	t.Run("alert feed", func(t *testing.T) {
 		verifyAlertFeed(t, handler, reader, clusterID)

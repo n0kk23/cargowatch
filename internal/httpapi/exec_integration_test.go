@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"testing"
@@ -18,11 +19,13 @@ import (
 	"sigs.k8s.io/randfill"
 
 	"cargowatch/internal/event/exec"
+	"cargowatch/internal/event/flow"
 	processevent "cargowatch/internal/event/process"
+	"cargowatch/internal/eventstore"
 	"cargowatch/internal/testpayload"
 )
 
-func verifyExecCorrelation(t *testing.T, handler http.Handler, clusterID string) {
+func verifyExecCorrelation(t *testing.T, handler http.Handler, db *eventstore.ClickHouse, clusterID string) {
 	t.Helper()
 	send := func(path, payload string) {
 		response := httptest.NewRecorder()
@@ -80,14 +83,20 @@ func verifyExecCorrelation(t *testing.T, handler http.Handler, clusterID string)
 	sendAudit("first-exec", auditv1.StageResponseComplete, http.StatusSwitchingProtocols, requested, requested.Add(4*time.Second))
 	sendAudit("forbidden-exec", auditv1.StageResponseComplete, http.StatusForbidden, requested, requested.Add(4*time.Second))
 	sendAudit("earlier-exec", auditv1.StageResponseStarted, http.StatusSwitchingProtocols, requested.Add(-4*time.Second), requested.Add(-3*time.Second))
-	if result := read("first-exec"); result.State != exec.StateNoMatch || len(result.Candidates) != 0 {
+	withoutFlows := read("first-exec")
+	if result := withoutFlows; result.State != exec.StateNoMatch || len(result.Candidates) != 0 {
 		t.Fatalf("unexpected no-match result: %+v", result)
 	} else if result.Audit.AuditID != "first-exec" || result.Audit.Stage != auditv1.StageResponseComplete ||
 		result.Audit.ExecContainer != "worker" || result.Window == nil || !result.Window.Through.Equal(requested.Add(5*time.Second)) {
 		t.Fatalf("unexpected audit context or match window: %+v", result)
 	}
+	if network := withoutFlows.Network; network == nil || network.Flows == nil || len(network.Flows) != 0 || network.Truncated {
+		t.Fatalf("unexpected empty network context: %+v", network)
+	}
+	verifyExecNetwork(t, clusterID, withoutFlows.Window, read, db)
+
 	if result := read("forbidden-exec"); result.State != exec.StateNotApplicable || len(result.Candidates) != 0 ||
-		result.Audit.StatusCode != http.StatusForbidden || result.Window != nil {
+		result.Audit.StatusCode != http.StatusForbidden || result.Window != nil || result.Network != nil {
 		t.Fatalf("unexpected denied result: %+v", result)
 	}
 
@@ -135,5 +144,52 @@ func verifyExecCorrelation(t *testing.T, handler http.Handler, clusterID string)
 	send("/v1/ingest/"+testClusterID+"/tetragon", testpayload.Tetragon(t, process(at, "second-process", "pod-uid", "worker")))
 	if result := read("first-exec"); result.State != exec.StateAmbiguous || result.Reason != exec.ReasonMultipleProcessesInWindow || len(result.Candidates) != 2 {
 		t.Fatalf("unexpected multiple match result: %+v", result)
+	}
+}
+
+func verifyExecNetwork(t *testing.T, clusterID string, window *exec.SearchWindow, read func(string) exec.Result, db *eventstore.ClickHouse) {
+	t.Helper()
+
+	pod := flow.Endpoint{Namespace: "demo", PodName: "exec-test", IP: netip.MustParseAddr("192.0.2.1")}
+	peer := flow.Endpoint{Namespace: "other", PodName: "peer", IP: netip.MustParseAddr("192.0.2.2")}
+	newFlow := func(suffix string, at time.Time, source, destination flow.Endpoint) flow.Event {
+		return flow.Event{ClusterID: clusterID, Observation: flow.Observation{
+			ID:          "00000000-0000-4000-8000-00000000010" + suffix,
+			ObservedAt:  at,
+			Node:        "worker-a",
+			Protocol:    flow.TCP,
+			Verdict:     flow.Forwarded,
+			Source:      source,
+			Destination: destination,
+		}}
+	}
+
+	inbound := newFlow("1", window.Through, peer, pod)
+	outbound := newFlow("2", window.From.Add(time.Second), pod, peer)
+	foreign := newFlow("3", window.Through, pod, peer)
+	foreign.ClusterID = "00000000-0000-0000-0000-000000000012"
+	splitTarget := newFlow("4", window.Through, pod, peer)
+	splitTarget.Source.PodName = peer.PodName
+	splitTarget.Destination.PodName = pod.PodName
+	tooEarly := newFlow("5", window.From.Add(-time.Microsecond), pod, peer)
+	tooLate := newFlow("6", window.Through.Add(time.Microsecond), pod, peer)
+
+	if err := db.InsertFlows(t.Context(), []flow.Event{inbound, outbound, foreign, splitTarget, tooEarly, tooLate}); err != nil {
+		t.Fatal(err)
+	}
+	result := read("first-exec")
+	if network := result.Network; result.State != exec.StateNoMatch || network == nil ||
+		len(network.Flows) != execNetworkFlowLimit || network.Truncated ||
+		network.Flows[0].ID != inbound.ID || network.Flows[1].ID != outbound.ID {
+		t.Fatalf("unexpected network context without a process match: %+v", result)
+	}
+
+	firstInWindow := newFlow("7", window.From, pod, peer)
+	if err := db.InsertFlows(t.Context(), []flow.Event{firstInWindow}); err != nil {
+		t.Fatal(err)
+	}
+	if network := read("first-exec").Network; network == nil || len(network.Flows) != execNetworkFlowLimit || !network.Truncated ||
+		network.Flows[0].ID != inbound.ID || network.Flows[1].ID != outbound.ID {
+		t.Fatalf("unexpected truncated network context: %+v", network)
 	}
 }

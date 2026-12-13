@@ -78,7 +78,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		Flows:            flows,
 		Images:           images,
 		Deployments:      deployments,
-		ExecMatcher:      execservice.New(db),
+		ExecMatcher:      execservice.New(db, settings.ExecNetworkFlowLimit),
 		CheckReady:       db.Check,
 		CheckRegistry:    func(ctx context.Context) error { return postgres.CheckRegistry(ctx, registryDB) },
 		Clusters:         clusters,

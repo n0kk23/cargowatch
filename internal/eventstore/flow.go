@@ -6,12 +6,11 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"math"
 
 	"cargowatch/internal/event/flow"
 	"cargowatch/internal/eventstore/queries"
 )
-
-const maxFlowRows = 501 // rows per page including one lookahead row
 
 //go:embed sql/07_network_flows/insert.sql
 var flowInsert string
@@ -38,7 +37,7 @@ func (db *ClickHouse) InsertFlows(ctx context.Context, records []flow.Event) err
 }
 
 func (db *ClickHouse) ListFlows(ctx context.Context, query flow.Query) ([]flow.Event, error) {
-	if query.Limit < 1 || query.Limit > maxFlowRows {
+	if query.Limit < 1 || query.Limit > flow.MaxPageSize+1 {
 		return nil, errors.New("invalid ClickHouse query limit")
 	}
 
@@ -48,7 +47,15 @@ func (db *ClickHouse) ListFlows(ctx context.Context, query flow.Query) ([]flow.E
 		FilterProtocol:  string(query.Protocol),
 		FilterNamespace: query.Namespace,
 		FilterPod:       query.Pod,
+		FromUs:          math.MinInt64,
+		ThroughUs:       math.MaxInt64,
 		PageLimit:       uint64(query.Limit),
+	}
+	if query.From != nil {
+		params.FromUs = query.From.UnixMicro()
+	}
+	if query.Through != nil {
+		params.ThroughUs = query.Through.UnixMicro()
 	}
 	if key := query.After; key != nil {
 		params.HasCursor = 1

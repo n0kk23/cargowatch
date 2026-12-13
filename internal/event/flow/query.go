@@ -1,5 +1,9 @@
 package flow
 
+import "time"
+
+const MaxPageSize = 500 // observations per page
+
 type Key struct {
 	ClusterID  string `json:"clusterId"`
 	ObservedUS int64  `json:"observedAtMicros"`
@@ -16,6 +20,8 @@ type Query struct {
 	Pod       string
 	Protocol  Protocol
 	Verdict   Verdict
+	From      *time.Time
+	Through   *time.Time
 	After     *Key
 	Limit     int
 }

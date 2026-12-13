@@ -10,6 +10,7 @@ import (
 
 	"cargowatch/internal/event/audit"
 	"cargowatch/internal/event/exec"
+	"cargowatch/internal/event/flow"
 	"cargowatch/internal/event/process"
 )
 
@@ -32,6 +33,10 @@ func (store *matchStore) FindExecProcesses(_ context.Context, search exec.Search
 }
 
 func (*matchStore) FindProcessExits(context.Context, string, []process.Event) ([]process.Event, error) {
+	return nil, nil
+}
+
+func (*matchStore) ListFlows(context.Context, flow.Query) ([]flow.Event, error) {
 	return nil, nil
 }
 
@@ -72,7 +77,7 @@ func TestFindMarksCompetingRequestsAmbiguous(t *testing.T) {
 		competing:  true,
 	}
 
-	result, err := New(store).Find(t.Context(), "cluster", "request")
+	result, err := New(store, 1).Find(t.Context(), "cluster", "request")
 	if err != nil {
 		t.Fatal(err)
 	}

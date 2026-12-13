@@ -25,6 +25,7 @@ const listNetworkFlows = `-- name: ListNetworkFlows :many
 SELECT payload
 FROM cargowatch_network_flows FINAL
 WHERE cluster_id = {cluster_id:String}
+  AND observed_us BETWEEN {from_us:Int64} AND {through_us:Int64}
   AND ({filter_verdict:String} = '' OR verdict = {filter_verdict:String})
   AND ({filter_protocol:String} = '' OR protocol = {filter_protocol:String})
   AND (
@@ -41,6 +42,8 @@ LIMIT {page_limit:UInt64};
 
 type ListNetworkFlowsParams struct {
 	ClusterID       string
+	FromUs          int64
+	ThroughUs       int64
 	FilterVerdict   string
 	FilterProtocol  string
 	FilterNamespace string
@@ -54,6 +57,8 @@ type ListNetworkFlowsParams struct {
 func (q *Queries) ListNetworkFlows(ctx context.Context, arg ListNetworkFlowsParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, listNetworkFlows,
 		sql.Named("cluster_id", arg.ClusterID),
+		sql.Named("from_us", arg.FromUs),
+		sql.Named("through_us", arg.ThroughUs),
 		sql.Named("filter_verdict", arg.FilterVerdict),
 		sql.Named("filter_protocol", arg.FilterProtocol),
 		sql.Named("filter_namespace", arg.FilterNamespace),

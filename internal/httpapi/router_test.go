@@ -29,7 +29,7 @@ func (testAuthMiddleware) ProtectIngest(http.Handler) http.Handler {
 func TestAuthMiddlewareRoutes(t *testing.T) {
 	handler := New(Config{
 		IsClusterEnabled: testIngestCluster,
-		ExecMatcher:      execservice.New(nil),
+		ExecMatcher:      execservice.New(nil, 1),
 		CheckReady:       testReader{}.Check,
 		Auth:             testAuthMiddleware{},
 	})
