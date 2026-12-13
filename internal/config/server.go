@@ -15,6 +15,7 @@ type Server struct {
 	GRPC             ingest.Config
 	OIDC             *keycloak.Config
 	DetectionTimeout time.Duration
+	AuditExecCommand bool
 }
 
 type serverEnv struct {
@@ -24,6 +25,7 @@ type serverEnv struct {
 	OIDC             oidcEnv
 	AuthEnabled      string           `env:"CARGOWATCH_AUTH_ENABLED" envDefault:"true"`
 	DetectionTimeout positiveDuration `env:"CARGOWATCH_DETECTION_BATCH_TIMEOUT"`
+	AuditExecCommand bool             `env:"CARGOWATCH_AUDIT_CAPTURE_EXEC_COMMAND" envDefault:"false"`
 }
 
 type grpcEnv struct {
@@ -80,5 +82,6 @@ func (settings serverEnv) config() (Server, error) {
 		},
 		OIDC:             oidc,
 		DetectionTimeout: time.Duration(settings.DetectionTimeout),
+		AuditExecCommand: settings.AuditExecCommand,
 	}, nil
 }

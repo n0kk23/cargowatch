@@ -22,6 +22,7 @@ const (
 type Store interface {
 	FindAccessEvent(context.Context, string, string) (audit.Event, error)
 	FindExecProcesses(context.Context, exec.Search) ([]process.Event, error)
+	FindProcessExits(context.Context, string, []process.Event) ([]process.Event, error)
 	HasCompetingExec(context.Context, string, exec.Search, time.Time) (bool, error)
 }
 
@@ -43,7 +44,22 @@ func (m *Matcher) Find(ctx context.Context, clusterID, auditID string) (exec.Res
 	}
 
 	event.ClusterID, event.AuditID = clusterID, auditID
-	return m.match(ctx, event, false)
+	result, err := m.match(ctx, event, false)
+	if err != nil {
+		return exec.Result{}, err
+	}
+
+	result.Exits = []process.Event{}
+	if len(result.Candidates) > 0 {
+		exits, err := m.store.FindProcessExits(ctx, clusterID, result.Candidates)
+		if err != nil {
+			return exec.Result{}, err
+		}
+		if len(exits) > 0 {
+			result.Exits = exits
+		}
+	}
+	return result, nil
 }
 
 func execTarget(event audit.Event) *audit.Resource {
@@ -58,7 +74,12 @@ func execTarget(event audit.Event) *audit.Resource {
 }
 
 func (m *Matcher) match(ctx context.Context, event audit.Event, sequence bool) (exec.Result, error) {
-	result := exec.Result{ClusterID: event.ClusterID, AuditID: event.AuditID, Candidates: []process.Event{}}
+	result := exec.Result{
+		ClusterID:  event.ClusterID,
+		AuditID:    event.AuditID,
+		Audit:      event,
+		Candidates: []process.Event{},
+	}
 	target := execTarget(event)
 	if target == nil {
 		result.State = exec.StateNotApplicable
@@ -85,6 +106,7 @@ func (m *Matcher) match(ctx context.Context, event audit.Event, sequence bool) (
 		observedThrough.Before(search.Through) {
 		search.Through = observedThrough
 	}
+	result.Window = &exec.SearchWindow{From: search.From, Through: search.Through}
 
 	candidates, err := m.store.FindExecProcesses(ctx, search)
 	if err != nil {

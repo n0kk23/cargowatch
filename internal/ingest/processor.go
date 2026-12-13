@@ -44,6 +44,7 @@ type Detector interface {
 
 type Processor struct {
 	audit       AuditIngester
+	auditReader kubernetes.Reader
 	deployments DeploymentIngester
 	processes   ProcessIngester
 	flows       FlowIngester
@@ -51,9 +52,10 @@ type Processor struct {
 	logger      *zap.Logger
 }
 
-func NewProcessor(audit AuditIngester, deployments DeploymentIngester, processes ProcessIngester, flows FlowIngester, detector Detector, logger *zap.Logger) *Processor {
+func NewProcessor(audit AuditIngester, auditReader kubernetes.Reader, deployments DeploymentIngester, processes ProcessIngester, flows FlowIngester, detector Detector, logger *zap.Logger) *Processor {
 	return &Processor{
 		audit:       audit,
+		auditReader: auditReader,
 		deployments: deployments,
 		processes:   processes,
 		flows:       flows,
@@ -66,7 +68,7 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 	payload := bytes.NewReader(accepted.Batch.Payload)
 	switch accepted.Batch.Source {
 	case service.Audit:
-		records, err := kubernetes.Read(payload)
+		records, err := p.auditReader.Read(payload)
 		if err != nil {
 			return fmt.Errorf("%w: %w", event.ErrInvalidPayload, err)
 		}

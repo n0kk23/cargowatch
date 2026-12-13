@@ -11,6 +11,7 @@ import (
 	"go.uber.org/zap"
 
 	"cargowatch/internal/event"
+	"cargowatch/internal/event/audit/kubernetes"
 	"cargowatch/internal/event/deployment"
 	"cargowatch/internal/ingest/service"
 	ingestv1 "cargowatch/internal/ingest/v1"
@@ -53,7 +54,7 @@ func TestProcessDeploymentBatch(t *testing.T) {
 	}
 
 	target := &deploymentRecorder{}
-	processor := NewProcessor(nil, target, nil, nil, nil, zap.NewNop())
+	processor := NewProcessor(nil, kubernetes.Reader{}, target, nil, nil, nil, zap.NewNop())
 	if err := processor.Process(t.Context(), accepted); err != nil {
 		t.Fatal(err)
 	}

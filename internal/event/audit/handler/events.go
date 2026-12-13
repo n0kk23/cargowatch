@@ -17,10 +17,10 @@ type Service interface {
 	List(context.Context, audit.Query) (event.Page[audit.Event, audit.Key], error)
 }
 
-func Ingest(svc Service, clusterID uuid.UUID) http.HandlerFunc {
+func Ingest(svc Service, clusterID uuid.UUID, reader kubernetes.Reader) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		data := http.MaxBytesReader(w, r.Body, httpx.MaxWebhookBytes)
-		records, err := kubernetes.Read(data)
+		records, err := reader.Read(data)
 		if err != nil {
 			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 				httpx.WriteError(w, http.StatusRequestEntityTooLarge, "audit payload is too large")

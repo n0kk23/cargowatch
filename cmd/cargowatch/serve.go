@@ -20,6 +20,7 @@ import (
 	clusterservice "cargowatch/internal/cluster/service"
 	"cargowatch/internal/config"
 	"cargowatch/internal/detection"
+	auditkubernetes "cargowatch/internal/event/audit/kubernetes"
 	auditservice "cargowatch/internal/event/audit/service"
 	deploymentservice "cargowatch/internal/event/deployment/service"
 	execservice "cargowatch/internal/event/exec/service"
@@ -58,6 +59,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	db := eventstore.Open(settings.Database.ClickHouse)
 	defer func() { _ = db.Close() }()
 	audit := auditservice.New(db)
+	auditReader := auditkubernetes.Reader{CaptureExecCommand: settings.AuditExecCommand}
 	images := imageservice.New(db)
 	deployments := deploymentservice.New(db)
 	processes := processservice.New(db)
@@ -69,6 +71,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	api := httpapi.Config{
 		Logger:           logger,
 		Audit:            audit,
+		AuditReader:      auditReader,
 		Runtime:          processes,
 		Flows:            flows,
 		Images:           images,
@@ -106,7 +109,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	}
 
 	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db), db, settings.DetectionTimeout, logger)
-	processor := ingest.NewProcessor(audit, deployments, processes, flows, detector, logger)
+	processor := ingest.NewProcessor(audit, auditReader, deployments, processes, flows, detector, logger)
 	group, groupCtx := errgroup.WithContext(ctx)
 	logger.Info("Starting CargoWatch gRPC ingest", zap.String("address", settings.GRPC.Address))
 	group.Go(func() error { return transport.Run(groupCtx) })

@@ -13,7 +13,11 @@ import (
 
 const maxWebhookEvents = 1000
 
-func Read(input io.Reader) ([]audit.Event, error) {
+type Reader struct {
+	CaptureExecCommand bool
+}
+
+func (reader Reader) Read(input io.Reader) ([]audit.Event, error) {
 	decoder := json.NewDecoder(input)
 	var list auditv1.EventList
 	if err := decoder.Decode(&list); err != nil {
@@ -51,7 +55,7 @@ func Read(input io.Reader) ([]audit.Event, error) {
 			return nil, fmt.Errorf("unsupported audit stage at index %d", i)
 		}
 
-		records = append(records, accessEvent(source))
+		records = append(records, accessEvent(source, reader.CaptureExecCommand))
 	}
 	return records, nil
 }

@@ -3,6 +3,7 @@ package audit
 import (
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
 )
 
@@ -21,6 +22,14 @@ type Resource struct {
 	UID         string `json:"uid,omitempty"`
 }
 
+type ExecOptions struct {
+	Command []string `json:"command,omitempty"`
+	Stdin   *bool    `json:"stdin,omitempty"`
+	Stdout  *bool    `json:"stdout,omitempty"`
+	Stderr  *bool    `json:"stderr,omitempty"`
+	TTY     *bool    `json:"tty,omitempty"`
+}
+
 type Outcome string
 
 const (
@@ -35,19 +44,24 @@ const (
 )
 
 type Event struct {
-	ClusterID     string        `json:"clusterId"`
-	AuditID       string        `json:"auditId"`
-	Stage         auditv1.Stage `json:"stage"`
-	RequestedAt   time.Time     `json:"requestedAt"`
-	ObservedAt    time.Time     `json:"observedAt"`
-	Actor         Identity      `json:"actor"`
-	Impersonated  *Identity     `json:"impersonated,omitempty"`
-	SourceIPs     []string      `json:"sourceIps,omitempty"`
-	UserAgent     string        `json:"userAgent,omitempty"`
-	ClientHint    string        `json:"clientHint"`
-	Verb          string        `json:"verb"`
-	Target        *Resource     `json:"target,omitempty"`
-	ExecContainer string        `json:"execContainer,omitempty"`
-	StatusCode    int           `json:"statusCode,omitempty"`
-	Outcome       Outcome       `json:"outcome"`
+	ClusterID             string              `json:"clusterId"`
+	AuditID               string              `json:"auditId"`
+	Stage                 auditv1.Stage       `json:"stage"`
+	Level                 auditv1.Level       `json:"level,omitempty"`
+	RequestedAt           time.Time           `json:"requestedAt"`
+	ObservedAt            time.Time           `json:"observedAt"`
+	Actor                 Identity            `json:"actor"`
+	Impersonated          *Identity           `json:"impersonated,omitempty"`
+	SourceIPs             []string            `json:"sourceIps,omitempty"`
+	UserAgent             string              `json:"userAgent,omitempty"`
+	ClientHint            string              `json:"clientHint"`
+	Verb                  string              `json:"verb"`
+	Target                *Resource           `json:"target,omitempty"`
+	ExecContainer         string              `json:"execContainer,omitempty"`
+	ExecOptions           *ExecOptions        `json:"execOptions,omitempty"`
+	StatusCode            int                 `json:"statusCode,omitempty"`
+	StatusReason          metav1.StatusReason `json:"statusReason,omitempty"`
+	Outcome               Outcome             `json:"outcome"`
+	AuthorizationDecision string              `json:"authorizationDecision,omitempty"`
+	AuthorizationReason   string              `json:"authorizationReason,omitempty"`
 }

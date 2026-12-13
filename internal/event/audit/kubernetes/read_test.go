@@ -2,6 +2,8 @@ package kubernetes
 
 import (
 	"encoding/json"
+	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -26,18 +28,24 @@ func TestReadWebhookNormalizesOnlyAuditMetadata(t *testing.T) {
 	received := testpayload.NewAuditEvent(filler, "a", at, at)
 	received.Stage = auditv1.StageRequestReceived
 	completed := testpayload.NewAuditEvent(filler, "a", at, at.Add(530_865*time.Microsecond))
+	completed.Level = auditv1.LevelMetadata
 	completed.User.Username = "alice"
 	completed.User.Extra = map[string]authv1.ExtraValue{"sensitive": {"discard-me"}}
 	completed.ImpersonatedUser = &authv1.UserInfo{Username: "bob"}
 	completed.SourceIPs = []string{"192.0.2.7"}
 	completed.UserAgent = "kubectl/v1.35.0"
 	completed.ObjectRef = &auditv1.ObjectReference{Resource: "secrets", Namespace: "demo", Name: "example"}
-	completed.ResponseStatus = &metav1.Status{Code: 403, Message: "discard-me"}
+	completed.ResponseStatus = &metav1.Status{Code: http.StatusForbidden, Reason: metav1.StatusReasonForbidden, Message: "discard-me"}
+	completed.Annotations = map[string]string{
+		"authorization.k8s.io/decision": "forbid",
+		"authorization.k8s.io/reason":   "RBAC denied access",
+		"example.test/extra":            "discard-me",
+	}
 	completed.RequestURI = "/api/v1?token=discard-me"
 	completed.ResponseObject = &runtime.Unknown{Raw: response}
 	input := testpayload.Audit(t, received, completed)
 
-	records, err := Read(strings.NewReader(input))
+	records, err := (Reader{}).Read(strings.NewReader(input))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +58,9 @@ func TestReadWebhookNormalizesOnlyAuditMetadata(t *testing.T) {
 		record.Impersonated == nil || record.Impersonated.Username != "bob" ||
 		record.Target == nil || record.Target.Resource != "secrets" || record.Verb != "get" ||
 		len(record.SourceIPs) != 1 || record.SourceIPs[0] != "192.0.2.7" ||
-		record.ClientHint != "kubectl" || record.StatusCode != 403 || record.Outcome != audit.OutcomeForbidden {
+		record.ClientHint != "kubectl" || record.StatusCode != http.StatusForbidden || record.Outcome != audit.OutcomeForbidden ||
+		record.Level != auditv1.LevelMetadata || record.StatusReason != metav1.StatusReasonForbidden ||
+		record.AuthorizationDecision != "forbid" || record.AuthorizationReason != "RBAC denied access" {
 		t.Errorf("unexpected audit record: %+v", record)
 	}
 
@@ -70,7 +80,7 @@ func TestReadWebhookRejectsMixedEventTypes(t *testing.T) {
 	event.APIVersion = "v1"
 	event.Kind = "Pod"
 	input := testpayload.Audit(t, event)
-	if records, err := Read(strings.NewReader(input)); err == nil || records != nil {
+	if records, err := (Reader{}).Read(strings.NewReader(input)); err == nil || records != nil {
 		t.Fatalf("expected the entire invalid batch to be rejected, got %v, %v", records, err)
 	}
 }
@@ -84,18 +94,18 @@ func TestReadWebhookRejectsInvalidStageOrMetadata(t *testing.T) {
 
 	for _, event := range []auditv1.Event{invalidStage, missingTimestamps} {
 		input := testpayload.Audit(t, event)
-		if records, err := Read(strings.NewReader(input)); err == nil || records != nil {
+		if records, err := (Reader{}).Read(strings.NewReader(input)); err == nil || records != nil {
 			t.Fatalf("expected invalid event to be rejected, got %v, %v", records, err)
 		}
 	}
 }
 
-func TestReadWebhookKeepsOnlyContainerFromExecQuery(t *testing.T) {
+func TestReadWebhookCapturesExecCommandOnlyWhenEnabled(t *testing.T) {
 	filler := randfill.NewWithSeed(1)
 	at := time.Date(2026, 12, 3, 15, 1, 0, 123456000, time.UTC)
 	event := testpayload.NewAuditEvent(filler, "exec", at, at.Add(2*time.Second))
 	event.Verb = "create"
-	event.RequestURI = "/api/v1/namespaces/demo/pods/app/exec?container=worker&command=discard-me&stdout=true"
+	event.RequestURI = "/api/v1/namespaces/demo/pods/app/exec?container=worker&command=%2Fbin%2Fecho&command=&command=two+words&stdout=true&stdin=false&tty"
 	event.ObjectRef = &auditv1.ObjectReference{
 		Resource:    "pods",
 		Subresource: "exec",
@@ -103,10 +113,10 @@ func TestReadWebhookKeepsOnlyContainerFromExecQuery(t *testing.T) {
 		Namespace:   "demo",
 		UID:         "pod-uid",
 	}
-	event.ResponseStatus = &metav1.Status{Code: 101}
+	event.ResponseStatus = &metav1.Status{Code: http.StatusSwitchingProtocols}
 	input := testpayload.Audit(t, event)
 
-	events, err := Read(strings.NewReader(input))
+	events, err := (Reader{}).Read(strings.NewReader(input))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +128,18 @@ func TestReadWebhookKeepsOnlyContainerFromExecQuery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(data), "discard-me") {
-		t.Fatal("exec command leaked into stored metadata")
+	options := events[0].ExecOptions
+	if options == nil || options.Stdout == nil || !*options.Stdout || options.Stdin == nil || *options.Stdin ||
+		options.TTY == nil || !*options.TTY || options.Stderr != nil || strings.Contains(string(data), "command") {
+		t.Fatal("unexpected default exec metadata")
+	}
+
+	events, err = (Reader{CaptureExecCommand: true}).Read(strings.NewReader(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].ExecOptions == nil ||
+		!slices.Equal(events[0].ExecOptions.Command, []string{"/bin/echo", "", "two words"}) {
+		t.Fatal("expected command arguments in request order")
 	}
 }

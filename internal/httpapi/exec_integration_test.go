@@ -18,6 +18,7 @@ import (
 	"sigs.k8s.io/randfill"
 
 	"cargowatch/internal/event/exec"
+	processevent "cargowatch/internal/event/process"
 	"cargowatch/internal/testpayload"
 )
 
@@ -81,8 +82,12 @@ func verifyExecCorrelation(t *testing.T, handler http.Handler, clusterID string)
 	sendAudit("earlier-exec", auditv1.StageResponseStarted, http.StatusSwitchingProtocols, requested.Add(-4*time.Second), requested.Add(-3*time.Second))
 	if result := read("first-exec"); result.State != exec.StateNoMatch || len(result.Candidates) != 0 {
 		t.Fatalf("unexpected no-match result: %+v", result)
+	} else if result.Audit.AuditID != "first-exec" || result.Audit.Stage != auditv1.StageResponseComplete ||
+		result.Audit.ExecContainer != "worker" || result.Window == nil || !result.Window.Through.Equal(requested.Add(5*time.Second)) {
+		t.Fatalf("unexpected audit context or match window: %+v", result)
 	}
-	if result := read("forbidden-exec"); result.State != exec.StateNotApplicable || len(result.Candidates) != 0 {
+	if result := read("forbidden-exec"); result.State != exec.StateNotApplicable || len(result.Candidates) != 0 ||
+		result.Audit.StatusCode != http.StatusForbidden || result.Window != nil {
 		t.Fatalf("unexpected denied result: %+v", result)
 	}
 
@@ -100,6 +105,26 @@ func verifyExecCorrelation(t *testing.T, handler http.Handler, clusterID string)
 	sendAudit("earlier-exec", auditv1.StageResponseComplete, http.StatusSwitchingProtocols, requested.Add(-4*time.Second), requested.Add(-2*time.Second))
 	if result := read("first-exec"); result.State != exec.StatePossible || len(result.Candidates) != 1 || result.Candidates[0].ExecID != "match" {
 		t.Fatalf("unexpected single match after both requests completed: %+v", result)
+	}
+
+	exit := func(node string, when time.Time, status uint32) *tetragon.GetEventsResponse {
+		record := process(when, "match", "pod-uid", "worker")
+		record.NodeName = node
+		record.Event = &tetragon.GetEventsResponse_ProcessExit{
+			ProcessExit: &tetragon.ProcessExit{Process: record.GetProcessExec().GetProcess(), Status: status},
+		}
+		return record
+	}
+	exitedAt := requested.Add(time.Minute)
+	send("/v1/ingest/"+testClusterID+"/tetragon", testpayload.Tetragon(t,
+		exit("worker-a", at.Add(-time.Second), 7),
+		exit("worker-b", exitedAt, 7),
+		exit("worker-a", exitedAt, 0),
+	))
+	if result := read("first-exec"); len(result.Exits) != 1 || result.Exits[0].Type != processevent.Exit ||
+		result.Exits[0].Node != "worker-a" || result.Exits[0].ExecID != "match" || !result.Exits[0].OccurredAt.Equal(exitedAt) ||
+		result.Exits[0].ExitStatus == nil || *result.Exits[0].ExitStatus != 0 {
+		t.Fatalf("unexpected exit evidence: %+v", result.Exits)
 	}
 
 	sendAudit("parallel-exec", auditv1.StageResponseComplete, http.StatusSwitchingProtocols, requested, requested.Add(4*time.Second))

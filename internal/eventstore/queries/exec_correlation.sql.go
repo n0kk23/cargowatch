@@ -156,6 +156,57 @@ func (q *Queries) FindExecProcesses(ctx context.Context, arg FindExecProcessesPa
 	return items, nil
 }
 
+const findProcessExits = `-- name: FindProcessExits :many
+SELECT payload
+FROM cargowatch_cluster_runtime_events FINAL
+WHERE cluster_id = {arg_cluster:String}
+  AND event_type = 'process_exit'
+  AND occurred_us >= {arg_from:Int64}
+  AND exec_id IN {arg_ids:Array(String)}
+  AND arrayExists((candidate_node, candidate_id, candidate_start) ->
+      node = candidate_node AND exec_id = candidate_id AND occurred_us >= candidate_start,
+      {arg_nodes:Array(String)}, {arg_ids:Array(String)}, {arg_starts:Array(Int64)})
+ORDER BY occurred_us ASC, node ASC, exec_id ASC
+LIMIT 1 BY node, exec_id;
+`
+
+type FindProcessExitsParams struct {
+	ArgCluster string
+	ArgFrom    int64
+	ArgIds     []string
+	ArgNodes   []string
+	ArgStarts  []int64
+}
+
+func (q *Queries) FindProcessExits(ctx context.Context, arg FindProcessExitsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, findProcessExits,
+		sql.Named("arg_cluster", arg.ArgCluster),
+		sql.Named("arg_from", arg.ArgFrom),
+		sql.Named("arg_ids", arg.ArgIds),
+		sql.Named("arg_nodes", arg.ArgNodes),
+		sql.Named("arg_starts", arg.ArgStarts),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var payload string
+		if err := rows.Scan(&payload); err != nil {
+			return nil, err
+		}
+		items = append(items, payload)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findSequenceAudits = `-- name: FindSequenceAudits :many
 SELECT payload
 FROM cargowatch_cluster_audit_events FINAL

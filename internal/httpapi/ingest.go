@@ -23,7 +23,7 @@ func registerIngestRoutes(router chi.Router, config Config) {
 
 		check := config.IsClusterEnabled
 		clusterRoutes.Post("/kubernetes-audit", withIngestCluster(check, func(clusterID uuid.UUID) http.HandlerFunc {
-			return audithandler.Ingest(config.Audit, clusterID)
+			return audithandler.Ingest(config.Audit, clusterID, config.AuditReader)
 		}))
 		clusterRoutes.Post("/tetragon", withIngestCluster(check, func(clusterID uuid.UUID) http.HandlerFunc {
 			return processhandler.Ingest(config.Runtime, clusterID, config.Logger)

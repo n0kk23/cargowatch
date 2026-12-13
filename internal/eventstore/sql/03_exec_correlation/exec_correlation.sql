@@ -21,6 +21,19 @@ WHERE cluster_id = {arg_cluster:String}
 ORDER BY occurred_us ASC, node ASC, exec_id ASC
 LIMIT {arg_limit:UInt64};
 
+-- name: FindProcessExits :many
+SELECT payload
+FROM cargowatch_cluster_runtime_events FINAL
+WHERE cluster_id = {arg_cluster:String}
+  AND event_type = 'process_exit'
+  AND occurred_us >= {arg_from:Int64}
+  AND exec_id IN {arg_ids:Array(String)}
+  AND arrayExists((candidate_node, candidate_id, candidate_start) ->
+      node = candidate_node AND exec_id = candidate_id AND occurred_us >= candidate_start,
+      {arg_nodes:Array(String)}, {arg_ids:Array(String)}, {arg_starts:Array(Int64)})
+ORDER BY occurred_us ASC, node ASC, exec_id ASC
+LIMIT 1 BY node, exec_id;
+
 -- name: CountCompetingExec :one
 SELECT count() AS match_count
 FROM (

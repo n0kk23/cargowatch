@@ -1,6 +1,8 @@
 package exec
 
 import (
+	"time"
+
 	"cargowatch/internal/event/audit"
 	"cargowatch/internal/event/process"
 )
@@ -29,8 +31,16 @@ type Result struct {
 	AuditID    string          `json:"auditId"`
 	State      State           `json:"state"`
 	Reason     Reason          `json:"reason"`
+	Audit      audit.Event     `json:"audit"`
+	Window     *SearchWindow   `json:"searchWindow,omitempty"`
 	Candidates []process.Event `json:"candidates"`
+	Exits      []process.Event `json:"exits"`
 	Truncated  bool            `json:"truncated,omitempty"`
+}
+
+type SearchWindow struct {
+	From    time.Time `json:"from"`
+	Through time.Time `json:"through"`
 }
 
 type Sequence struct {

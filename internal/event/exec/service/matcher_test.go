@@ -31,6 +31,10 @@ func (store *matchStore) FindExecProcesses(_ context.Context, search exec.Search
 	return store.candidates, nil
 }
 
+func (*matchStore) FindProcessExits(context.Context, string, []process.Event) ([]process.Event, error) {
+	return nil, nil
+}
+
 func (store *matchStore) HasCompetingExec(_ context.Context, _ string, search exec.Search, completedAfter time.Time) (bool, error) {
 	store.competingSearch = search
 	store.completedAfter = completedAfter
