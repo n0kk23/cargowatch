@@ -16,7 +16,10 @@
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
-      "redirectUris": ["http://127.0.0.1:8080/auth/callback"],
+      "redirectUris": [
+        "http://127.0.0.1:8080/auth/callback",
+        "http://127.0.0.1:5173/auth/callback"
+      ],
       "protocolMappers": [
         {
           "name": "CargoWatch group membership",
