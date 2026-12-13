@@ -40,6 +40,7 @@ type FlowIngester interface {
 type Detector interface {
 	DetectAudit(context.Context, uuid.UUID, []audit.Event) error
 	DetectProcess(context.Context, uuid.UUID, []process.Event) error
+	DetectFlow(context.Context, uuid.UUID, []flow.Observation) error
 }
 
 type Processor struct {
@@ -108,7 +109,10 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 		if err != nil {
 			return err
 		}
-		return p.flows.Ingest(ctx, accepted.ClusterID, records)
+		if err := p.flows.Ingest(ctx, accepted.ClusterID, records); err != nil {
+			return err
+		}
+		return p.detector.DetectFlow(ctx, accepted.ClusterID, records)
 	case service.DeploymentChange:
 		var change deployment.Transition
 		decoder := json.NewDecoder(payload)

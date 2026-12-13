@@ -15,10 +15,14 @@ import (
 
 	"github.com/nats-io/nats.go/jetstream"
 
+	"cargowatch/internal/detection"
+	"cargowatch/internal/event/alert"
 	"cargowatch/internal/event/flow"
 	"cargowatch/internal/httpx"
 	ingestv1 "cargowatch/internal/ingest/v1"
 )
+
+const droppedFlowRule = "backend-drop"
 
 func checkFlowPersistence(t *testing.T, ctx context.Context, stream jetstream.Stream, sender ingestv1.Ingest_StreamClient, handler http.Handler, first, second agentScope) {
 	t.Helper()
@@ -80,5 +84,25 @@ func checkFlowPersistence(t *testing.T, ctx context.Context, stream jetstream.St
 	}
 	if len(read(second, "").Items) != 0 || len(read(first, "&namespace=web&pod=api").Items) != 0 {
 		t.Fatal("flow escaped cluster or endpoint filters")
+	}
+
+	readAlerts := func(scope agentScope) []alert.Event {
+		t.Helper()
+		path := "/v1/alerts?cluster_id=" + scope.cluster.String() + "&rule_id=" + droppedFlowRule
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil))
+		var page httpx.EventPage[alert.Event]
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &page) != nil {
+			t.Fatalf("Hubble alert response %d: %s", w.Code, w.Body)
+		}
+		return page.Items
+	}
+	alerts := readAlerts(first)
+	if len(alerts) != 2 || alerts[0].Source != detection.Hubble || alerts[0].Status != alert.Open ||
+		alerts[0].Flow == nil || alerts[0].Flow.ID != record.ID || alerts[1].Flow == nil || alerts[1].Flow.ID != firstID {
+		t.Fatalf("unexpected Hubble alerts after repeated delivery: %+v", alerts)
+	}
+	if foreign := readAlerts(second); len(foreign) != 0 {
+		t.Fatalf("Hubble alerts escaped the ingest cluster: %+v", foreign)
 	}
 }

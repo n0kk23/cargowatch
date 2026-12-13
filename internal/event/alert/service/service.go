@@ -3,26 +3,38 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
+	"uuid"
 
 	"cargowatch/internal/detection"
 	"cargowatch/internal/event"
 	"cargowatch/internal/event/alert"
 	"cargowatch/internal/event/audit"
+	"cargowatch/internal/event/flow"
 )
 
 type Store interface {
 	ListAlerts(context.Context, alert.Query) ([]alert.Event, error)
 	FindAuditEvents(context.Context, string, []audit.Key) ([]audit.Event, error)
+	FindFlowEvents(context.Context, string, []flow.Key) ([]flow.Event, error)
+	AlertExists(context.Context, string, alert.Key) (bool, error)
+}
+
+type StatusStore interface {
+	ListAlertStatuses(context.Context, uuid.UUID, []string) (map[string]alert.State, error)
+	SetAlertStatus(context.Context, uuid.UUID, string, alert.Status, *uuid.UUID) (alert.State, error)
 }
 
 type Service struct {
-	store Store
+	store           Store
+	statuses        StatusStore
+	statusScanLimit int
 }
 
-func New(store Store) *Service {
-	return &Service{store: store}
+func New(store Store, statuses StatusStore, statusScanLimit int) *Service {
+	return &Service{store: store, statuses: statuses, statusScanLimit: statusScanLimit}
 }
 
 func (s *Service) List(ctx context.Context, query alert.Query) (event.Page[alert.Event, alert.Key], error) {
@@ -30,12 +42,31 @@ func (s *Service) List(ctx context.Context, query alert.Query) (event.Page[alert
 	defer cancel()
 
 	limit := query.Limit
+	if query.Status != "" {
+		query.Limit = max(limit, s.statusScanLimit)
+	}
+	scanLimit := query.Limit
 	query.Limit++
 	records, err := s.store.ListAlerts(ctx, query)
 	if err != nil {
 		return event.Page[alert.Event, alert.Key]{}, err
 	}
-	page := event.PageFrom(records, limit, alert.Event.CursorKey)
+	scanned := event.PageFrom(records, scanLimit, alert.Event.CursorKey)
+	if err := s.attachStatuses(ctx, query.ClusterID, scanned.Items); err != nil {
+		return event.Page[alert.Event, alert.Key]{}, err
+	}
+	items := scanned.Items
+	if query.Status != "" {
+		items = slices.DeleteFunc(items, func(record alert.Event) bool { return record.Status != query.Status })
+	}
+
+	// Sparse filters can leave an empty page. Continue after the last inspected
+	// alert unless matching records still remain in the current scan.
+	page := event.PageFrom(items, limit, alert.Event.CursorKey)
+	if page.Next == nil {
+		page.Next = scanned.Next
+	}
+
 	positions := make(map[audit.Key][]int)
 	var keys []audit.Key
 	for i := range page.Items {
@@ -64,6 +95,9 @@ func (s *Service) List(ctx context.Context, query alert.Query) (event.Page[alert
 		}
 		positions[key] = append(positions[key], i)
 	}
+	if err := s.attachFlows(ctx, query.ClusterID, page.Items); err != nil {
+		return event.Page[alert.Event, alert.Key]{}, err
+	}
 	if len(keys) == 0 {
 		return page, nil
 	}
@@ -84,6 +118,39 @@ func (s *Service) List(ctx context.Context, query alert.Query) (event.Page[alert
 		}
 	}
 	return page, nil
+}
+
+func (s *Service) attachFlows(ctx context.Context, clusterID string, records []alert.Event) error {
+	positions := make(map[flow.Key][]int)
+	var keys []flow.Key
+	for i, record := range records {
+		if record.Source != detection.Hubble {
+			continue
+		}
+		var key flow.Key
+		if err := json.Unmarshal([]byte(record.EventKey), &key); err != nil || key.ClusterID != clusterID || key.ID == "" {
+			continue
+		}
+		if _, exists := positions[key]; !exists {
+			keys = append(keys, key)
+		}
+		positions[key] = append(positions[key], i)
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+
+	flows, err := s.store.FindFlowEvents(ctx, clusterID, keys)
+	if err != nil {
+		return err
+	}
+	for i := range flows {
+		record := &flows[i]
+		for _, position := range positions[record.CursorKey()] {
+			records[position].Flow = record
+		}
+	}
+	return nil
 }
 
 func podExecSummary(record *audit.Event) string {

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"time"
 	"uuid"
 
 	"github.com/go-chi/chi/v5"
@@ -19,6 +20,7 @@ import (
 	flowhandler "cargowatch/internal/event/flow/handler"
 	imagehandler "cargowatch/internal/event/image/handler"
 	processhandler "cargowatch/internal/event/process/handler"
+	timelinehandler "cargowatch/internal/event/timeline/handler"
 )
 
 type AuthMiddleware interface {
@@ -37,24 +39,27 @@ func (RegistryAuthStub) ProtectRegistry(next http.Handler) http.Handler {
 }
 
 type Config struct {
-	Logger           *zap.Logger
-	Alerts           alerthandler.Reader
-	Audit            audithandler.Service
-	AuditReader      auditkubernetes.Reader
-	Runtime          processhandler.Service
-	Flows            flowhandler.Service
-	Images           imagehandler.Service
-	Deployments      deploymenthandler.Service
-	ExecMatcher      exechandler.Matcher
-	CheckReady       func(context.Context) error
-	CheckRegistry    func(context.Context) error
-	CheckAccounts    func(context.Context) error
-	CheckBroker      func(context.Context) error
-	Auth             AuthMiddleware
-	Accounts         *accounthandler.Handler
-	Clusters         clusterhandler.Registry
-	RegistryAuth     RegistryAuthMiddleware
-	IsClusterEnabled func(context.Context, uuid.UUID) (bool, error)
+	Logger              *zap.Logger
+	Alerts              alerthandler.Reader
+	AlertStatuses       alerthandler.StatusUpdater
+	Audit               audithandler.Service
+	AuditReader         auditkubernetes.Reader
+	Runtime             processhandler.Service
+	Flows               flowhandler.Service
+	Images              imagehandler.Service
+	Deployments         deploymenthandler.Service
+	ExecMatcher         exechandler.Matcher
+	PodTimeline         timelinehandler.Reader
+	PodHistoryMaxWindow time.Duration
+	CheckReady          func(context.Context) error
+	CheckRegistry       func(context.Context) error
+	CheckAccounts       func(context.Context) error
+	CheckBroker         func(context.Context) error
+	Auth                AuthMiddleware
+	Accounts            *accounthandler.Handler
+	Clusters            clusterhandler.Registry
+	RegistryAuth        RegistryAuthMiddleware
+	IsClusterEnabled    func(context.Context, uuid.UUID) (bool, error)
 }
 
 func New(config Config) http.Handler {

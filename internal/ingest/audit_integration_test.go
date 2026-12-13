@@ -28,11 +28,13 @@ import (
 	"sigs.k8s.io/randfill"
 
 	"cargowatch/internal/detection"
+	alertservice "cargowatch/internal/event/alert/service"
 	"cargowatch/internal/event/audit"
 	"cargowatch/internal/event/audit/kubernetes"
 	auditservice "cargowatch/internal/event/audit/service"
 	deploymentservice "cargowatch/internal/event/deployment/service"
 	execservice "cargowatch/internal/event/exec/service"
+	"cargowatch/internal/event/flow"
 	flowservice "cargowatch/internal/event/flow/service"
 	"cargowatch/internal/event/process"
 	processservice "cargowatch/internal/event/process/service"
@@ -47,6 +49,8 @@ import (
 	"cargowatch/internal/secret"
 	"cargowatch/internal/testpayload"
 )
+
+const exampleProcessRule = "example-process"
 
 func TestConsumeLegacyStream(t *testing.T) {
 	t.Parallel()
@@ -173,9 +177,13 @@ func checkAuditPersistence(
 	t.Cleanup(func() { _ = db.Close() })
 
 	rules := append(detection.BuiltinRules(), detection.Rule{
-		ID:        "example-process",
+		ID:        exampleProcessRule,
 		Source:    detection.Tetragon,
 		Condition: fmt.Sprintf(`eventType == %q && binary == "/bin/example"`, process.Exec),
+	}, detection.Rule{
+		ID:        droppedFlowRule,
+		Source:    detection.Hubble,
+		Condition: fmt.Sprintf(`verdict == %q && destinationNamespace == "backend" && destinationPort == 443`, flow.Dropped),
 	})
 	engine, err := detection.Compile(rules)
 	if err != nil {
@@ -325,6 +333,7 @@ func checkAuditPersistence(
 	}
 
 	handler := httpapi.New(httpapi.Config{
+		Alerts:     alertservice.New(db, nil, 0),
 		Audit:      auditservice.New(db),
 		Runtime:    processes,
 		Flows:      flows,
@@ -354,12 +363,13 @@ func checkAuditPersistence(
 	}
 	checkRuntimePersistence(t, ctx, stream, sender, handler, first, second)
 
-	alerts, err := alertQueries.ListDetectionAlerts(ctx, queries.ListDetectionAlertsParams{})
+	processAlerts, err := alertQueries.ListDetectionAlerts(ctx, queries.ListDetectionAlertsParams{ArgRule: exampleProcessRule})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(alerts) != 3 {
-		t.Fatalf("got %d alerts, want one audit alert in each cluster and one process alert", len(alerts))
+	if len(processAlerts) != 1 || processAlerts[0].Source != string(detection.Tetragon) ||
+		processAlerts[0].ClusterID != first.cluster.String() {
+		t.Fatalf("expected one process alert in the first cluster: %+v", processAlerts)
 	}
 	checkExecSequences(t, ctx, stream, sender, other, alertQueries, first.cluster.String())
 

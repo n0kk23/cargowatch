@@ -53,6 +53,12 @@ func List(reader Reader) http.HandlerFunc {
 			return
 		}
 
+		status := alert.Status(params.Get("status"))
+		if status != "" && !status.Valid() {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid alert status")
+			return
+		}
+
 		query := alert.Query{
 			ClusterID: clusterID.String(),
 			RuleID:    params.Get("rule_id"),
@@ -60,6 +66,7 @@ func List(reader Reader) http.HandlerFunc {
 			ThroughUS: through,
 			After:     after,
 			Limit:     limit,
+			Status:    status,
 		}
 		page, err := reader.List(r.Context(), query)
 		if err != nil {

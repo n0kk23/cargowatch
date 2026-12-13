@@ -25,4 +25,5 @@ type Query struct {
 	ThroughUS int64
 	After     *Key
 	Limit     int
+	Status    Status
 }

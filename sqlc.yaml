@@ -10,6 +10,7 @@ sql:
       - "internal/eventstore/sql/05_deployment_changes/changes.sql"
       - "internal/eventstore/sql/06_detection_alerts/alerts.sql"
       - "internal/eventstore/sql/07_network_flows/flows.sql"
+      - "internal/eventstore/sql/08_pod_timeline/events.sql"
     gen:
       go:
         package: "queries"
@@ -25,6 +26,7 @@ sql:
       - "internal/postgres/sql/agents.sql"
       - "internal/postgres/sql/accounts.sql"
       - "internal/postgres/sql/readiness.sql"
+      - "internal/postgres/sql/alerts.sql"
     gen:
       go:
         package: "queries"

@@ -3,17 +3,20 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"testing"
 	"time"
+	"uuid"
 
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
 
 	"cargowatch/internal/detection"
 	"cargowatch/internal/event/alert"
+	alertservice "cargowatch/internal/event/alert/service"
 	"cargowatch/internal/event/audit"
 	"cargowatch/internal/event/exec"
 	"cargowatch/internal/eventstore"
@@ -106,4 +109,49 @@ func verifyAlertFeed(t *testing.T, handler http.Handler, db *eventstore.ClickHou
 	if filtered := read(); len(filtered.Items) != 0 {
 		t.Fatalf("unexpected alerts outside time range: %+v", filtered)
 	}
+
+	acceptedItem := second.Items[0]
+	acceptedKey, err := acceptedItem.ID.Key()
+	if err != nil || acceptedKey.RuleID != detection.AcceptedPodExecRule || acceptedItem.Status != alert.Open {
+		t.Fatalf("unexpected alert identity or status: %+v, error = %v", acceptedItem, err)
+	}
+	if exists, err := db.AlertExists(t.Context(), clusterID, acceptedKey); err != nil || !exists {
+		t.Fatalf("alert key lookup: exists = %v, error = %v", exists, err)
+	}
+
+	const scanLimit = 1 // alerts inspected in each scan
+	service := alertservice.New(db, statusFixture{acceptedItem.ID.Digest(): {Status: alert.Acknowledged}}, scanLimit)
+	query := alert.Query{
+		ClusterID: clusterID,
+		FromUS:    when.UnixMicro(),
+		ThroughUS: when.UnixMicro(),
+		Status:    alert.Acknowledged,
+		Limit:     scanLimit,
+	}
+	empty, err := service.List(t.Context(), query)
+	if err != nil || len(empty.Items) != 0 || empty.Next == nil {
+		t.Fatalf("expected a continuation after the unmatched alert: %+v, error = %v", empty, err)
+	}
+	query.After = empty.Next
+	matched, err := service.List(t.Context(), query)
+	if err != nil || len(matched.Items) != 1 || matched.Next != nil ||
+		matched.Items[0].ID != acceptedItem.ID || matched.Items[0].Status != alert.Acknowledged {
+		t.Fatalf("expected the acknowledged alert after continuation: %+v, error = %v", matched, err)
+	}
+}
+
+type statusFixture map[string]alert.State
+
+func (fixture statusFixture) ListAlertStatuses(_ context.Context, _ uuid.UUID, digests []string) (map[string]alert.State, error) {
+	states := make(map[string]alert.State)
+	for _, digest := range digests {
+		if state, ok := fixture[digest]; ok {
+			states[digest] = state
+		}
+	}
+	return states, nil
+}
+
+func (statusFixture) SetAlertStatus(context.Context, uuid.UUID, string, alert.Status, *uuid.UUID) (alert.State, error) {
+	return alert.State{}, alert.ErrStatusUnavailable
 }

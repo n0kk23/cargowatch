@@ -17,6 +17,17 @@ import (
 //go:embed sql/06_detection_alerts/insert.sql
 var alertInsert string
 
+func (db *ClickHouse) AlertExists(ctx context.Context, clusterID string, key alert.Key) (bool, error) {
+	count, err := db.queries.AlertExists(ctx, queries.AlertExistsParams{
+		ArgCluster: clusterID,
+		ArgTime:    key.OccurredUS,
+		ArgSource:  string(key.Source),
+		ArgRule:    key.RuleID,
+		ArgKey:     key.EventKey,
+	})
+	return count != 0, err
+}
+
 func (db *ClickHouse) ListAlerts(ctx context.Context, query alert.Query) ([]alert.Event, error) {
 	params := queries.ListClusterAlertsParams{
 		ArgCluster: query.ClusterID,

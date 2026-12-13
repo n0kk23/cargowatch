@@ -6,9 +6,12 @@ import (
 	"cargowatch/internal/detection"
 	"cargowatch/internal/event/audit"
 	"cargowatch/internal/event/exec"
+	"cargowatch/internal/event/flow"
 )
 
 type Event struct {
+	ID ID `json:"id"`
+	State
 	ClusterID  string           `json:"clusterId"`
 	OccurredAt time.Time        `json:"occurredAt"`
 	Source     detection.Source `json:"source"`
@@ -19,4 +22,5 @@ type Event struct {
 	AuditID    string           `json:"auditId,omitempty"`
 	Audit      *audit.Event     `json:"audit,omitempty"`
 	Sequence   *exec.Sequence   `json:"sequence,omitempty"`
+	Flow       *flow.Event      `json:"flow,omitempty"`
 }

@@ -11,6 +11,7 @@ import (
 	"go.uber.org/zap"
 
 	"cargowatch/internal/event/audit"
+	"cargowatch/internal/event/flow"
 	"cargowatch/internal/event/process"
 	"cargowatch/internal/secret"
 )
@@ -66,7 +67,18 @@ func (s *Service) DetectProcess(ctx context.Context, clusterID uuid.UUID, record
 	return s.detectSequences(ctx, cluster, nil, records)
 }
 
-func collect[E audit.Event | process.Event, K audit.Key | process.Key](
+func (s *Service) DetectFlow(ctx context.Context, clusterID uuid.UUID, records []flow.Observation) error {
+	if len(s.engine.flowRules) == 0 {
+		return nil
+	}
+	return collect(ctx, s, Hubble, clusterID.String(), records, func(cluster string, observation flow.Observation) (int64, []Match[flow.Key], error) {
+		record := flow.Event{ClusterID: cluster, Observation: observation}
+		matches, err := s.engine.MatchFlow(record)
+		return record.CursorKey().ObservedUS, matches, err
+	})
+}
+
+func collect[E audit.Event | process.Event | flow.Observation, K audit.Key | process.Key | flow.Key](
 	ctx context.Context,
 	s *Service,
 	source Source,

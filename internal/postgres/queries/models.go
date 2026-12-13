@@ -12,6 +12,15 @@ import (
 	"uuid"
 )
 
+type AlertStatus struct {
+	ClusterID      uuid.UUID
+	AlertDigest    string
+	AcknowledgedAt time.Time
+	AcknowledgedBy *uuid.UUID
+	ResolvedAt     sql.NullTime
+	ResolvedBy     *uuid.UUID
+}
+
 type IngestAgent struct {
 	ID        uuid.UUID
 	ClusterID uuid.UUID

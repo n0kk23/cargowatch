@@ -32,6 +32,7 @@ import (
 	imageservice "cargowatch/internal/event/image/service"
 	"cargowatch/internal/event/process"
 	processservice "cargowatch/internal/event/process/service"
+	timelineservice "cargowatch/internal/event/timeline/service"
 	"cargowatch/internal/eventstore"
 	"cargowatch/internal/eventstore/queries"
 	"cargowatch/internal/httpx"
@@ -217,13 +218,15 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 
 	images := imageservice.New(reader)
 	handler = New(Config{
-		IsClusterEnabled: testIngestCluster,
-		Audit:            auditservice.New(reader),
-		Alerts:           alertservice.New(reader),
-		Runtime:          processservice.New(reader),
-		ExecMatcher:      execservice.New(reader, execNetworkFlowLimit),
-		Images:           images,
-		CheckReady:       reader.Check,
+		IsClusterEnabled:    testIngestCluster,
+		Audit:               auditservice.New(reader),
+		Alerts:              alertservice.New(reader, nil, 0),
+		Runtime:             processservice.New(reader),
+		ExecMatcher:         execservice.New(reader, execNetworkFlowLimit),
+		PodTimeline:         timelineservice.New(reader),
+		PodHistoryMaxWindow: time.Hour,
+		Images:              images,
+		CheckReady:          reader.Check,
 	})
 	path := testAPIPath + "/events?" + url.Values{
 		"actor":      {"O'Neil"},
@@ -251,6 +254,9 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	})
 	t.Run("alert feed", func(t *testing.T) {
 		verifyAlertFeed(t, handler, reader, clusterID)
+	})
+	t.Run("pod timeline", func(t *testing.T) {
+		verifyPodTimeline(t, handler, reader, clusterID)
 	})
 	t.Run("image audit", func(t *testing.T) {
 		checkImageAudit(t, handler, images, clusterID)

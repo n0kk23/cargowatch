@@ -143,6 +143,7 @@ func TestPostgresClusterRegistry(t *testing.T) {
 
 	clusters := clusterservice.New(postgres.NewClusterStore(db))
 	agents := postgres.NewAgentStore(db)
+	checkAlertStatuses(t, ctx, postgres.NewAlertStatusStore(db), initialID)
 
 	firstCluster := initialID.String()
 

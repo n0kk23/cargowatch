@@ -10,6 +10,38 @@ import (
 	"database/sql"
 )
 
+const alertExists = `-- name: AlertExists :one
+SELECT count() AS found
+FROM (
+    SELECT event_key
+    FROM cargowatch_detection_alerts FINAL
+    WHERE cluster_id = {arg_cluster:String} AND event_time_us = {arg_time:Int64}
+      AND source = {arg_source:String} AND rule_id = {arg_rule:String} AND event_key = {arg_key:String}
+    LIMIT 1
+);
+`
+
+type AlertExistsParams struct {
+	ArgCluster string
+	ArgTime    int64
+	ArgSource  string
+	ArgRule    string
+	ArgKey     string
+}
+
+func (q *Queries) AlertExists(ctx context.Context, arg AlertExistsParams) (uint64, error) {
+	row := q.db.QueryRowContext(ctx, alertExists,
+		sql.Named("arg_cluster", arg.ArgCluster),
+		sql.Named("arg_time", arg.ArgTime),
+		sql.Named("arg_source", arg.ArgSource),
+		sql.Named("arg_rule", arg.ArgRule),
+		sql.Named("arg_key", arg.ArgKey),
+	)
+	var found uint64
+	err := row.Scan(&found)
+	return found, err
+}
+
 const insertLegacyDetectionAlert = `-- name: InsertLegacyDetectionAlert :exec
 INSERT INTO cargowatch_detection_alerts (cluster_id, event_time_us, source, rule_id, event_key)
 VALUES ({arg_cluster:String}, {arg_time:Int64}, {arg_source:String}, {arg_rule:String}, {arg_key:String});

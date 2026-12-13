@@ -67,6 +67,35 @@ func (db *ClickHouse) ListFlows(ctx context.Context, query flow.Query) ([]flow.E
 	if err != nil {
 		return nil, err
 	}
+	return decodeFlowEvents(payloads)
+}
+
+func (db *ClickHouse) FindFlowEvents(ctx context.Context, clusterID string, keys []flow.Key) ([]flow.Event, error) {
+	if len(keys) == 0 {
+		return []flow.Event{}, nil
+	}
+	params := queries.FindFlowEventsParams{
+		ArgCluster: clusterID,
+		ArgFrom:    keys[0].ObservedUS,
+		ArgThrough: keys[0].ObservedUS,
+		ArgIds:     make([]string, 0, len(keys)),
+		ArgTimes:   make([]int64, 0, len(keys)),
+	}
+	for _, key := range keys {
+		params.ArgFrom = min(params.ArgFrom, key.ObservedUS)
+		params.ArgThrough = max(params.ArgThrough, key.ObservedUS)
+		params.ArgIds = append(params.ArgIds, key.ID)
+		params.ArgTimes = append(params.ArgTimes, key.ObservedUS)
+	}
+
+	payloads, err := db.queries.FindFlowEvents(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	return decodeFlowEvents(payloads)
+}
+
+func decodeFlowEvents(payloads []string) ([]flow.Event, error) {
 	records := make([]flow.Event, len(payloads))
 	for i, payload := range payloads {
 		if err := json.Unmarshal([]byte(payload), &records[i]); err != nil {

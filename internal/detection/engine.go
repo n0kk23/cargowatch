@@ -9,6 +9,7 @@ import (
 	"github.com/google/cel-go/common/types"
 
 	"cargowatch/internal/event/audit"
+	"cargowatch/internal/event/flow"
 	"cargowatch/internal/event/process"
 )
 
@@ -24,6 +25,7 @@ type compiledRule struct {
 type Engine struct {
 	auditRules   []compiledRule
 	processRules []compiledRule
+	flowRules    []compiledRule
 }
 
 func Compile(rules []Rule) (*Engine, error) {
@@ -35,12 +37,19 @@ func Compile(rules []Rule) (*Engine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create Tetragon CEL environment: %w", err)
 	}
+	flowEnv, err := cel.NewEnv(flowVariables()...)
+	if err != nil {
+		return nil, fmt.Errorf("create Hubble CEL environment: %w", err)
+	}
 
 	engine := &Engine{}
 	seen := make(map[string]struct{}, len(rules))
 	for _, rule := range rules {
 		if strings.TrimSpace(rule.ID) == "" {
 			return nil, errors.New("detection rule ID is required")
+		}
+		if strings.TrimSpace(rule.ID) != rule.ID {
+			return nil, fmt.Errorf("detection rule ID %q has surrounding whitespace", rule.ID)
 		}
 		if _, exists := seen[rule.ID]; exists {
 			return nil, fmt.Errorf("duplicate detection rule ID %q", rule.ID)
@@ -54,6 +63,8 @@ func Compile(rules []Rule) (*Engine, error) {
 			env, group = auditEnv, &engine.auditRules
 		case Tetragon:
 			env, group = processEnv, &engine.processRules
+		case Hubble:
+			env, group = flowEnv, &engine.flowRules
 		default:
 			return nil, fmt.Errorf("detection rule %q has unknown source %q", rule.ID, rule.Source)
 		}
@@ -76,7 +87,7 @@ func Compile(rules []Rule) (*Engine, error) {
 	return engine, nil
 }
 
-func evaluate[K audit.Key | process.Key](rules []compiledRule, input cel.Activation, key K) ([]Match[K], error) {
+func evaluate[K audit.Key | process.Key | flow.Key](rules []compiledRule, input cel.Activation, key K) ([]Match[K], error) {
 	var matches []Match[K]
 	for _, rule := range rules {
 		result, _, err := rule.program.Eval(input)

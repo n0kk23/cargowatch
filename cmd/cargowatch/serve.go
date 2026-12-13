@@ -28,6 +28,7 @@ import (
 	flowservice "cargowatch/internal/event/flow/service"
 	imageservice "cargowatch/internal/event/image/service"
 	processservice "cargowatch/internal/event/process/service"
+	timelineservice "cargowatch/internal/event/timeline/service"
 	"cargowatch/internal/eventstore"
 	"cargowatch/internal/httpapi"
 	"cargowatch/internal/ingest"
@@ -52,7 +53,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		return err
 	}
 
-	engine, err := detection.Compile(detection.BuiltinRules())
+	engine, err := detection.LoadRules(settings.DetectionRulesFile)
 	if err != nil {
 		return err
 	}
@@ -68,21 +69,25 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	registryDB := postgres.Open(settings.Database.Postgres)
 	defer func() { _ = registryDB.Close() }()
 
+	alerts := alertservice.New(db, postgres.NewAlertStatusStore(registryDB), settings.AlertStatusScanLimit)
 	clusters := clusterservice.New(postgres.NewClusterStore(registryDB))
 	api := httpapi.Config{
-		Logger:           logger,
-		Alerts:           alertservice.New(db),
-		Audit:            audit,
-		AuditReader:      auditReader,
-		Runtime:          processes,
-		Flows:            flows,
-		Images:           images,
-		Deployments:      deployments,
-		ExecMatcher:      execservice.New(db, settings.ExecNetworkFlowLimit),
-		CheckReady:       db.Check,
-		CheckRegistry:    func(ctx context.Context) error { return postgres.CheckRegistry(ctx, registryDB) },
-		Clusters:         clusters,
-		IsClusterEnabled: clusters.IsClusterEnabled,
+		Logger:              logger,
+		Alerts:              alerts,
+		AlertStatuses:       alerts,
+		Audit:               audit,
+		AuditReader:         auditReader,
+		Runtime:             processes,
+		Flows:               flows,
+		Images:              images,
+		Deployments:         deployments,
+		ExecMatcher:         execservice.New(db, settings.ExecNetworkFlowLimit),
+		PodTimeline:         timelineservice.New(db),
+		PodHistoryMaxWindow: settings.PodHistoryMaxWindow,
+		CheckReady:          db.Check,
+		CheckRegistry:       func(ctx context.Context) error { return postgres.CheckRegistry(ctx, registryDB) },
+		Clusters:            clusters,
+		IsClusterEnabled:    clusters.IsClusterEnabled,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

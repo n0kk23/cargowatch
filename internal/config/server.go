@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"time"
 
@@ -17,8 +18,11 @@ type Server struct {
 	GRPC                 ingest.Config
 	OIDC                 *keycloak.Config
 	DetectionTimeout     time.Duration
+	DetectionRulesFile   string
 	AuditExecCommand     bool
 	ExecNetworkFlowLimit int
+	PodHistoryMaxWindow  time.Duration
+	AlertStatusScanLimit int
 }
 
 type serverEnv struct {
@@ -28,8 +32,11 @@ type serverEnv struct {
 	OIDC                 oidcEnv
 	AuthEnabled          string           `env:"CARGOWATCH_AUTH_ENABLED" envDefault:"true"`
 	DetectionTimeout     positiveDuration `env:"CARGOWATCH_DETECTION_BATCH_TIMEOUT"`
+	DetectionRulesFile   string           `env:"CARGOWATCH_DETECTION_RULES_FILE"`
 	AuditExecCommand     bool             `env:"CARGOWATCH_AUDIT_CAPTURE_EXEC_COMMAND" envDefault:"false"`
 	ExecNetworkFlowLimit int              `env:"CARGOWATCH_EXEC_NETWORK_FLOW_LIMIT" envDefault:"25"`
+	PodHistoryMaxWindow  positiveDuration `env:"CARGOWATCH_POD_HISTORY_MAX_WINDOW" envDefault:"24h"`
+	AlertStatusScanLimit int              `env:"CARGOWATCH_ALERT_STATUS_SCAN_LIMIT" envDefault:"500"`
 }
 
 type grpcEnv struct {
@@ -76,6 +83,9 @@ func (settings serverEnv) config() (Server, error) {
 	if settings.ExecNetworkFlowLimit < 1 || settings.ExecNetworkFlowLimit > flow.MaxPageSize {
 		return Server{}, fmt.Errorf("CARGOWATCH_EXEC_NETWORK_FLOW_LIMIT must be between 1 and %d", flow.MaxPageSize)
 	}
+	if settings.AlertStatusScanLimit < 1 || settings.AlertStatusScanLimit == math.MaxInt {
+		return Server{}, errors.New("invalid CARGOWATCH_ALERT_STATUS_SCAN_LIMIT")
+	}
 
 	return Server{
 		Database: database,
@@ -89,7 +99,10 @@ func (settings serverEnv) config() (Server, error) {
 		},
 		OIDC:                 oidc,
 		DetectionTimeout:     time.Duration(settings.DetectionTimeout),
+		DetectionRulesFile:   settings.DetectionRulesFile,
 		AuditExecCommand:     settings.AuditExecCommand,
 		ExecNetworkFlowLimit: settings.ExecNetworkFlowLimit,
+		PodHistoryMaxWindow:  time.Duration(settings.PodHistoryMaxWindow),
+		AlertStatusScanLimit: settings.AlertStatusScanLimit,
 	}, nil
 }

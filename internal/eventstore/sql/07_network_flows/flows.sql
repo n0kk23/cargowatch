@@ -18,3 +18,11 @@ LIMIT {page_limit:UInt64};
 
 -- name: CheckNetworkFlows :one
 SELECT count() AS row_count FROM (SELECT cluster_id FROM cargowatch_network_flows LIMIT 0);
+
+-- name: FindFlowEvents :many
+SELECT payload
+FROM cargowatch_network_flows FINAL
+WHERE cluster_id = {arg_cluster:String}
+  AND observed_us BETWEEN {arg_from:Int64} AND {arg_through:Int64}
+  AND flow_id IN {arg_ids:Array(String)}
+  AND has(arrayZip({arg_times:Array(Int64)}, {arg_ids:Array(String)}), (observed_us, flow_id));
