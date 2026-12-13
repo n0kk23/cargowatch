@@ -13,8 +13,6 @@ import (
 	"cargowatch/internal/secret"
 )
 
-const podsExecSequenceRule = "pods-exec-process"
-
 type SequenceMatcher interface {
 	MatchSequences(context.Context, string, []audit.Event, []process.Event) ([]exec.Sequence, error)
 }
@@ -48,7 +46,7 @@ func (s *Service) storeSequences(ctx context.Context, clusterID string, audits [
 			return err
 		}
 		alerts = append(alerts, Alert{
-			RuleID:      podsExecSequenceRule,
+			RuleID:      PodExecProcessRule,
 			Source:      KubernetesAudit,
 			ClusterID:   clusterID,
 			EventTimeUS: match.AuditKey.RequestedUS,

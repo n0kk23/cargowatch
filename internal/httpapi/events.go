@@ -3,6 +3,7 @@ package httpapi
 import (
 	"github.com/go-chi/chi/v5"
 
+	alerthandler "cargowatch/internal/event/alert/handler"
 	audithandler "cargowatch/internal/event/audit/handler"
 	deploymenthandler "cargowatch/internal/event/deployment/handler"
 	exechandler "cargowatch/internal/event/exec/handler"
@@ -12,6 +13,7 @@ import (
 )
 
 func registerEventRoutes(router chi.Router, config Config) {
+	router.Get("/alerts", alerthandler.List(config.Alerts))
 	router.Get("/events", audithandler.List(config.Audit))
 	router.Get("/events/{audit_id}/runtime", exechandler.Find(config.ExecMatcher))
 	router.Get("/network/flows", flowhandler.List(config.Flows))

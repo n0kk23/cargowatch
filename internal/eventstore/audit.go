@@ -89,3 +89,31 @@ func decodeAuditEvents(payloads []string) ([]audit.Event, error) {
 	}
 	return records, nil
 }
+
+func (db *ClickHouse) FindAuditEvents(ctx context.Context, clusterID string, keys []audit.Key) ([]audit.Event, error) {
+	if len(keys) == 0 {
+		return []audit.Event{}, nil
+	}
+
+	params := queries.FindAuditEventsParams{
+		ArgCluster: clusterID,
+		ArgFrom:    keys[0].RequestedUS,
+		ArgThrough: keys[0].RequestedUS,
+		ArgTimes:   make([]int64, 0, len(keys)),
+		ArgIds:     make([]string, 0, len(keys)),
+		ArgStages:  make([]string, 0, len(keys)),
+	}
+	for _, key := range keys {
+		params.ArgFrom = min(params.ArgFrom, key.RequestedUS)
+		params.ArgThrough = max(params.ArgThrough, key.RequestedUS)
+		params.ArgTimes = append(params.ArgTimes, key.RequestedUS)
+		params.ArgIds = append(params.ArgIds, key.AuditID)
+		params.ArgStages = append(params.ArgStages, string(key.Stage))
+	}
+
+	payloads, err := db.queries.FindAuditEvents(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	return decodeAuditEvents(payloads)
+}

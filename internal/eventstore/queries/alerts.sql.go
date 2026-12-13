@@ -34,6 +34,78 @@ func (q *Queries) InsertLegacyDetectionAlert(ctx context.Context, arg InsertLega
 	return err
 }
 
+const listClusterAlerts = `-- name: ListClusterAlerts :many
+SELECT cluster_id, event_time_us, source, rule_id, event_key, sequence
+FROM cargowatch_detection_alerts FINAL
+WHERE cluster_id = {arg_cluster:String}
+  AND event_time_us >= {arg_from:Int64} AND event_time_us <= {arg_through:Int64}
+  AND ({arg_rule:String} = '' OR rule_id = {arg_rule:String})
+  AND (
+    {has_cursor:UInt8} = 0
+    OR event_time_us < {cursor_time:Int64}
+    OR (event_time_us = {cursor_time:Int64} AND source < {cursor_source:String})
+    OR (event_time_us = {cursor_time:Int64} AND source = {cursor_source:String} AND rule_id < {cursor_rule:String})
+    OR (event_time_us = {cursor_time:Int64} AND source = {cursor_source:String}
+        AND rule_id = {cursor_rule:String} AND event_key < {cursor_event_key:String})
+  )
+ORDER BY event_time_us DESC, source DESC, rule_id DESC, event_key DESC
+LIMIT {page_limit:UInt64};
+`
+
+type ListClusterAlertsParams struct {
+	ArgCluster     string
+	ArgFrom        int64
+	ArgThrough     int64
+	ArgRule        string
+	HasCursor      uint8
+	CursorTime     int64
+	CursorSource   string
+	CursorRule     string
+	CursorEventKey string
+	PageLimit      uint64
+}
+
+func (q *Queries) ListClusterAlerts(ctx context.Context, arg ListClusterAlertsParams) ([]CargowatchDetectionAlert, error) {
+	rows, err := q.db.QueryContext(ctx, listClusterAlerts,
+		sql.Named("arg_cluster", arg.ArgCluster),
+		sql.Named("arg_from", arg.ArgFrom),
+		sql.Named("arg_through", arg.ArgThrough),
+		sql.Named("arg_rule", arg.ArgRule),
+		sql.Named("has_cursor", arg.HasCursor),
+		sql.Named("cursor_time", arg.CursorTime),
+		sql.Named("cursor_source", arg.CursorSource),
+		sql.Named("cursor_rule", arg.CursorRule),
+		sql.Named("cursor_event_key", arg.CursorEventKey),
+		sql.Named("page_limit", arg.PageLimit),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CargowatchDetectionAlert{}
+	for rows.Next() {
+		var i CargowatchDetectionAlert
+		if err := rows.Scan(
+			&i.ClusterID,
+			&i.EventTimeUs,
+			&i.Source,
+			&i.RuleID,
+			&i.EventKey,
+			&i.Sequence,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDetectionAlerts = `-- name: ListDetectionAlerts :many
 SELECT cluster_id, source, rule_id, event_key, sequence
 FROM cargowatch_detection_alerts FINAL

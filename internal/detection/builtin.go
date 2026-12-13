@@ -8,9 +8,14 @@ import (
 	"cargowatch/internal/event/audit"
 )
 
+const (
+	AcceptedPodExecRule = "accepted-pods-exec"
+	PodExecProcessRule  = "pods-exec-process"
+)
+
 func BuiltinRules() []Rule {
 	return []Rule{{
-		ID:     "accepted-pods-exec",
+		ID:     AcceptedPodExecRule,
 		Source: KubernetesAudit,
 		Condition: fmt.Sprintf(
 			`hasTarget && apiGroup == "" && resource == "pods" && subresource == "exec" && outcome == %q && stage == %q`,

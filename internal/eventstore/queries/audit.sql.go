@@ -21,6 +21,54 @@ func (q *Queries) CheckEvents(ctx context.Context) (uint64, error) {
 	return row_count, err
 }
 
+const findAuditEvents = `-- name: FindAuditEvents :many
+SELECT payload
+FROM cargowatch_cluster_audit_events FINAL
+WHERE cluster_id = {arg_cluster:String}
+  AND requested_us >= {arg_from:Int64} AND requested_us <= {arg_through:Int64}
+  AND audit_id IN {arg_ids:Array(String)}
+  AND has(arrayZip({arg_times:Array(Int64)}, {arg_ids:Array(String)}, {arg_stages:Array(String)}), (requested_us, audit_id, stage));
+`
+
+type FindAuditEventsParams struct {
+	ArgCluster string
+	ArgFrom    int64
+	ArgThrough int64
+	ArgIds     []string
+	ArgTimes   []int64
+	ArgStages  []string
+}
+
+func (q *Queries) FindAuditEvents(ctx context.Context, arg FindAuditEventsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, findAuditEvents,
+		sql.Named("arg_cluster", arg.ArgCluster),
+		sql.Named("arg_from", arg.ArgFrom),
+		sql.Named("arg_through", arg.ArgThrough),
+		sql.Named("arg_ids", arg.ArgIds),
+		sql.Named("arg_times", arg.ArgTimes),
+		sql.Named("arg_stages", arg.ArgStages),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var payload string
+		if err := rows.Scan(&payload); err != nil {
+			return nil, err
+		}
+		items = append(items, payload)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listEvents = `-- name: ListEvents :many
 SELECT payload
 FROM cargowatch_cluster_audit_events FINAL

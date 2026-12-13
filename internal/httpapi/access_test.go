@@ -71,6 +71,7 @@ func TestOIDCClusterAccess(t *testing.T) {
 	}
 	for _, path := range []string{
 		events,
+		"/v1/alerts",
 		events + "/audit/runtime",
 		"/v1/network/flows",
 		"/v1/runtime/events",

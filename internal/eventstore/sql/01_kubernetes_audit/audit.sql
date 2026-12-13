@@ -20,3 +20,11 @@ LIMIT {page_limit:UInt64};
 
 -- name: CheckEvents :one
 SELECT count() AS row_count FROM (SELECT cluster_id FROM cargowatch_cluster_audit_events LIMIT 0);
+
+-- name: FindAuditEvents :many
+SELECT payload
+FROM cargowatch_cluster_audit_events FINAL
+WHERE cluster_id = {arg_cluster:String}
+  AND requested_us >= {arg_from:Int64} AND requested_us <= {arg_through:Int64}
+  AND audit_id IN {arg_ids:Array(String)}
+  AND has(arrayZip({arg_times:Array(Int64)}, {arg_ids:Array(String)}, {arg_stages:Array(String)}), (requested_us, audit_id, stage));

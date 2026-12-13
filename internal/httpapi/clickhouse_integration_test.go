@@ -25,6 +25,7 @@ import (
 	"sigs.k8s.io/randfill"
 
 	"cargowatch/internal/detection"
+	alertservice "cargowatch/internal/event/alert/service"
 	auditservice "cargowatch/internal/event/audit/service"
 	deploymentservice "cargowatch/internal/event/deployment/service"
 	execservice "cargowatch/internal/event/exec/service"
@@ -216,6 +217,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	handler = New(Config{
 		IsClusterEnabled: testIngestCluster,
 		Audit:            auditservice.New(reader),
+		Alerts:           alertservice.New(reader),
 		Runtime:          processservice.New(reader),
 		ExecMatcher:      execservice.New(reader),
 		Images:           images,
@@ -244,6 +246,9 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	})
 	t.Run("exec correlation", func(t *testing.T) {
 		verifyExecCorrelation(t, handler, clusterID)
+	})
+	t.Run("alert feed", func(t *testing.T) {
+		verifyAlertFeed(t, handler, reader, clusterID)
 	})
 	t.Run("image audit", func(t *testing.T) {
 		checkImageAudit(t, handler, images, clusterID)

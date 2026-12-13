@@ -3,3 +3,12 @@
 //   sqlc v1.31.1
 
 package queries
+
+type CargowatchDetectionAlert struct {
+	ClusterID   string
+	EventTimeUs int64
+	Source      string
+	RuleID      string
+	EventKey    string
+	Sequence    string
+}

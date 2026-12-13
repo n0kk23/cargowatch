@@ -27,7 +27,7 @@ func TestProcessDetectionRetriesSequenceFailure(t *testing.T) {
 		return []exec.Sequence{sequence}, nil
 	}), testAlertStore(func(alerts []Alert) error {
 		writeCalls++
-		if len(alerts) != 1 || alerts[0].RuleID != podsExecSequenceRule || alerts[0].Sequence == nil ||
+		if len(alerts) != 1 || alerts[0].RuleID != PodExecProcessRule || alerts[0].Sequence == nil ||
 			alerts[0].Sequence.AuditKey != sequence.AuditKey {
 			t.Fatalf("unexpected sequence alerts: %+v", alerts)
 		}

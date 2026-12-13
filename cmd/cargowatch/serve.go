@@ -20,6 +20,7 @@ import (
 	clusterservice "cargowatch/internal/cluster/service"
 	"cargowatch/internal/config"
 	"cargowatch/internal/detection"
+	alertservice "cargowatch/internal/event/alert/service"
 	auditkubernetes "cargowatch/internal/event/audit/kubernetes"
 	auditservice "cargowatch/internal/event/audit/service"
 	deploymentservice "cargowatch/internal/event/deployment/service"
@@ -70,6 +71,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	clusters := clusterservice.New(postgres.NewClusterStore(registryDB))
 	api := httpapi.Config{
 		Logger:           logger,
+		Alerts:           alertservice.New(db),
 		Audit:            audit,
 		AuditReader:      auditReader,
 		Runtime:          processes,
