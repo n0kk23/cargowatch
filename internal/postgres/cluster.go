@@ -90,3 +90,14 @@ func (s *ClusterStore) SetClusterEnabled(ctx context.Context, clusterID uuid.UUI
 func (s *ClusterStore) IsClusterEnabled(ctx context.Context, clusterID uuid.UUID) (bool, error) {
 	return s.queries.IsClusterEnabled(ctx, clusterID)
 }
+
+func (s *ClusterStore) DeleteCluster(ctx context.Context, clusterID uuid.UUID) error {
+	deleted, err := s.queries.DeleteCluster(ctx, clusterID)
+	if err != nil {
+		return err
+	}
+	if deleted == 0 {
+		return cluster.ErrClusterNotFound
+	}
+	return nil
+}

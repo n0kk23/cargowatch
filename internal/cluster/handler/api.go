@@ -18,6 +18,7 @@ type Registry interface {
 	CreateCluster(context.Context, string) (cluster.Cluster, error)
 	ListClusters(context.Context) ([]cluster.Cluster, error)
 	SetClusterEnabled(context.Context, uuid.UUID, bool, int64) error
+	DeleteCluster(context.Context, uuid.UUID) error
 }
 
 func Create(registry Registry) http.HandlerFunc {
@@ -80,6 +81,25 @@ func Update(registry Registry) http.HandlerFunc {
 			httpx.WriteError(w, http.StatusNotFound, err.Error())
 		case errors.Is(err, cluster.ErrVersionConflict):
 			httpx.WriteError(w, http.StatusConflict, err.Error())
+		case err != nil:
+			httpx.WriteError(w, http.StatusServiceUnavailable, "cluster registry unavailable")
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}
+}
+
+func Delete(registry Registry) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		clusterID, ok := pathID(w, r, "cluster_id")
+		if !ok {
+			return
+		}
+
+		err := registry.DeleteCluster(r.Context(), clusterID)
+		switch {
+		case errors.Is(err, cluster.ErrClusterNotFound):
+			httpx.WriteError(w, http.StatusNotFound, err.Error())
 		case err != nil:
 			httpx.WriteError(w, http.StatusServiceUnavailable, "cluster registry unavailable")
 		default:

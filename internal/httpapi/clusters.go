@@ -16,16 +16,17 @@ func registerClusterRoutes(router chi.Router, config Config) {
 		router = router.With(config.RegistryAuth.ProtectRegistry)
 	}
 	var visible func(context.Context, uuid.UUID) bool
-	create, update := router, router
+	admin, update := router, router
 	if config.Accounts != nil {
 		visible = func(ctx context.Context, id uuid.UUID) bool {
 			return accounthandler.CurrentUser(ctx).CanReadCluster(id)
 		}
 		write := router.With(http.NewCrossOriginProtection().Handler)
-		create = write.With(requireClusterCreate)
+		admin = write.With(requireInstallationAdmin)
 		update = write.With(requireClusterManage)
 	}
 	router.Get("/clusters", clusterhandler.List(config.Clusters, visible))
-	create.Post("/clusters", clusterhandler.Create(config.Clusters))
+	admin.Post("/clusters", clusterhandler.Create(config.Clusters))
+	admin.Delete("/clusters/{cluster_id}", clusterhandler.Delete(config.Clusters))
 	update.Patch("/clusters/{cluster_id}", clusterhandler.Update(config.Clusters))
 }

@@ -10,12 +10,16 @@ import (
 	"cargowatch/internal/cluster"
 )
 
-const maxNameBytes = 128 // bytes in a cluster display name
+const (
+	maxNameBytes    = 128             // bytes in a cluster display name
+	registryTimeout = 2 * time.Second // time allowed for an administrative registry operation
+)
 
 type Store interface {
 	CreateCluster(context.Context, string) (cluster.Cluster, error)
 	ListClusters(context.Context) ([]cluster.Cluster, error)
 	SetClusterEnabled(context.Context, uuid.UUID, bool, int64) error
+	DeleteCluster(context.Context, uuid.UUID) error
 	IsClusterEnabled(context.Context, uuid.UUID) (bool, error)
 }
 
@@ -32,13 +36,13 @@ func (s *Service) CreateCluster(ctx context.Context, name string) (cluster.Clust
 		return cluster.Cluster{}, cluster.ErrInvalidName
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, registryTimeout)
 	defer cancel()
 	return s.store.CreateCluster(ctx, strings.TrimSpace(name))
 }
 
 func (s *Service) ListClusters(ctx context.Context) ([]cluster.Cluster, error) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, registryTimeout)
 	defer cancel()
 	return s.store.ListClusters(ctx)
 }
@@ -48,9 +52,15 @@ func (s *Service) SetClusterEnabled(ctx context.Context, clusterID uuid.UUID, en
 		return cluster.ErrInvalidVersion
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, registryTimeout)
 	defer cancel()
 	return s.store.SetClusterEnabled(ctx, clusterID, enabled, version)
+}
+
+func (s *Service) DeleteCluster(ctx context.Context, clusterID uuid.UUID) error {
+	ctx, cancel := context.WithTimeout(ctx, registryTimeout)
+	defer cancel()
+	return s.store.DeleteCluster(ctx, clusterID)
 }
 
 func (s *Service) IsClusterEnabled(ctx context.Context, clusterID uuid.UUID) (bool, error) {

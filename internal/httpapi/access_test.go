@@ -24,6 +24,7 @@ func TestOIDCClusterAccess(t *testing.T) {
 		clusters     = "/v1/clusters"
 	)
 	firstID, secondID := uuid.MustParse(testClusterID), uuid.MustParse(otherCluster)
+	clusterPath := clusters + "/" + testClusterID
 	registry := &accessTestRegistry{ids: []uuid.UUID{firstID, secondID}}
 	var auditQueries []string
 	sessions := &testSessions{}
@@ -41,6 +42,9 @@ func TestOIDCClusterAccess(t *testing.T) {
 		if method == http.MethodPost {
 			body = `{"name":"development"}`
 		}
+		if method == http.MethodDelete {
+			body = ""
+		}
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.AddCookie(&http.Cookie{Name: "cargowatch_session", Value: "token"})
 		if crossSite {
@@ -52,6 +56,9 @@ func TestOIDCClusterAccess(t *testing.T) {
 	}
 	if got := request(http.MethodGet, events+"?cluster_id="+testClusterID, false).Code; got != http.StatusUnauthorized {
 		t.Fatalf("anonymous read status = %d", got)
+	}
+	if got := request(http.MethodDelete, clusterPath, false).Code; got != http.StatusUnauthorized {
+		t.Fatalf("anonymous delete status = %d", got)
 	}
 	sessions.active = true
 	sessions.grants = []account.Grant{{Role: account.ClusterReader, ClusterID: &firstID}}
@@ -86,10 +93,16 @@ func TestOIDCClusterAccess(t *testing.T) {
 	if got := request(http.MethodPatch, clusters+"/"+testClusterID, false).Code; got != http.StatusForbidden {
 		t.Fatalf("reader changed own cluster, status=%d", got)
 	}
+	if got := request(http.MethodDelete, clusterPath, false).Code; got != http.StatusForbidden {
+		t.Fatalf("reader delete status=%d", got)
+	}
 
 	sessions.grants = []account.Grant{{Role: account.ClusterOperator, ClusterID: &firstID}}
 	if got := request(http.MethodPost, clusters, false).Code; got != http.StatusForbidden {
 		t.Fatalf("operator created a cluster, status=%d", got)
+	}
+	if got := request(http.MethodDelete, clusterPath, false).Code; got != http.StatusForbidden {
+		t.Fatalf("operator delete status=%d", got)
 	}
 	if got := request(http.MethodPatch, clusters+"/"+otherCluster, false).Code; got != http.StatusForbidden {
 		t.Fatalf("operator updated other cluster, status=%d", got)
@@ -106,11 +119,19 @@ func TestOIDCClusterAccess(t *testing.T) {
 	if got := request(http.MethodPost, clusters, false).Code; got != http.StatusCreated || !registry.created {
 		t.Fatalf("administrator create status=%d, called=%v", got, registry.created)
 	}
+	if got := request(http.MethodDelete, clusterPath, true).Code; got != http.StatusForbidden || len(registry.deleted) != 0 {
+		t.Fatalf("cross-site delete: status=%d deletions=%v", got, registry.deleted)
+	}
+	if got := request(http.MethodDelete, clusterPath, false).Code; got != http.StatusNoContent ||
+		!slices.Equal(registry.deleted, []uuid.UUID{firstID}) {
+		t.Fatalf("administrator delete: status=%d deletions=%v", got, registry.deleted)
+	}
 }
 
 type accessTestRegistry struct {
 	ids     []uuid.UUID
 	updated []uuid.UUID
+	deleted []uuid.UUID
 	created bool
 }
 
@@ -129,5 +150,10 @@ func (r *accessTestRegistry) CreateCluster(_ context.Context, name string) (clus
 
 func (r *accessTestRegistry) SetClusterEnabled(_ context.Context, id uuid.UUID, _ bool, _ int64) error {
 	r.updated = append(r.updated, id)
+	return nil
+}
+
+func (r *accessTestRegistry) DeleteCluster(_ context.Context, id uuid.UUID) error {
+	r.deleted = append(r.deleted, id)
 	return nil
 }

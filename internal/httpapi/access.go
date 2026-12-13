@@ -30,10 +30,10 @@ func requireClusterRead(next http.Handler) http.Handler {
 	})
 }
 
-func requireClusterCreate(next http.Handler) http.Handler {
+func requireInstallationAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !accounthandler.CurrentUser(r.Context()).IsInstallationAdmin() {
-			httpx.WriteError(w, http.StatusForbidden, "cluster creation denied")
+			httpx.WriteError(w, http.StatusForbidden, "installation admin required")
 			return
 		}
 		next.ServeHTTP(w, r)

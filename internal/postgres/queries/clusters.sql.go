@@ -43,6 +43,19 @@ func (q *Queries) CreateCluster(ctx context.Context, name string) (CreateCluster
 	return i, err
 }
 
+const deleteCluster = `-- name: DeleteCluster :execrows
+DELETE FROM kubernetes_clusters WHERE id = $1
+`
+
+// Foreign keys cascade to agent registrations, Ready reports, and cluster role bindings.
+func (q *Queries) DeleteCluster(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteCluster, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const isClusterEnabled = `-- name: IsClusterEnabled :one
 SELECT EXISTS(SELECT 1 FROM kubernetes_clusters WHERE id = $1 AND is_enabled) AS enabled
 `

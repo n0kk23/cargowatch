@@ -22,6 +22,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 
+	"cargowatch/internal/account"
 	"cargowatch/internal/cluster"
 	clusterservice "cargowatch/internal/cluster/service"
 	"cargowatch/internal/event/audit"
@@ -359,6 +360,40 @@ func TestPostgresClusterRegistry(t *testing.T) {
 	t.Run("account sessions", func(t *testing.T) {
 		checkAccounts(t, ctx, db, initialID, registeredCluster.ID)
 	})
+
+	const deleteIssuer = "https://issuer.example/delete"
+	accounts := postgres.NewAccountStore(db)
+	for _, id := range []uuid.UUID{initialID, registeredCluster.ID} {
+		binding := account.RoleBinding{Group: "/SOC", Grant: account.Grant{Role: account.ClusterReader, ClusterID: &id}}
+		if err := accounts.GrantRole(ctx, deleteIssuer, binding); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	secondClusterPath := clustersPath + "/" + secondCluster
+	secondIngestPath := "/v1/ingest/" + secondCluster + "/kubernetes-audit"
+	request(http.MethodDelete, clustersPath+"/invalid", "", http.StatusBadRequest)
+	request(http.MethodDelete, clustersPath+"/"+uuid.Nil().String(), "", http.StatusBadRequest)
+	request(http.MethodPost, secondIngestPath, payload, http.StatusNoContent)
+	request(http.MethodDelete, secondClusterPath, "", http.StatusNoContent)
+	request(http.MethodDelete, secondClusterPath, "", http.StatusNotFound)
+	request(http.MethodPost, secondIngestPath, payload, http.StatusNotFound)
+	checkEnabled(registeredCluster.ID, false)
+	checkAgent(secondAgent, uuid.Nil())
+	recordReady(secondAgent, false)
+	checkCluster(firstCluster, false, 4)
+	if slices.ContainsFunc(listClusters(clustersPath), func(item cluster.Cluster) bool {
+		return item.ID == registeredCluster.ID
+	}) {
+		t.Fatalf("deleted cluster %s is still listed", secondCluster)
+	}
+	bindings, err := accounts.ListRoleBindings(ctx, deleteIssuer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bindings) != 1 || bindings[0].ClusterID == nil || *bindings[0].ClusterID != initialID {
+		t.Fatalf("expected only the other cluster's role binding, got %+v", bindings)
+	}
 }
 
 type auditHistory struct {

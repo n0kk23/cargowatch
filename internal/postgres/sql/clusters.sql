@@ -5,6 +5,10 @@ SELECT EXISTS(SELECT 1 FROM kubernetes_clusters WHERE id = $1 AND is_enabled) AS
 INSERT INTO kubernetes_clusters (name) VALUES ($1)
 RETURNING id, name, is_enabled, version, created_at, updated_at, first_ready_at;
 
+-- name: DeleteCluster :execrows
+-- Foreign keys cascade to agent registrations, Ready reports, and cluster role bindings.
+DELETE FROM kubernetes_clusters WHERE id = $1;
+
 -- name: ListClusters :many
 SELECT cluster.id, cluster.name, cluster.is_enabled, cluster.version,
        cluster.created_at, cluster.updated_at, cluster.first_ready_at,
