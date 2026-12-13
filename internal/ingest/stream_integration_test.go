@@ -63,6 +63,7 @@ func TestStreamDelivery(t *testing.T) {
 		CertificatePath: writeFixture(t, dir, "server.pem", serverCert),
 		KeyPath:         secret.New(writeFixture(t, dir, "server-key.pem", serverKey)),
 		ClientCAPath:    writeFixture(t, dir, "ca.pem", ca.pem),
+		ReadyTimeout:    5 * time.Second,
 	}
 
 	brokerURL := "nats://" + brokerEndpoint
@@ -98,6 +99,22 @@ func TestStreamDelivery(t *testing.T) {
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM([]byte(ca.pem)) {
 		t.Fatal("invalid test CA")
+	}
+
+	readyClient := ingestClient(t, replicaB, roots, firstCert)
+	report := &ingestv1.ReadyRequest{
+		AgentVersion: "0.1.0",
+		NodeName:     "worker-01",
+		Source:       ingestv1.Source_SOURCE_TETRAGON,
+	}
+	if _, err := readyClient.Ready(ctx, report); err != nil {
+		t.Fatalf("Ready with registered certificate: %v", err)
+	}
+	if _, err := readyClient.Ready(ctx, &ingestv1.ReadyRequest{}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("Ready without a source or version: %v", err)
+	}
+	if _, err := ingestClient(t, replicaB, roots, nil).Ready(ctx, report); status.Code(err) != codes.Unavailable {
+		t.Fatalf("Ready without a certificate: %v", err)
 	}
 
 	at := time.Date(2026, time.December, 7, 12, 0, 0, 0, time.UTC)
@@ -169,7 +186,12 @@ func (r testRegistry) FindEnabledAgentCluster(_ context.Context, id service.Agen
 	return scope.cluster, nil
 }
 
-func startReplica(t *testing.T, ctx context.Context, config Config, registry service.AgentRegistry, brokerURL string) (string, func()) {
+func (r testRegistry) RecordAgentReady(_ context.Context, id service.AgentID, _ service.ReadyReport) (bool, error) {
+	_, ok := r[id]
+	return ok, nil
+}
+
+func startReplica(t *testing.T, ctx context.Context, config Config, registry testRegistry, brokerURL string) (string, func()) {
 	t.Helper()
 
 	broker, err := nats.Open(ctx, nats.Config{URL: secret.New(brokerURL)}, zap.NewNop())
@@ -178,7 +200,7 @@ func startReplica(t *testing.T, ctx context.Context, config Config, registry ser
 	}
 	t.Cleanup(broker.Close)
 
-	replica, err := Open(ctx, config, service.New(registry, broker), zap.NewNop())
+	replica, err := Open(ctx, config, service.New(registry, broker), registry, zap.NewNop())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,6 +223,16 @@ func startReplica(t *testing.T, ctx context.Context, config Config, registry ser
 func openStream(t *testing.T, ctx context.Context, address string, roots *x509.CertPool, cert *tls.Certificate) ingestv1.Ingest_StreamClient {
 	t.Helper()
 
+	stream, err := ingestClient(t, address, roots, cert).Stream(ctx)
+	if err != nil && status.Code(err) != codes.Unavailable {
+		t.Fatal(err)
+	}
+	return stream
+}
+
+func ingestClient(t *testing.T, address string, roots *x509.CertPool, cert *tls.Certificate) ingestv1.IngestClient {
+	t.Helper()
+
 	config := &tls.Config{MinVersion: tls.VersionTLS13, ServerName: "localhost", RootCAs: roots}
 	if cert != nil {
 		config.Certificates = []tls.Certificate{*cert}
@@ -211,11 +243,7 @@ func openStream(t *testing.T, ctx context.Context, address string, roots *x509.C
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 
-	stream, err := ingestv1.NewIngestClient(conn).Stream(ctx)
-	if err != nil && status.Code(err) != codes.Unavailable {
-		t.Fatal(err)
-	}
-	return stream
+	return ingestv1.NewIngestClient(conn)
 }
 
 func checkReceipt(t *testing.T, stream ingestv1.Ingest_StreamClient, batch *ingestv1.Batch, duplicate bool) {

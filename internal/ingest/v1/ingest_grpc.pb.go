@@ -11,6 +11,7 @@ import (
 	grpc "google.golang.org/grpc"
 	codes "google.golang.org/grpc/codes"
 	status "google.golang.org/grpc/status"
+	emptypb "google.golang.org/protobuf/types/known/emptypb"
 )
 
 // This is a compile-time assertion to ensure that this generated file
@@ -19,6 +20,7 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
+	Ingest_Ready_FullMethodName  = "/cargowatch.ingest.v1.Ingest/Ready"
 	Ingest_Stream_FullMethodName = "/cargowatch.ingest.v1.Ingest/Stream"
 )
 
@@ -26,6 +28,8 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type IngestClient interface {
+	// Records startup of a collector. The authenticated agent identifies its cluster.
+	Ready(ctx context.Context, in *ReadyRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	// A batch can be retried unchanged with the same ID after reconnecting.
 	Stream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[Batch, Receipt], error)
 }
@@ -36,6 +40,16 @@ type ingestClient struct {
 
 func NewIngestClient(cc grpc.ClientConnInterface) IngestClient {
 	return &ingestClient{cc}
+}
+
+func (c *ingestClient) Ready(ctx context.Context, in *ReadyRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, Ingest_Ready_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *ingestClient) Stream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[Batch, Receipt], error) {
@@ -55,6 +69,8 @@ type Ingest_StreamClient = grpc.BidiStreamingClient[Batch, Receipt]
 // All implementations must embed UnimplementedIngestServer
 // for forward compatibility.
 type IngestServer interface {
+	// Records startup of a collector. The authenticated agent identifies its cluster.
+	Ready(context.Context, *ReadyRequest) (*emptypb.Empty, error)
 	// A batch can be retried unchanged with the same ID after reconnecting.
 	Stream(grpc.BidiStreamingServer[Batch, Receipt]) error
 	mustEmbedUnimplementedIngestServer()
@@ -67,6 +83,9 @@ type IngestServer interface {
 // pointer dereference when methods are called.
 type UnimplementedIngestServer struct{}
 
+func (UnimplementedIngestServer) Ready(context.Context, *ReadyRequest) (*emptypb.Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method Ready not implemented")
+}
 func (UnimplementedIngestServer) Stream(grpc.BidiStreamingServer[Batch, Receipt]) error {
 	return status.Error(codes.Unimplemented, "method Stream not implemented")
 }
@@ -91,6 +110,24 @@ func RegisterIngestServer(s grpc.ServiceRegistrar, srv IngestServer) {
 	s.RegisterService(&Ingest_ServiceDesc, srv)
 }
 
+func _Ingest_Ready_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReadyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(IngestServer).Ready(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Ingest_Ready_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(IngestServer).Ready(ctx, req.(*ReadyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Ingest_Stream_Handler(srv interface{}, stream grpc.ServerStream) error {
 	return srv.(IngestServer).Stream(&grpc.GenericServerStream[Batch, Receipt]{ServerStream: stream})
 }
@@ -104,7 +141,12 @@ type Ingest_StreamServer = grpc.BidiStreamingServer[Batch, Receipt]
 var Ingest_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "cargowatch.ingest.v1.Ingest",
 	HandlerType: (*IngestServer)(nil),
-	Methods:     []grpc.MethodDesc{},
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Ready",
+			Handler:    _Ingest_Ready_Handler,
+		},
+	},
 	Streams: []grpc.StreamDesc{
 		{
 			StreamName:    "Stream",

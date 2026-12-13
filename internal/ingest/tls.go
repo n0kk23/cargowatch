@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -9,11 +10,34 @@ import (
 	"strings"
 	"uuid"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/peer"
+	"google.golang.org/grpc/status"
+
 	"cargowatch/internal/ingest/service"
 	"cargowatch/internal/secret"
 )
 
 const agentURIPrefix = "urn:cargowatch:agent:"
+
+func authenticatedAgent(ctx context.Context) (*x509.Certificate, service.AgentID, error) {
+	peerInfo, ok := peer.FromContext(ctx)
+	if !ok {
+		return nil, service.AgentID{}, status.Error(codes.Unauthenticated, "client certificate required")
+	}
+	tlsInfo, ok := peerInfo.AuthInfo.(credentials.TLSInfo)
+	if !ok || len(tlsInfo.State.PeerCertificates) == 0 {
+		return nil, service.AgentID{}, status.Error(codes.Unauthenticated, "client certificate required")
+	}
+
+	certificate := tlsInfo.State.PeerCertificates[0]
+	agentID, err := agentIdentity(certificate)
+	if err != nil {
+		return nil, service.AgentID{}, status.Error(codes.Unauthenticated, "invalid agent identity")
+	}
+	return certificate, agentID, nil
+}
 
 func agentIdentity(cert *x509.Certificate) (service.AgentID, error) {
 	if cert == nil {

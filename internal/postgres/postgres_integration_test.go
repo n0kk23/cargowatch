@@ -175,7 +175,9 @@ func TestPostgresClusterRegistry(t *testing.T) {
 		return items
 	}
 
-	created := request(http.MethodPost, clustersPath, "", http.StatusCreated)
+	const clusterName = "development"
+	request(http.MethodPost, clustersPath, `{"name":"   "}`, http.StatusBadRequest)
+	created := request(http.MethodPost, clustersPath, `{"name":"`+clusterName+`"}`, http.StatusCreated)
 	var registeredCluster cluster.Cluster
 	if err := json.Unmarshal(created.Body.Bytes(), &registeredCluster); err != nil {
 		t.Fatal(err)
@@ -185,6 +187,9 @@ func TestPostgresClusterRegistry(t *testing.T) {
 	}
 	if !registeredCluster.IsEnabled || registeredCluster.Version != 1 || registeredCluster.CreatedAt.IsZero() || !registeredCluster.UpdatedAt.Equal(registeredCluster.CreatedAt) {
 		t.Fatalf("unexpected cluster metadata: %+v", registeredCluster)
+	}
+	if registeredCluster.Name != clusterName || registeredCluster.FirstReadyAt != nil || !strings.Contains(created.Body.String(), `"status":"pending"`) {
+		t.Fatalf("expected named cluster pending its first Ready: %s", created.Body)
 	}
 	secondCluster := registeredCluster.ID.String()
 
@@ -245,6 +250,40 @@ func TestPostgresClusterRegistry(t *testing.T) {
 		t.Fatalf("unexpected initial cluster metadata: %+v", before)
 	}
 	checkCluster(secondCluster, true, 1)
+	report := ingestservice.ReadyReport{NodeName: "worker-01", Source: ingestservice.Tetragon, AgentVersion: "0.1.0"}
+	recordReady := func(agentID ingestservice.AgentID, want bool) {
+		t.Helper()
+		recorded, err := agents.RecordAgentReady(ctx, agentID, report)
+		if err != nil || recorded != want {
+			t.Fatalf("record Ready: got (%t, %v), want %t", recorded, err, want)
+		}
+	}
+	recordReady(ingestservice.AgentID{}, false)
+	recordReady(secondAgent, true)
+	active := checkCluster(secondCluster, true, 1)
+	if active.FirstReadyAt == nil || len(active.AgentSources) != 1 ||
+		active.AgentSources[0].AgentID != uuid.UUID(secondAgent) ||
+		active.AgentSources[0].NodeName != report.NodeName ||
+		active.AgentSources[0].Source != report.Source ||
+		active.AgentSources[0].AgentVersion != report.AgentVersion ||
+		active.AgentSources[0].ReportedAt.Before(*active.FirstReadyAt) ||
+		!strings.Contains(request(http.MethodGet, clustersPath, "", http.StatusOK).Body.String(), `"status":"active"`) {
+		t.Fatalf("unexpected active cluster: %+v", active)
+	}
+	report.AgentVersion = "0.2.0"
+	recordReady(secondAgent, true)
+	report.Source = ingestservice.Hubble
+	recordReady(secondAgent, true)
+	updated := checkCluster(secondCluster, true, 1)
+	if updated.FirstReadyAt == nil || !updated.FirstReadyAt.Equal(*active.FirstReadyAt) || len(updated.AgentSources) != 2 ||
+		!slices.ContainsFunc(updated.AgentSources, func(source cluster.AgentSource) bool {
+			return source.Source == ingestservice.Tetragon && source.AgentVersion == report.AgentVersion
+		}) {
+		t.Fatalf("unexpected cluster after repeated Ready: %+v", updated)
+	}
+	if got := checkCluster(firstCluster, true, 1); got.FirstReadyAt != nil || got.Name != firstCluster {
+		t.Fatalf("Ready affected a different cluster or changed its name: %+v", got)
+	}
 	request(http.MethodPatch, clustersPath+"/00000000-0000-0000-0000-000000000012", `{"isEnabled":false,"version":1}`, http.StatusNotFound)
 	request(http.MethodPatch, firstClusterPath, strings.Repeat(" ", 2_048), http.StatusRequestEntityTooLarge)
 	request(http.MethodPatch, firstClusterPath, `{"isEnabled":false}`, http.StatusBadRequest)
@@ -256,6 +295,7 @@ func TestPostgresClusterRegistry(t *testing.T) {
 	checkEnabled(initialID, false)
 	checkEnabled(registeredCluster.ID, true)
 	disabled := checkCluster(firstCluster, false, 2)
+	recordReady(firstAgent, false)
 	if !disabled.CreatedAt.Equal(before.CreatedAt) || !disabled.UpdatedAt.After(before.UpdatedAt) {
 		t.Fatalf("unexpected metadata after update: before=%+v after=%+v", before, disabled)
 	}
@@ -277,6 +317,7 @@ func TestPostgresClusterRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkAgent(firstAgent, uuid.Nil())
+	recordReady(firstAgent, false)
 	checkCluster(firstCluster, true, 3)
 	request(http.MethodPost, ingestPath, payload, http.StatusNoContent)
 
@@ -304,7 +345,7 @@ func TestPostgresClusterRegistry(t *testing.T) {
 	}
 	checkCluster(firstCluster, false, 4)
 
-	additionalCluster, err := clusters.CreateCluster(ctx)
+	additionalCluster, err := clusters.CreateCluster(ctx, "")
 	if err != nil {
 		t.Fatal(err)
 	}

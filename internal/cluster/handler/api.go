@@ -15,19 +15,26 @@ import (
 const maxRequestBytes = 1_024 // 1 KiB
 
 type Registry interface {
-	CreateCluster(context.Context) (cluster.Cluster, error)
+	CreateCluster(context.Context, string) (cluster.Cluster, error)
 	ListClusters(context.Context) ([]cluster.Cluster, error)
 	SetClusterEnabled(context.Context, uuid.UUID, bool, int64) error
 }
 
 func Create(registry Registry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		created, err := registry.CreateCluster(r.Context())
+		var req createClusterRequest
+		if !decodeRequest(w, r, &req, true) {
+			return
+		}
+
+		created, err := registry.CreateCluster(r.Context(), req.Name)
 		switch {
+		case errors.Is(err, cluster.ErrInvalidName):
+			httpx.WriteError(w, http.StatusBadRequest, err.Error())
 		case err != nil:
 			httpx.WriteError(w, http.StatusServiceUnavailable, "cluster registry unavailable")
 		default:
-			httpx.WriteJSON(w, http.StatusCreated, clusterResponse(created))
+			httpx.WriteJSON(w, http.StatusCreated, responseFromCluster(created))
 		}
 	}
 }
@@ -42,7 +49,7 @@ func List(registry Registry, visible func(context.Context, uuid.UUID) bool) http
 		items := make([]clusterResponse, 0, len(clusters))
 		for _, registered := range clusters {
 			if visible == nil || visible(r.Context(), registered.ID) {
-				items = append(items, clusterResponse(registered))
+				items = append(items, responseFromCluster(registered))
 			}
 		}
 		httpx.WriteJSON(w, http.StatusOK, items)
@@ -57,7 +64,7 @@ func Update(registry Registry) http.HandlerFunc {
 		}
 
 		var req updateClusterRequest
-		if !decodeRequest(w, r, &req) {
+		if !decodeRequest(w, r, &req, false) {
 			return
 		}
 		if req.IsEnabled == nil {
@@ -81,10 +88,13 @@ func Update(registry Registry) http.HandlerFunc {
 	}
 }
 
-func decodeRequest(w http.ResponseWriter, r *http.Request, dst any) bool {
+func decodeRequest(w http.ResponseWriter, r *http.Request, dst any, allowEmpty bool) bool {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBytes))
 	decoder.DisallowUnknownFields()
 	err := decoder.Decode(dst)
+	if allowEmpty && err == io.EOF {
+		return true
+	}
 	if err == nil {
 		err = decoder.Decode(new(json.RawMessage))
 		if err == io.EOF {

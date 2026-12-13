@@ -37,7 +37,11 @@ func TestOIDCClusterAccess(t *testing.T) {
 	})
 	request := func(method, path string, crossSite bool) *httptest.ResponseRecorder {
 		t.Helper()
-		r := httptest.NewRequest(method, path, strings.NewReader(`{"isEnabled":false,"version":1}`))
+		body := `{"isEnabled":false,"version":1}`
+		if method == http.MethodPost {
+			body = `{"name":"development"}`
+		}
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.AddCookie(&http.Cookie{Name: "cargowatch_session", Value: "token"})
 		if crossSite {
 			r.Header.Set("Sec-Fetch-Site", "cross-site")
@@ -118,9 +122,9 @@ func (r *accessTestRegistry) ListClusters(context.Context) ([]cluster.Cluster, e
 	return items, nil
 }
 
-func (r *accessTestRegistry) CreateCluster(context.Context) (cluster.Cluster, error) {
+func (r *accessTestRegistry) CreateCluster(_ context.Context, name string) (cluster.Cluster, error) {
 	r.created = true
-	return cluster.Cluster{ID: r.ids[0]}, nil
+	return cluster.Cluster{ID: r.ids[0], Name: name}, nil
 }
 
 func (r *accessTestRegistry) SetClusterEnabled(_ context.Context, id uuid.UUID, _ bool, _ int64) error {

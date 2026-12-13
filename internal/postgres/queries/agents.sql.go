@@ -24,3 +24,46 @@ func (q *Queries) FindEnabledAgentCluster(ctx context.Context, id uuid.UUID) (uu
 	err := row.Scan(&cluster_id)
 	return cluster_id, err
 }
+
+const recordAgentReady = `-- name: RecordAgentReady :execrows
+WITH enabled_agent AS (
+    SELECT agent.id, agent.cluster_id
+    FROM ingest_agents AS agent
+    WHERE agent.id = $1 AND agent.is_enabled
+    FOR SHARE
+), connected_cluster AS (
+    UPDATE kubernetes_clusters AS cluster
+    SET first_ready_at = COALESCE(cluster.first_ready_at, clock_timestamp())
+    FROM enabled_agent
+    WHERE cluster.id = enabled_agent.cluster_id AND cluster.is_enabled
+    RETURNING enabled_agent.id AS agent_id
+)
+INSERT INTO ingest_agent_sources (agent_id, node_name, source, agent_version, reported_at)
+SELECT connected_cluster.agent_id, $2, $3, $4, clock_timestamp()
+FROM connected_cluster
+ON CONFLICT (agent_id, node_name, source) DO UPDATE
+SET agent_version = EXCLUDED.agent_version,
+    reported_at = EXCLUDED.reported_at
+`
+
+type RecordAgentReadyParams struct {
+	AgentID      uuid.UUID
+	NodeName     string
+	Source       string
+	AgentVersion string
+}
+
+// Keep the first connection and its report in the same statement. The cluster
+// row update also serializes this check with a concurrent disable.
+func (q *Queries) RecordAgentReady(ctx context.Context, arg RecordAgentReadyParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, recordAgentReady,
+		arg.AgentID,
+		arg.NodeName,
+		arg.Source,
+		arg.AgentVersion,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}

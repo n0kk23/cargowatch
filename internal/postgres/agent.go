@@ -25,3 +25,13 @@ func (s *AgentStore) FindEnabledAgentCluster(ctx context.Context, agentID ingest
 	}
 	return clusterID, err
 }
+
+func (s *AgentStore) RecordAgentReady(ctx context.Context, agentID ingestservice.AgentID, report ingestservice.ReadyReport) (bool, error) {
+	rows, err := s.queries.RecordAgentReady(ctx, queries.RecordAgentReadyParams{
+		AgentID:      uuid.UUID(agentID),
+		NodeName:     report.NodeName,
+		Source:       string(report.Source),
+		AgentVersion: report.AgentVersion,
+	})
+	return rows > 0, err
+}

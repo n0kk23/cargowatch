@@ -1,6 +1,7 @@
 mod environment;
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use futures::StreamExt;
 use jiff::Timestamp;
@@ -8,6 +9,7 @@ use k8s_openapi::api::apps::v1::Deployment;
 use kube::runtime::{WatchStreamExt, watcher};
 use kube::{Api, Client};
 use thiserror::Error;
+use tokio::sync::Notify;
 
 use crate::ingest::delivery::{Publisher, SendError, Sender};
 
@@ -27,11 +29,18 @@ pub(crate) enum WatchError {
 pub(crate) async fn watch<P: Publisher>(
     namespaces: Vec<String>,
     sender: &Sender<P>,
+    ready: &Notify,
 ) -> Result<(), WatchError> {
     let client = Client::try_default().await?;
+    let unsynchronized = AtomicUsize::new(namespaces.len());
+    let synchronized = || {
+        if unsynchronized.fetch_sub(1, Ordering::Relaxed) == 1 {
+            ready.notify_one();
+        }
+    };
     let watches = namespaces
         .iter()
-        .map(|namespace| watch_namespace(client.clone(), namespace, sender));
+        .map(|namespace| watch_namespace(client.clone(), namespace, sender, synchronized));
     futures::future::try_join_all(watches).await?;
     Ok(())
 }
@@ -40,12 +49,14 @@ async fn watch_namespace<P: Publisher>(
     client: Client,
     namespace: &str,
     sender: &Sender<P>,
+    on_first_sync: impl FnOnce(),
 ) -> Result<(), WatchError> {
     let api = Api::<Deployment>::namespaced(client, namespace);
     let stream = watcher(api, watcher::Config::default()).default_backoff();
     let mut stream = std::pin::pin!(stream);
     let mut snapshots = HashMap::<String, Snapshot>::new();
     let mut listed = HashMap::<String, Snapshot>::new();
+    let mut on_first_sync = Some(on_first_sync);
 
     while let Some(event) = stream.next().await {
         match event {
@@ -66,6 +77,9 @@ async fn watch_namespace<P: Publisher>(
                     }
                 }
                 snapshots = std::mem::take(&mut listed);
+                if let Some(on_first_sync) = on_first_sync.take() {
+                    on_first_sync();
+                }
                 tracing::info!(namespace, "Deployment watch synchronized");
             }
             Ok(watcher::Event::Apply(deployment)) => {

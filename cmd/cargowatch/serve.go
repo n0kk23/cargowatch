@@ -100,7 +100,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	api.CheckBroker = broker.consumer.Check
 
 	agents := postgres.NewAgentStore(registryDB)
-	transport, err := ingest.Open(ctx, settings.GRPC, ingestservice.New(agents, broker.publisher), logger)
+	transport, err := ingest.Open(ctx, settings.GRPC, ingestservice.New(agents, broker.publisher), agents, logger)
 	if err != nil {
 		return err
 	}

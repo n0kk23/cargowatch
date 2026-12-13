@@ -5,6 +5,7 @@
 package queries
 
 import (
+	"database/sql"
 	"encoding/json"
 	"time"
 
@@ -17,12 +18,22 @@ type IngestAgent struct {
 	IsEnabled bool
 }
 
+type IngestAgentSource struct {
+	AgentID      uuid.UUID
+	NodeName     string
+	Source       string
+	AgentVersion string
+	ReportedAt   time.Time
+}
+
 type KubernetesCluster struct {
-	ID        uuid.UUID
-	IsEnabled bool
-	Version   int64
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID           uuid.UUID
+	IsEnabled    bool
+	Version      int64
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	Name         string
+	FirstReadyAt sql.NullTime
 }
 
 type RoleBinding struct {

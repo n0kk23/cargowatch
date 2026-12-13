@@ -6,6 +6,7 @@ use std::time::Duration;
 use thiserror::Error;
 use tokio::fs::{self, File};
 use tokio::io::{AsyncBufReadExt, AsyncSeekExt, BufReader, SeekFrom};
+use tokio::sync::Notify;
 use uuid::Uuid;
 
 use super::batch::{Batch, BatchError, MAX_PAYLOAD_BYTES, Source};
@@ -26,6 +27,7 @@ pub(crate) enum CollectError {
 pub(crate) async fn collect<P: Publisher>(
     path: &Path,
     sender: &Sender<P>,
+    ready: &Notify,
     source: Source,
     batch_namespace: Uuid,
     select: fn(&[u8]) -> Option<Vec<u8>>,
@@ -34,6 +36,7 @@ pub(crate) async fn collect<P: Publisher>(
     let mut buffer = Vec::new();
     let mut payload = Vec::new();
     let mut events = 0;
+    let mut reported_ready = false;
     let take_batch = |payload: &mut Vec<u8>| ExportBatch {
         source,
         namespace: batch_namespace,
@@ -41,7 +44,12 @@ pub(crate) async fn collect<P: Publisher>(
     };
 
     loop {
-        match export.read_line(path, &mut buffer).await? {
+        let line = export.read_line(path, &mut buffer).await?;
+        if !reported_ready && export.file.is_some() {
+            ready.notify_one();
+            reported_ready = true;
+        }
+        match line {
             ReadLine::Complete => {
                 let record = select(&buffer);
                 buffer.clear();

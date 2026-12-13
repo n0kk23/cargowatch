@@ -6,6 +6,7 @@ import (
 	"uuid"
 
 	"cargowatch/internal/cluster"
+	ingestservice "cargowatch/internal/ingest/service"
 	"cargowatch/internal/postgres/queries"
 )
 
@@ -17,9 +18,19 @@ func NewClusterStore(db *sql.DB) *ClusterStore {
 	return &ClusterStore{queries: queries.New(db)}
 }
 
-func (s *ClusterStore) CreateCluster(ctx context.Context) (cluster.Cluster, error) {
-	row, err := s.queries.CreateCluster(ctx)
-	return cluster.Cluster(row), err
+func (s *ClusterStore) CreateCluster(ctx context.Context, name string) (cluster.Cluster, error) {
+	row, err := s.queries.CreateCluster(ctx, name)
+	if err != nil {
+		return cluster.Cluster{}, err
+	}
+	return cluster.Cluster{
+		ID:        row.ID,
+		Name:      row.Name,
+		IsEnabled: row.IsEnabled,
+		Version:   row.Version,
+		CreatedAt: row.CreatedAt,
+		UpdatedAt: row.UpdatedAt,
+	}, nil
 }
 
 func (s *ClusterStore) ListClusters(ctx context.Context) ([]cluster.Cluster, error) {
@@ -28,9 +39,32 @@ func (s *ClusterStore) ListClusters(ctx context.Context) ([]cluster.Cluster, err
 		return nil, err
 	}
 
-	clusters := make([]cluster.Cluster, len(rows))
-	for i, row := range rows {
-		clusters[i] = cluster.Cluster(row)
+	clusters := make([]cluster.Cluster, 0)
+	for _, row := range rows {
+		if len(clusters) == 0 || clusters[len(clusters)-1].ID != row.ID {
+			registered := cluster.Cluster{
+				ID:        row.ID,
+				Name:      row.Name,
+				IsEnabled: row.IsEnabled,
+				Version:   row.Version,
+				CreatedAt: row.CreatedAt,
+				UpdatedAt: row.UpdatedAt,
+			}
+			if row.FirstReadyAt.Valid {
+				registered.FirstReadyAt = &row.FirstReadyAt.Time
+			}
+			clusters = append(clusters, registered)
+		}
+		if row.AgentID != nil {
+			registered := &clusters[len(clusters)-1]
+			registered.AgentSources = append(registered.AgentSources, cluster.AgentSource{
+				AgentID:      *row.AgentID,
+				NodeName:     row.NodeName.String,
+				Source:       ingestservice.Source(row.Source.String),
+				AgentVersion: row.AgentVersion.String,
+				ReportedAt:   row.ReportedAt.Time,
+			})
+		}
 	}
 	return clusters, nil
 }

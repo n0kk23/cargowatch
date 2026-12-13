@@ -8,8 +8,6 @@ import (
 
 	"go.uber.org/zap"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials"
-	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 
 	"cargowatch/internal/event"
@@ -25,25 +23,17 @@ type BatchAcceptor interface {
 
 type streamServer struct {
 	ingestv1.UnimplementedIngestServer
-	acceptor BatchAcceptor
-	logger   *zap.Logger
+	acceptor     BatchAcceptor
+	recorder     ReadyRecorder
+	readyTimeout time.Duration
+	logger       *zap.Logger
 }
 
 func (s *streamServer) Stream(stream ingestv1.Ingest_StreamServer) error {
 	ctx := stream.Context()
-	peerInfo, ok := peer.FromContext(ctx)
-	if !ok {
-		return status.Error(codes.Unauthenticated, "client certificate required")
-	}
-	tlsInfo, ok := peerInfo.AuthInfo.(credentials.TLSInfo)
-	if !ok || len(tlsInfo.State.PeerCertificates) == 0 {
-		return status.Error(codes.Unauthenticated, "client certificate required")
-	}
-
-	certificate := tlsInfo.State.PeerCertificates[0]
-	agentID, err := agentIdentity(certificate)
+	certificate, agentID, err := authenticatedAgent(ctx)
 	if err != nil {
-		return status.Error(codes.Unauthenticated, "invalid agent identity")
+		return err
 	}
 
 	for {

@@ -12,8 +12,8 @@ use uuid::Uuid;
 use super::batch::Batch;
 use super::spool::Spool;
 
-const REPLAY_INTERVAL: Duration = Duration::from_secs(5);
-const MAX_REPLAY_INTERVAL: Duration = Duration::from_secs(60);
+pub(crate) const REPLAY_INTERVAL: Duration = Duration::from_secs(5);
+pub(crate) const MAX_REPLAY_INTERVAL: Duration = Duration::from_secs(60);
 
 #[derive(Debug)]
 pub(crate) struct Receipt {

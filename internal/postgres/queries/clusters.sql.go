@@ -7,24 +7,38 @@ package queries
 
 import (
 	"context"
+	"database/sql"
+	"time"
 
 	"uuid"
 )
 
 const createCluster = `-- name: CreateCluster :one
-INSERT INTO kubernetes_clusters DEFAULT VALUES
-RETURNING id, is_enabled, version, created_at, updated_at
+INSERT INTO kubernetes_clusters (name) VALUES ($1)
+RETURNING id, name, is_enabled, version, created_at, updated_at, first_ready_at
 `
 
-func (q *Queries) CreateCluster(ctx context.Context) (KubernetesCluster, error) {
-	row := q.db.QueryRowContext(ctx, createCluster)
-	var i KubernetesCluster
+type CreateClusterRow struct {
+	ID           uuid.UUID
+	Name         string
+	IsEnabled    bool
+	Version      int64
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	FirstReadyAt sql.NullTime
+}
+
+func (q *Queries) CreateCluster(ctx context.Context, name string) (CreateClusterRow, error) {
+	row := q.db.QueryRowContext(ctx, createCluster, name)
+	var i CreateClusterRow
 	err := row.Scan(
 		&i.ID,
+		&i.Name,
 		&i.IsEnabled,
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.FirstReadyAt,
 	)
 	return i, err
 }
@@ -41,26 +55,52 @@ func (q *Queries) IsClusterEnabled(ctx context.Context, id uuid.UUID) (bool, err
 }
 
 const listClusters = `-- name: ListClusters :many
-SELECT id, is_enabled, version, created_at, updated_at
-FROM kubernetes_clusters
-ORDER BY id
+SELECT cluster.id, cluster.name, cluster.is_enabled, cluster.version,
+       cluster.created_at, cluster.updated_at, cluster.first_ready_at,
+       report.agent_id, report.node_name, report.source, report.agent_version, report.reported_at
+FROM kubernetes_clusters AS cluster
+LEFT JOIN ingest_agents AS agent ON agent.cluster_id = cluster.id AND agent.is_enabled
+LEFT JOIN ingest_agent_sources AS report ON report.agent_id = agent.id
+ORDER BY cluster.id, report.agent_id, report.node_name, report.source
 `
 
-func (q *Queries) ListClusters(ctx context.Context) ([]KubernetesCluster, error) {
+type ListClustersRow struct {
+	ID           uuid.UUID
+	Name         string
+	IsEnabled    bool
+	Version      int64
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	FirstReadyAt sql.NullTime
+	AgentID      *uuid.UUID
+	NodeName     sql.NullString
+	Source       sql.NullString
+	AgentVersion sql.NullString
+	ReportedAt   sql.NullTime
+}
+
+func (q *Queries) ListClusters(ctx context.Context) ([]ListClustersRow, error) {
 	rows, err := q.db.QueryContext(ctx, listClusters)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []KubernetesCluster{}
+	items := []ListClustersRow{}
 	for rows.Next() {
-		var i KubernetesCluster
+		var i ListClustersRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.Name,
 			&i.IsEnabled,
 			&i.Version,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.FirstReadyAt,
+			&i.AgentID,
+			&i.NodeName,
+			&i.Source,
+			&i.AgentVersion,
+			&i.ReportedAt,
 		); err != nil {
 			return nil, err
 		}

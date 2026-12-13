@@ -2,13 +2,17 @@
 SELECT EXISTS(SELECT 1 FROM kubernetes_clusters WHERE id = $1 AND is_enabled) AS enabled;
 
 -- name: CreateCluster :one
-INSERT INTO kubernetes_clusters DEFAULT VALUES
-RETURNING id, is_enabled, version, created_at, updated_at;
+INSERT INTO kubernetes_clusters (name) VALUES ($1)
+RETURNING id, name, is_enabled, version, created_at, updated_at, first_ready_at;
 
 -- name: ListClusters :many
-SELECT id, is_enabled, version, created_at, updated_at
-FROM kubernetes_clusters
-ORDER BY id;
+SELECT cluster.id, cluster.name, cluster.is_enabled, cluster.version,
+       cluster.created_at, cluster.updated_at, cluster.first_ready_at,
+       report.agent_id, report.node_name, report.source, report.agent_version, report.reported_at
+FROM kubernetes_clusters AS cluster
+LEFT JOIN ingest_agents AS agent ON agent.cluster_id = cluster.id AND agent.is_enabled
+LEFT JOIN ingest_agent_sources AS report ON report.agent_id = agent.id
+ORDER BY cluster.id, report.agent_id, report.node_name, report.source;
 
 -- name: SetClusterEnabled :one
 WITH updated AS (

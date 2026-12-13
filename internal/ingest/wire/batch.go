@@ -14,21 +14,27 @@ func DecodeBatch(message *ingestv1.Batch) (service.Batch, error) {
 	if err != nil || id == uuid.Nil() || id.String() != rawID {
 		return service.Batch{}, errors.New("batch ID must be a canonical nonzero UUID")
 	}
-	var source service.Source
-	switch message.GetSource() {
-	case ingestv1.Source_SOURCE_KUBERNETES_AUDIT:
-		source = service.Audit
-	case ingestv1.Source_SOURCE_CILIUM_HUBBLE:
-		source = service.Hubble
-	case ingestv1.Source_SOURCE_TETRAGON:
-		source = service.Tetragon
-	case ingestv1.Source_SOURCE_KUBERNETES_DEPLOYMENT_CHANGE:
-		source = service.DeploymentChange
-	default:
+	source := DecodeSource(message.GetSource())
+	if source == "" {
 		return service.Batch{}, errors.New("unsupported batch source")
 	}
 
 	return service.Batch{ID: service.BatchID(id), Source: source, Payload: message.GetPayload()}, nil
+}
+
+func DecodeSource(source ingestv1.Source) service.Source {
+	switch source {
+	case ingestv1.Source_SOURCE_KUBERNETES_AUDIT:
+		return service.Audit
+	case ingestv1.Source_SOURCE_CILIUM_HUBBLE:
+		return service.Hubble
+	case ingestv1.Source_SOURCE_TETRAGON:
+		return service.Tetragon
+	case ingestv1.Source_SOURCE_KUBERNETES_DEPLOYMENT_CHANGE:
+		return service.DeploymentChange
+	default:
+		return ""
+	}
 }
 
 func DecodeAcceptedBatch(message *ingestv1.AcceptedBatch) (service.AcceptedBatch, error) {

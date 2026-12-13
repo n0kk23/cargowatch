@@ -2,14 +2,18 @@ package service
 
 import (
 	"context"
+	"strings"
 	"time"
+	"unicode"
 	"uuid"
 
 	"cargowatch/internal/cluster"
 )
 
+const maxNameBytes = 128 // bytes in a cluster display name
+
 type Store interface {
-	CreateCluster(context.Context) (cluster.Cluster, error)
+	CreateCluster(context.Context, string) (cluster.Cluster, error)
 	ListClusters(context.Context) ([]cluster.Cluster, error)
 	SetClusterEnabled(context.Context, uuid.UUID, bool, int64) error
 	IsClusterEnabled(context.Context, uuid.UUID) (bool, error)
@@ -23,10 +27,14 @@ func New(store Store) *Service {
 	return &Service{store: store}
 }
 
-func (s *Service) CreateCluster(ctx context.Context) (cluster.Cluster, error) {
+func (s *Service) CreateCluster(ctx context.Context, name string) (cluster.Cluster, error) {
+	if len(name) > maxNameBytes || strings.ContainsFunc(name, unicode.IsControl) || (name != "" && strings.TrimSpace(name) == "") {
+		return cluster.Cluster{}, cluster.ErrInvalidName
+	}
+
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	return s.store.CreateCluster(ctx)
+	return s.store.CreateCluster(ctx, strings.TrimSpace(name))
 }
 
 func (s *Service) ListClusters(ctx context.Context) ([]cluster.Cluster, error) {

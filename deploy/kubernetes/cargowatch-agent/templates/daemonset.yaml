@@ -56,6 +56,11 @@ spec:
             - --key=/etc/cargowatch/tls/tls.key
             - {{ printf "--%s-export=/var/log/%s/%s" $name $name $config.exportFilename | quote }}
             - --spool-dir=/var/lib/cargowatch-agent/spool
+          env:
+            - name: CARGOWATCH_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
           securityContext:
             # Node exports and the queue are owned by root.
             runAsUser: 0

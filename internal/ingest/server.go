@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"time"
 
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
@@ -22,6 +23,7 @@ type Config struct {
 	CertificatePath string
 	KeyPath         secret.Secret
 	ClientCAPath    string
+	ReadyTimeout    time.Duration
 }
 
 type Server struct {
@@ -29,9 +31,12 @@ type Server struct {
 	listener net.Listener
 }
 
-func Open(ctx context.Context, config Config, acceptor BatchAcceptor, logger *zap.Logger) (*Server, error) {
+func Open(ctx context.Context, config Config, acceptor BatchAcceptor, recorder ReadyRecorder, logger *zap.Logger) (*Server, error) {
 	if acceptor == nil {
 		return nil, errors.New("gRPC ingest requires a batch acceptor")
+	}
+	if recorder == nil || config.ReadyTimeout <= 0 {
+		return nil, errors.New("gRPC ingest requires a readiness recorder and timeout")
 	}
 	tlsConfig, err := loadTLS(config)
 	if err != nil {
@@ -45,8 +50,10 @@ func Open(ctx context.Context, config Config, acceptor BatchAcceptor, logger *za
 
 	grpcServer := grpc.NewServer(grpc.Creds(credentials.NewTLS(tlsConfig)), grpc.MaxRecvMsgSize(maxReceiveBytes))
 	ingestv1.RegisterIngestServer(grpcServer, &streamServer{
-		acceptor: acceptor,
-		logger:   logger,
+		acceptor:     acceptor,
+		recorder:     recorder,
+		readyTimeout: config.ReadyTimeout,
+		logger:       logger,
 	})
 	return &Server{grpc: grpcServer, listener: listener}, nil
 }

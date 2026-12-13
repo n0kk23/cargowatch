@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use clap::Parser;
 use thiserror::Error;
+use tokio::sync::Notify;
 
 use cli::{Args, Input, InputError};
 use grpc::{GrpcError, GrpcPublisher};
@@ -75,7 +76,8 @@ async fn run(mut args: Args) -> Result<(), RunError> {
     )
     .await
     .map_err(RunError::Spool)?;
-    let sender = Arc::new(Sender::new(publisher, spool));
+    let source = input.collector_source();
+    let sender = Arc::new(Sender::new(publisher.clone(), spool));
     if let Input::File(batch) = input {
         let id = tokio::time::timeout(Duration::from_secs(25), sender.send(batch)).await??;
         let receipt = sender.flush(id).await?.ok_or(RunError::MissingBatch)?;
@@ -83,23 +85,35 @@ async fn run(mut args: Args) -> Result<(), RunError> {
         return Ok(());
     }
 
+    let ready = Arc::new(Notify::new());
+    let report = source.map(|source| {
+        let ready = Arc::clone(&ready);
+        tokio::spawn(async move {
+            ready.notified().await;
+            let node_name = std::env::var("CARGOWATCH_NODE_NAME").unwrap_or_default();
+            publisher.report_ready(source, node_name).await;
+        })
+    });
     let replay_sender = Arc::clone(&sender);
     let replay = tokio::spawn(async move { replay_sender.replay_forever().await });
     let result = match input {
         Input::File(_) => Ok(()),
-        Input::Webhook(address) => webhook::serve(address, sender)
+        Input::Webhook(address) => webhook::serve(address, sender, &ready)
             .await
             .map_err(RunError::from),
-        Input::WatchDeployments(namespaces) => deployment::watch(namespaces, &sender)
+        Input::WatchDeployments(namespaces) => deployment::watch(namespaces, &sender, &ready)
             .await
             .map_err(RunError::from),
-        Input::Hubble(path) => hubble::collect(&path, &sender)
+        Input::Hubble(path) => hubble::collect(&path, &sender, &ready)
             .await
             .map_err(RunError::from),
-        Input::Tetragon(path) => tetragon::collect(&path, &sender)
+        Input::Tetragon(path) => tetragon::collect(&path, &sender, &ready)
             .await
             .map_err(RunError::from),
     };
+    if let Some(report) = report {
+        report.abort();
+    }
     replay.abort();
     result
 }

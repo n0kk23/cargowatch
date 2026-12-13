@@ -10,7 +10,7 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use crate::ingest::audit::AuditBatch;
-use crate::ingest::batch::{BatchError, MAX_PAYLOAD_BYTES};
+use crate::ingest::batch::{BatchError, MAX_PAYLOAD_BYTES, Source};
 
 #[derive(Parser)]
 #[command(about = "Collect and deliver Kubernetes events to CargoWatch")]
@@ -77,6 +77,16 @@ pub(crate) enum Input {
 }
 
 impl Input {
+    pub(crate) fn collector_source(&self) -> Option<Source> {
+        match self {
+            Self::File(_) => None,
+            Self::Webhook(_) => Some(Source::KubernetesAudit),
+            Self::WatchDeployments(_) => Some(Source::DeploymentChange),
+            Self::Tetragon(_) => Some(Source::Tetragon),
+            Self::Hubble(_) => Some(Source::Hubble),
+        }
+    }
+
     pub(crate) fn spool_name(&self) -> &'static str {
         match self {
             Self::File(_) => "audit-file",

@@ -12,7 +12,7 @@ use x509_parser::extensions::GeneralName;
 use x509_parser::pem::parse_x509_pem;
 
 use crate::ingest::batch::{Batch, Source};
-use crate::ingest::delivery::{Publisher, Receipt};
+use crate::ingest::delivery::{MAX_REPLAY_INTERVAL, Publisher, REPLAY_INTERVAL, Receipt};
 use crate::secret::Secret;
 
 #[expect(
@@ -45,9 +45,9 @@ pub(crate) enum GrpcError {
         "agent certificate must contain exactly one canonical CargoWatch agent UUID in its URI SAN"
     )]
     InvalidAgentIdentity,
-    #[error("gRPC stream failed ({0:?})")]
-    Stream(Code),
-    #[error("timed out waiting for the CargoWatch receipt")]
+    #[error("gRPC request failed ({0:?})")]
+    Request(Code),
+    #[error("timed out waiting for CargoWatch")]
     Timeout(#[from] Elapsed),
     #[error("gRPC stream closed before returning a receipt")]
     MissingReceipt,
@@ -59,7 +59,7 @@ pub(crate) enum GrpcError {
 
 impl From<Status> for GrpcError {
     fn from(status: Status) -> Self {
-        Self::Stream(status.code())
+        Self::Request(status.code())
     }
 }
 
@@ -94,6 +94,7 @@ fn agent_identity(certificate: &[u8]) -> Result<Uuid, GrpcError> {
     Ok(id)
 }
 
+#[derive(Clone)]
 pub(crate) struct GrpcPublisher {
     pub(crate) agent_id: Uuid,
     channel: Channel,
@@ -124,6 +125,26 @@ impl GrpcPublisher {
         })
     }
 
+    pub(crate) async fn report_ready(&self, source: Source, node_name: String) {
+        let request = proto::ReadyRequest {
+            agent_version: env!("CARGO_PKG_VERSION").to_owned(),
+            node_name,
+            source: proto::Source::from(source).into(),
+        };
+        let mut retry_delay = REPLAY_INTERVAL;
+        loop {
+            let mut client = IngestClient::new(self.channel.clone());
+            let error = match timeout(ATTEMPT_TIMEOUT, client.ready(request.clone())).await {
+                Ok(Ok(_)) => return,
+                Ok(Err(status)) => GrpcError::from(status),
+                Err(error) => GrpcError::from(error),
+            };
+            tracing::warn!(%error, retry_seconds = retry_delay.as_secs(), "Agent readiness report failed");
+            tokio::time::sleep(retry_delay).await;
+            retry_delay = (retry_delay * 2).min(MAX_REPLAY_INTERVAL);
+        }
+    }
+
     async fn publish_once(&self, batch: proto::Batch) -> Result<proto::Receipt, GrpcError> {
         timeout(ATTEMPT_TIMEOUT, async {
             let mut client = IngestClient::new(self.channel.clone());
@@ -148,16 +169,10 @@ impl Publisher for GrpcPublisher {
             id,
             payload,
         } = batch;
-        let source = match source {
-            Source::KubernetesAudit => proto::Source::KubernetesAudit,
-            Source::Hubble => proto::Source::CiliumHubble,
-            Source::Tetragon => proto::Source::Tetragon,
-            Source::DeploymentChange => proto::Source::KubernetesDeploymentChange,
-        };
         let receipt = self
             .publish_once(proto::Batch {
                 id: id.to_string(),
-                source: source.into(),
+                source: proto::Source::from(source).into(),
                 payload: payload.into(),
             })
             .await?;
@@ -170,6 +185,17 @@ impl Publisher for GrpcPublisher {
             batch_id,
             duplicate: receipt.duplicate,
         })
+    }
+}
+
+impl From<Source> for proto::Source {
+    fn from(source: Source) -> Self {
+        match source {
+            Source::KubernetesAudit => Self::KubernetesAudit,
+            Source::Hubble => Self::CiliumHubble,
+            Source::Tetragon => Self::Tetragon,
+            Source::DeploymentChange => Self::KubernetesDeploymentChange,
+        }
     }
 }
 

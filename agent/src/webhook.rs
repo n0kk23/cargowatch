@@ -14,6 +14,7 @@ use serde::Serialize;
 use serde_json::value::RawValue;
 use tokio::net::TcpListener;
 use tokio::signal;
+use tokio::sync::Notify;
 use tokio::time::timeout;
 
 use uuid::Uuid;
@@ -54,9 +55,11 @@ const WEBHOOK_BATCH_NAMESPACE: Uuid = Uuid::from_u128(0x07da_243f_fee8_4c89_92ae
 pub(crate) async fn serve(
     address: SocketAddr,
     sender: Arc<Sender<impl Publisher + Send + Sync + 'static>>,
+    ready: &Notify,
 ) -> io::Result<()> {
     let listener = TcpListener::bind(address).await?;
     tracing::info!(address = %listener.local_addr()?, path = AUDIT_PATH, "Audit webhook listening");
+    ready.notify_one();
     axum::serve(listener, router(sender))
         .with_graceful_shutdown(shutdown())
         .await
