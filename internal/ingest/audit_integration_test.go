@@ -36,6 +36,7 @@ import (
 	execservice "cargowatch/internal/event/exec/service"
 	"cargowatch/internal/event/flow"
 	flowservice "cargowatch/internal/event/flow/service"
+	imageservice "cargowatch/internal/event/image/service"
 	"cargowatch/internal/event/process"
 	processservice "cargowatch/internal/event/process/service"
 	"cargowatch/internal/eventstore"
@@ -193,7 +194,7 @@ func checkAuditPersistence(
 	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db), db, 0, zap.New(core))
 	processes := processservice.New(db)
 	flows := flowservice.New(db)
-	processor := NewProcessor(auditservice.New(db), kubernetes.Reader{}, deploymentservice.New(db), processes, flows, detector, zap.NewNop())
+	processor := NewProcessor(auditservice.New(db), kubernetes.Reader{}, deploymentservice.New(db), processes, flows, imageservice.New(db), detector, zap.NewNop())
 	broker, err := nats.Open(ctx, nats.Config{URL: secret.New(brokerURL)}, zap.NewNop())
 	if err != nil {
 		t.Fatal(err)

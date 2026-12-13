@@ -8,6 +8,7 @@ pub(crate) enum Source {
     Tetragon,
     Hubble,
     DeploymentChange,
+    ImageObservation,
 }
 
 #[derive(Debug, Error)]

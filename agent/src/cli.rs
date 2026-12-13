@@ -44,11 +44,11 @@ pub(crate) struct Args {
     pub(crate) spool_max_bytes: u64,
 
     /// Kubernetes Audit v1 `EventList` file
-    #[arg(long, required_unless_present_any = ["listen", "watch_deployments", "tetragon_export", "hubble_export"], conflicts_with_all = ["listen", "watch_deployments", "tetragon_export", "hubble_export"])]
+    #[arg(long, required_unless_present_any = ["listen", "watch_deployments", "tetragon_export", "hubble_export", "watch_pod_images"], conflicts_with_all = ["listen", "watch_deployments", "tetragon_export", "hubble_export", "watch_pod_images"])]
     payload: Option<PathBuf>,
 
     /// UUID to reuse when resending the same payload
-    #[arg(long, required_unless_present_any = ["listen", "watch_deployments", "tetragon_export", "hubble_export"], conflicts_with_all = ["listen", "watch_deployments", "tetragon_export", "hubble_export"])]
+    #[arg(long, required_unless_present_any = ["listen", "watch_deployments", "tetragon_export", "hubble_export", "watch_pod_images"], conflicts_with_all = ["listen", "watch_deployments", "tetragon_export", "hubble_export", "watch_pod_images"])]
     batch_id: Option<Uuid>,
 
     /// Listen address of the Kubernetes Audit HTTP webhook
@@ -66,6 +66,10 @@ pub(crate) struct Args {
     /// Follow the node's Cilium Hubble JSON export file.
     #[arg(long, value_name = "PATH", conflicts_with_all = ["listen", "watch_deployments", "tetragon_export"])]
     hubble_export: Option<PathBuf>,
+
+    /// Watch container image usage in Pod statuses for this node.
+    #[arg(long, value_name = "NODE", value_parser = clap::builder::NonEmptyStringValueParser::new(), conflicts_with_all = ["listen", "watch_deployments", "tetragon_export", "hubble_export"])]
+    watch_pod_images: Option<String>,
 }
 
 pub(crate) enum Input {
@@ -74,6 +78,7 @@ pub(crate) enum Input {
     WatchDeployments(Vec<String>),
     Tetragon(PathBuf),
     Hubble(PathBuf),
+    WatchPodImages(String),
 }
 
 impl Input {
@@ -84,6 +89,7 @@ impl Input {
             Self::WatchDeployments(_) => Some(Source::DeploymentChange),
             Self::Tetragon(_) => Some(Source::Tetragon),
             Self::Hubble(_) => Some(Source::Hubble),
+            Self::WatchPodImages(_) => Some(Source::ImageObservation),
         }
     }
 
@@ -94,6 +100,7 @@ impl Input {
             Self::WatchDeployments(_) => "deployment",
             Self::Tetragon(_) => "tetragon",
             Self::Hubble(_) => "hubble",
+            Self::WatchPodImages(_) => "image",
         }
     }
 }
@@ -115,6 +122,9 @@ impl Args {
         }
         if let Some(path) = self.hubble_export.take() {
             return Ok(Input::Hubble(path));
+        }
+        if let Some(node) = self.watch_pod_images.take() {
+            return Ok(Input::WatchPodImages(node));
         }
         if let Some(address) = self.listen {
             return Ok(Input::Webhook(address));

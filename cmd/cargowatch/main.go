@@ -31,6 +31,8 @@ func main() {
 		err = migrate(args[1:], os.Stderr)
 	case "role-binding":
 		err = roleBinding(args[1:], os.Stdout, os.Stderr)
+	case "agent":
+		err = agent(args[1:], os.Stdout, os.Stderr)
 	default:
 		err = serve(args, os.Stderr, logger)
 	}

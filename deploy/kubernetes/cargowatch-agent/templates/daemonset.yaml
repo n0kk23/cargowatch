@@ -1,5 +1,5 @@
-{{- $sources := dict "tetragon" .Values.tetragon "hubble" .Values.hubble }}
-{{- if not (or .Values.tetragon.enabled .Values.hubble.enabled) }}
+{{- $sources := dict "tetragon" .Values.tetragon "hubble" .Values.hubble "images" .Values.imageObservations }}
+{{- if not (or .Values.tetragon.enabled .Values.hubble.enabled .Values.imageObservations.enabled) }}
 {{- fail "enable at least one event source" }}
 {{- end }}
 apiVersion: apps/v1
@@ -26,6 +26,9 @@ spec:
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
       automountServiceAccountToken: false
+      {{- if .Values.imageObservations.enabled }}
+      serviceAccountName: {{ .Release.Name }}
+      {{- end }}
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -47,14 +50,18 @@ spec:
       containers:
         {{- range $name, $config := $sources }}
         {{- if $config.enabled }}
-        - name: {{ if eq $name "tetragon" }}agent{{ else }}hubble{{ end }}
+        - name: {{ if eq $name "tetragon" }}agent{{ else }}{{ $name }}{{ end }}
           image: {{ required "image must reference a CargoWatch agent image" $.Values.image | quote }}
           args:
             - {{ printf "--endpoint=%s" (required "endpoint must point to the CargoWatch gRPC service" $.Values.endpoint) | quote }}
             - --ca=/etc/cargowatch/tls/ca.crt
             - --cert=/etc/cargowatch/tls/tls.crt
             - --key=/etc/cargowatch/tls/tls.key
+            {{- if eq $name "images" }}
+            - "--watch-pod-images=$(CARGOWATCH_NODE_NAME)"
+            {{- else }}
             - {{ printf "--%s-export=/var/log/%s/%s" $name $name $config.exportFilename | quote }}
+            {{- end }}
             - --spool-dir=/var/lib/cargowatch-agent/spool
           env:
             - name: CARGOWATCH_NODE_NAME
@@ -75,9 +82,15 @@ spec:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           volumeMounts:
+            {{- if eq $name "images" }}
+            - name: kubernetes-api
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+            {{- else }}
             - name: {{ $name }}
               mountPath: /var/log/{{ $name }}
               readOnly: true
+            {{- end }}
             - name: spool
               mountPath: /var/lib/cargowatch-agent/spool
             - name: tls
@@ -87,12 +100,29 @@ spec:
         {{- end }}
       volumes:
         {{- range $name, $config := $sources }}
-        {{- if $config.enabled }}
+        {{- if and $config.enabled (ne $name "images") }}
         - name: {{ $name }}
           hostPath:
             path: {{ $config.exportDirectory | quote }}
             type: DirectoryOrCreate
         {{- end }}
+        {{- end }}
+        {{- if .Values.imageObservations.enabled }}
+        - name: kubernetes-api
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef:
+                        fieldPath: metadata.namespace
         {{- end }}
         - name: spool
           hostPath:

@@ -67,3 +67,24 @@ func (q *Queries) RecordAgentReady(ctx context.Context, arg RecordAgentReadyPara
 	}
 	return result.RowsAffected()
 }
+
+const registerAgent = `-- name: RegisterAgent :execrows
+INSERT INTO ingest_agents (id, cluster_id)
+VALUES ($1, $2)
+ON CONFLICT (id) DO UPDATE SET cluster_id = ingest_agents.cluster_id
+WHERE ingest_agents.cluster_id = EXCLUDED.cluster_id
+`
+
+type RegisterAgentParams struct {
+	AgentID   uuid.UUID
+	ClusterID uuid.UUID
+}
+
+// A retry succeeds only for the original cluster and preserves is_enabled.
+func (q *Queries) RegisterAgent(ctx context.Context, arg RegisterAgentParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, registerAgent, arg.AgentID, arg.ClusterID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}

@@ -86,6 +86,7 @@ impl Entry {
             (FORMAT_VERSION, 2) => Source::Tetragon,
             (FORMAT_VERSION, 3) => Source::DeploymentChange,
             (FORMAT_VERSION, 4) => Source::Hubble,
+            (FORMAT_VERSION, 5) => Source::ImageObservation,
             _ => return Err(invalid("unknown disk queue record format")),
         };
         let mut payload = Vec::new();
@@ -233,6 +234,7 @@ impl Queue {
             Source::Tetragon => 2,
             Source::DeploymentChange => 3,
             Source::Hubble => 4,
+            Source::ImageObservation => 5,
         };
         let header = [FORMAT_VERSION, tag];
         let checksum = checksum(batch.id, &header, &batch.payload).to_le_bytes();

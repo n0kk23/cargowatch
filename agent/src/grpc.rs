@@ -195,6 +195,7 @@ impl From<Source> for proto::Source {
             Source::Hubble => Self::CiliumHubble,
             Source::Tetragon => Self::Tetragon,
             Source::DeploymentChange => Self::KubernetesDeploymentChange,
+            Source::ImageObservation => Self::KubernetesImageObservation,
         }
     }
 }

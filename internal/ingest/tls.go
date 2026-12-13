@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
@@ -20,6 +21,24 @@ import (
 )
 
 const agentURIPrefix = "urn:cargowatch:agent:"
+
+// ReadAgentIdentity reads the first certificate in a PEM chain. The gRPC
+// handshake verifies certificate trust when the registered agent connects.
+func ReadAgentIdentity(path string) (service.AgentID, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return service.AgentID{}, fmt.Errorf("read agent certificate: %w", err)
+	}
+	block, _ := pem.Decode(data)
+	if block == nil || block.Type != "CERTIFICATE" {
+		return service.AgentID{}, errors.New("agent certificate must be PEM encoded")
+	}
+	certificate, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return service.AgentID{}, errors.New("invalid agent certificate")
+	}
+	return agentIdentity(certificate)
+}
 
 func authenticatedAgent(ctx context.Context) (*x509.Certificate, service.AgentID, error) {
 	peerInfo, ok := peer.FromContext(ctx)

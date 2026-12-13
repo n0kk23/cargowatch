@@ -31,6 +31,8 @@ const (
 	Source_SOURCE_CILIUM_HUBBLE    Source = 3
 	// A CargoWatch Deployment environment transition, with literal values omitted.
 	Source_SOURCE_KUBERNETES_DEPLOYMENT_CHANGE Source = 4
+	// A reduced Kubernetes Pod snapshot carrying container image observations.
+	Source_SOURCE_KUBERNETES_IMAGE_OBSERVATION Source = 5
 )
 
 // Enum value maps for Source.
@@ -41,6 +43,7 @@ var (
 		2: "SOURCE_TETRAGON",
 		3: "SOURCE_CILIUM_HUBBLE",
 		4: "SOURCE_KUBERNETES_DEPLOYMENT_CHANGE",
+		5: "SOURCE_KUBERNETES_IMAGE_OBSERVATION",
 	}
 	Source_value = map[string]int32{
 		"SOURCE_UNSPECIFIED":                  0,
@@ -48,6 +51,7 @@ var (
 		"SOURCE_TETRAGON":                     2,
 		"SOURCE_CILIUM_HUBBLE":                3,
 		"SOURCE_KUBERNETES_DEPLOYMENT_CHANGE": 4,
+		"SOURCE_KUBERNETES_IMAGE_OBSERVATION": 5,
 	}
 )
 
@@ -327,13 +331,14 @@ const file_agent_proto_ingest_proto_rawDesc = "" +
 	"\rAcceptedBatch\x12\x1d\n" +
 	"\n" +
 	"cluster_id\x18\x02 \x01(\tR\tclusterId\x121\n" +
-	"\x05batch\x18\x03 \x01(\v2\x1b.cargowatch.ingest.v1.BatchR\x05batchJ\x04\b\x01\x10\x02R\x0forganization_id*\x95\x01\n" +
+	"\x05batch\x18\x03 \x01(\v2\x1b.cargowatch.ingest.v1.BatchR\x05batchJ\x04\b\x01\x10\x02R\x0forganization_id*\xbe\x01\n" +
 	"\x06Source\x12\x16\n" +
 	"\x12SOURCE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17SOURCE_KUBERNETES_AUDIT\x10\x01\x12\x13\n" +
 	"\x0fSOURCE_TETRAGON\x10\x02\x12\x18\n" +
 	"\x14SOURCE_CILIUM_HUBBLE\x10\x03\x12'\n" +
-	"#SOURCE_KUBERNETES_DEPLOYMENT_CHANGE\x10\x042\x97\x01\n" +
+	"#SOURCE_KUBERNETES_DEPLOYMENT_CHANGE\x10\x04\x12'\n" +
+	"#SOURCE_KUBERNETES_IMAGE_OBSERVATION\x10\x052\x97\x01\n" +
 	"\x06Ingest\x12C\n" +
 	"\x05Ready\x12\".cargowatch.ingest.v1.ReadyRequest\x1a\x16.google.protobuf.Empty\x12H\n" +
 	"\x06Stream\x12\x1b.cargowatch.ingest.v1.Batch\x1a\x1d.cargowatch.ingest.v1.Receipt(\x010\x01B(Z&cargowatch/internal/ingest/v1;ingestv1b\x06proto3"

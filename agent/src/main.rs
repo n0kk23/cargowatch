@@ -2,6 +2,7 @@ mod cli;
 mod deployment;
 mod grpc;
 mod hubble;
+mod image;
 mod ingest;
 mod secret;
 mod tetragon;
@@ -42,6 +43,8 @@ enum RunError {
     Webhook(#[from] io::Error),
     #[error(transparent)]
     Deployment(#[from] deployment::WatchError),
+    #[error(transparent)]
+    Image(#[from] image::WatchError),
     #[error(transparent)]
     Export(#[from] ingest::export::CollectError),
 }
@@ -105,6 +108,9 @@ async fn run(mut args: Args) -> Result<(), RunError> {
             .await
             .map_err(RunError::from),
         Input::Hubble(path) => hubble::collect(&path, &sender, &ready)
+            .await
+            .map_err(RunError::from),
+        Input::WatchPodImages(node) => image::watch(&node, &sender, &ready)
             .await
             .map_err(RunError::from),
         Input::Tetragon(path) => tetragon::collect(&path, &sender, &ready)

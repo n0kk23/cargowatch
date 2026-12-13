@@ -19,6 +19,7 @@ const (
 	Hubble           Source = "hubble"
 	Tetragon         Source = "tetragon"
 	DeploymentChange Source = "deployment"
+	ImageObservation Source = "image"
 )
 
 type BatchID uuid.UUID
@@ -43,7 +44,9 @@ func (b Batch) Validate() error {
 	if b.ID == (BatchID{}) {
 		return fmt.Errorf("%w: empty batch ID", event.ErrInvalidPayload)
 	}
-	if b.Source != Audit && b.Source != Tetragon && b.Source != Hubble && b.Source != DeploymentChange {
+	switch b.Source {
+	case Audit, Tetragon, Hubble, DeploymentChange, ImageObservation:
+	default:
 		return fmt.Errorf("%w: unsupported batch source", event.ErrInvalidPayload)
 	}
 	if len(b.Payload) == 0 {

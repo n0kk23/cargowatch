@@ -16,6 +16,8 @@ import (
 	"cargowatch/internal/event/deployment"
 	"cargowatch/internal/event/flow"
 	"cargowatch/internal/event/flow/hubble"
+	"cargowatch/internal/event/image"
+	"cargowatch/internal/event/image/observation"
 	"cargowatch/internal/event/process"
 	"cargowatch/internal/event/process/tetragon"
 	"cargowatch/internal/ingest/service"
@@ -37,6 +39,10 @@ type FlowIngester interface {
 	Ingest(context.Context, uuid.UUID, []flow.Observation) error
 }
 
+type ImageIngester interface {
+	Ingest(context.Context, uuid.UUID, []image.Event) error
+}
+
 type Detector interface {
 	DetectAudit(context.Context, uuid.UUID, []audit.Event) error
 	DetectProcess(context.Context, uuid.UUID, []process.Event) error
@@ -49,17 +55,19 @@ type Processor struct {
 	deployments DeploymentIngester
 	processes   ProcessIngester
 	flows       FlowIngester
+	images      ImageIngester
 	detector    Detector
 	logger      *zap.Logger
 }
 
-func NewProcessor(audit AuditIngester, auditReader kubernetes.Reader, deployments DeploymentIngester, processes ProcessIngester, flows FlowIngester, detector Detector, logger *zap.Logger) *Processor {
+func NewProcessor(audit AuditIngester, auditReader kubernetes.Reader, deployments DeploymentIngester, processes ProcessIngester, flows FlowIngester, images ImageIngester, detector Detector, logger *zap.Logger) *Processor {
 	return &Processor{
 		audit:       audit,
 		auditReader: auditReader,
 		deployments: deployments,
 		processes:   processes,
 		flows:       flows,
+		images:      images,
 		detector:    detector,
 		logger:      logger,
 	}
@@ -125,6 +133,16 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 			return event.ErrInvalidPayload
 		}
 		return p.deployments.Ingest(ctx, accepted.ClusterID, change)
+	case service.ImageObservation:
+		snapshot, err := observation.Read(payload)
+		if err != nil {
+			return event.ErrInvalidPayload
+		}
+		records, err := snapshot.Normalize()
+		if err != nil {
+			return event.ErrInvalidPayload
+		}
+		return p.images.Ingest(ctx, accepted.ClusterID, records)
 	default:
 		return event.ErrInvalidPayload
 	}
