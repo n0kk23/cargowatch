@@ -25,7 +25,6 @@ const (
 )
 
 type ConsumerConfig struct {
-	Addresses     []string
 	RetryDelay    time.Duration
 	RecordTimeout time.Duration
 }
@@ -36,21 +35,20 @@ type Consumer struct {
 	recordTimeout time.Duration
 }
 
-func OpenConsumer(ctx context.Context, config ConsumerConfig) (*Consumer, error) {
-	conn, err := kgo.NewClient(
-		kgo.SeedBrokers(config.Addresses...),
+func OpenConsumer(ctx context.Context, connection Connection, config ConsumerConfig) (*Consumer, error) {
+	conn, err := connection.newClient(
 		kgo.ConsumerGroup(group),
 		kgo.ConsumeTopics(ingestTopic),
 		kgo.DisableAutoCommit(),
 		kgo.BlockRebalanceOnPoll(),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("failed to open kafka conn: %w", err)
+		return nil, err
 	}
 
 	if err := conn.Ping(ctx); err != nil {
 		conn.Close()
-		return nil, fmt.Errorf("failed to ping kafka conn: %w", err)
+		return nil, fmt.Errorf("connect Kafka consumer: %w", safeKafkaError(err))
 	}
 
 	return &Consumer{
@@ -112,7 +110,7 @@ func (c *Consumer) Run(ctx context.Context, process func(context.Context, servic
 			return nil
 		}
 		if err := fetches.Err(); err != nil {
-			return fmt.Errorf("poll Kafka record: %w", err)
+			return fmt.Errorf("poll Kafka record: %w", safeKafkaError(err))
 		}
 	}
 	return nil
@@ -123,7 +121,7 @@ func (c *Consumer) handle(ctx context.Context, record *kgo.Record, process func(
 		err := c.processRecord(ctx, record, process)
 		if err == nil {
 			if err := c.conn.CommitRecords(ctx, record); err != nil {
-				return fmt.Errorf("commit Kafka offset: %w", err)
+				return fmt.Errorf("commit Kafka offset: %w", safeKafkaError(err))
 			}
 			return nil
 		}
@@ -164,5 +162,8 @@ func (c *Consumer) processRecord(ctx context.Context, record *kgo.Record, proces
 			{Key: "original-topic", Value: []byte(record.Topic)},
 		},
 	}
-	return c.conn.ProduceSync(ctx, rejected).FirstErr()
+	if err := c.conn.ProduceSync(ctx, rejected).FirstErr(); err != nil {
+		return fmt.Errorf("publish to Kafka quarantine: %w", safeKafkaError(err))
+	}
+	return nil
 }

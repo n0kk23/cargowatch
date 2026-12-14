@@ -18,11 +18,20 @@ import (
 	"cargowatch/internal/testpayload"
 )
 
+const (
+	kafkaTestImage   = "docker.io/confluentinc/confluent-local:8.1.1"
+	kafkaTestTimeout = 90 * time.Second
+)
+
 func TestKafkaDelivery(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), kafkaTestTimeout)
 	defer cancel()
 	address := startKafka(t, ctx)
-	broker, err := Open(ctx, address)
+	connection, err := PrepareConnection(ConnectionConfig{Addresses: []string{address}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	broker, err := Open(ctx, connection)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,14 +60,14 @@ func TestKafkaDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reopened, err := Open(ctx, address)
+	reopened, err := Open(ctx, connection)
 	if err != nil {
 		t.Fatal(err)
 	}
 	reopened.Close()
 
-	config := ConsumerConfig{Addresses: []string{address}, RecordTimeout: time.Second}
-	consumer, err := OpenConsumer(ctx, config)
+	config := ConsumerConfig{RecordTimeout: time.Second}
+	consumer, err := OpenConsumer(ctx, connection, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +101,7 @@ func TestKafkaDelivery(t *testing.T) {
 		t.Fatalf("consume: attempts=%d, err=%v, context=%v", attempts, err, ctx.Err())
 	}
 
-	resumed, err := OpenConsumer(ctx, config)
+	resumed, err := OpenConsumer(ctx, connection, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +145,7 @@ func startKafka(t *testing.T, ctx context.Context) string {
 	t.Helper()
 	// The Kafka module configures advertised listeners for the mapped host port
 	// using the Confluent image. Confluent 8.1 is based on Apache Kafka 4.1.
-	container, err := testkafka.Run(ctx, "docker.io/confluentinc/confluent-local:8.1.1",
+	container, err := testkafka.Run(ctx, kafkaTestImage,
 		testcontainers.WithEnv(map[string]string{
 			"KAFKA_AUTO_CREATE_TOPICS_ENABLE": "false",
 			"KAFKA_NUM_PARTITIONS":            "1",

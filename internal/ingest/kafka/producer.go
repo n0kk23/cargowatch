@@ -15,13 +15,10 @@ type Broker struct {
 	conn *kgo.Client
 }
 
-func Open(ctx context.Context, addr ...string) (*Broker, error) {
-	conn, err := kgo.NewClient(
-		kgo.SeedBrokers(addr...),
-		kgo.RequiredAcks(kgo.AllISRAcks()),
-	)
+func Open(ctx context.Context, connection Connection) (*Broker, error) {
+	conn, err := connection.newClient(kgo.RequiredAcks(kgo.AllISRAcks()))
 	if err != nil {
-		return nil, fmt.Errorf("failed to create kafka conn: %w", err)
+		return nil, err
 	}
 
 	if err := prepareTopics(ctx, conn); err != nil {
@@ -47,7 +44,7 @@ func (b *Broker) Publish(ctx context.Context, batch service.AcceptedBatch) (bool
 	}
 
 	if err := b.conn.ProduceSync(ctx, record).FirstErr(); err != nil {
-		return false, fmt.Errorf("failed to publish to kafka: %w", err)
+		return false, fmt.Errorf("publish to Kafka: %w", safeKafkaError(err))
 	}
 
 	return false, nil

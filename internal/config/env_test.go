@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/caarlos0/env/v11"
+
+	"cargowatch/internal/ingest/kafka"
 )
 
 func TestBrokerEnvDistinguishesUnsetFromZeroReconnects(t *testing.T) {
@@ -71,6 +73,41 @@ func TestBrokerEnvSelectsKafkaWithMultipleBootstrapAddresses(t *testing.T) {
 	addresses := broker.Kafka.Addresses
 	if !slices.Equal(addresses, []string{"broker-a.example.test:9092", "broker-b.example.test:9092"}) {
 		t.Fatalf("unexpected Kafka bootstrap addresses: %v", addresses)
+	}
+}
+
+func TestKafkaSecurityEnv(t *testing.T) {
+	const username, password = "kafka-probe", "probe-password"
+	options := env.Options{Environment: map[string]string{
+		"CARGOWATCH_BROKER_URL":           "broker.example.test:9093",
+		"CARGOWATCH_KAFKA_TLS_ENABLED":    "true",
+		"CARGOWATCH_KAFKA_TLS_CA_FILE":    "/etc/kafka/ca.pem",
+		"CARGOWATCH_KAFKA_SASL_MECHANISM": "SCRAM-SHA-512",
+		"CARGOWATCH_KAFKA_SASL_USERNAME":  username,
+		"CARGOWATCH_KAFKA_SASL_PASSWORD":  password,
+	}}
+	settings, err := parseEnv[brokerEnv](options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broker, err := settings.config(Kafka)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := broker.Kafka
+	if !config.TLSEnabled || config.CAFile != options.Environment["CARGOWATCH_KAFKA_TLS_CA_FILE"] ||
+		config.SASLMechanism != kafka.SCRAM512 || config.Username.Reveal() != username || config.Password.Reveal() != password {
+		t.Fatal("Kafka TLS and SASL options were lost during environment loading")
+	}
+
+	settings.KafkaTLSEnabled = false
+	if _, err := settings.config(Kafka); err == nil || !strings.Contains(err.Error(), "CARGOWATCH_KAFKA_TLS_ENABLED") {
+		t.Fatalf("expected SASL without TLS to be rejected, got %v", err)
+	}
+	settings.KafkaTLSEnabled = true
+	settings.KafkaSASLPassword = envSecret{}
+	if _, err := settings.config(Kafka); err == nil || !strings.Contains(err.Error(), "CARGOWATCH_KAFKA_SASL_PASSWORD") {
+		t.Fatalf("expected incomplete SASL credentials to be rejected, got %v", err)
 	}
 }
 

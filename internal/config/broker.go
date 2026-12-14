@@ -34,12 +34,18 @@ type brokerEnv struct {
 	MaxReconnects      *int             `env:"CARGOWATCH_BROKER_MAX_RECONNECTS"`
 	RetryDelay         positiveDuration `env:"CARGOWATCH_BROKER_RETRY_DELAY"`
 	KafkaRecordTimeout positiveDuration `env:"CARGOWATCH_KAFKA_RECORD_TIMEOUT"`
+	KafkaTLSEnabled    bool             `env:"CARGOWATCH_KAFKA_TLS_ENABLED"`
+	KafkaTLSCAFile     string           `env:"CARGOWATCH_KAFKA_TLS_CA_FILE"`
+	KafkaSASLMechanism string           `env:"CARGOWATCH_KAFKA_SASL_MECHANISM"`
+	KafkaSASLUsername  envSecret        `env:"CARGOWATCH_KAFKA_SASL_USERNAME"`
+	KafkaSASLPassword  envSecret        `env:"CARGOWATCH_KAFKA_SASL_PASSWORD"`
 }
 
 type Broker struct {
 	Type                BrokerType
 	NATS                nats.Config
-	Kafka               kafka.ConsumerConfig
+	Kafka               kafka.ConnectionConfig
+	KafkaConsumer       kafka.ConsumerConfig
 	KafkaStartupTimeout time.Duration
 }
 
@@ -66,11 +72,22 @@ func (cfg brokerEnv) config(kind BrokerType) (Broker, error) {
 		if err != nil {
 			return Broker{}, err
 		}
+		connection := kafka.ConnectionConfig{
+			Addresses:     addresses,
+			TLSEnabled:    cfg.KafkaTLSEnabled,
+			CAFile:        cfg.KafkaTLSCAFile,
+			SASLMechanism: kafka.SASLMechanism(cfg.KafkaSASLMechanism),
+			Username:      cfg.KafkaSASLUsername.Secret,
+			Password:      cfg.KafkaSASLPassword.Secret,
+		}
+		if err := connection.Validate(); err != nil {
+			return Broker{}, err
+		}
 		timeout := cmp.Or(time.Duration(cfg.ConnectTimeout), defaultKafkaStartupTimeout)
 		return Broker{
-			Type: Kafka,
-			Kafka: kafka.ConsumerConfig{
-				Addresses:     addresses,
+			Type:  Kafka,
+			Kafka: connection,
+			KafkaConsumer: kafka.ConsumerConfig{
 				RetryDelay:    time.Duration(cfg.RetryDelay),
 				RecordTimeout: time.Duration(cfg.KafkaRecordTimeout),
 			},

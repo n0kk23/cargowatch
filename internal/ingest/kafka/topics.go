@@ -24,14 +24,14 @@ func describeTopics(ctx context.Context, conn *kgo.Client) ([]kmsg.MetadataRespo
 	}
 	response, err := request.RequestWith(ctx, conn)
 	if err != nil {
-		return nil, fmt.Errorf("describe Kafka topics: %w", err)
+		return nil, fmt.Errorf("describe Kafka topics: %w", safeKafkaError(err))
 	}
 	if len(response.Topics) != len(request.Topics) {
 		return nil, errors.New("incomplete Kafka topic metadata")
 	}
 	for _, topic := range response.Topics {
-		if topic.Topic == nil {
-			return nil, errors.New("Kafka topic metadata missing name")
+		if topic.Topic == nil || (*topic.Topic != ingestTopic && *topic.Topic != quarantineTopic) {
+			return nil, errors.New("unexpected Kafka topic metadata")
 		}
 	}
 	return response.Topics, nil
@@ -63,7 +63,7 @@ func prepareTopics(ctx context.Context, conn *kgo.Client) error {
 
 	response, err := request.RequestWith(ctx, conn)
 	if err != nil {
-		return fmt.Errorf("create Kafka topics: %w", err)
+		return fmt.Errorf("create Kafka topics: %w", safeKafkaError(err))
 	}
 	if len(response.Topics) != len(request.Topics) {
 		return errors.New("incomplete Kafka topic creation response")
@@ -71,7 +71,7 @@ func prepareTopics(ctx context.Context, conn *kgo.Client) error {
 	for _, topic := range response.Topics {
 		// Another instance can create the topic between Metadata and CreateTopics.
 		if err := kerr.ErrorForCode(topic.ErrorCode); err != nil && err != kerr.TopicAlreadyExists {
-			return fmt.Errorf("create Kafka topic %q: %w", topic.Topic, err)
+			return fmt.Errorf("create Kafka topic: %w", err)
 		}
 	}
 	return nil
