@@ -42,6 +42,18 @@ func (q *Queries) AlertExists(ctx context.Context, arg AlertExistsParams) (uint6
 	return found, err
 }
 
+const checkDetectionAlerts = `-- name: CheckDetectionAlerts :one
+SELECT count() AS row_count
+FROM (SELECT cluster_id, namespace, sequence FROM cargowatch_detection_alerts LIMIT 0);
+`
+
+func (q *Queries) CheckDetectionAlerts(ctx context.Context) (uint64, error) {
+	row := q.db.QueryRowContext(ctx, checkDetectionAlerts)
+	var row_count uint64
+	err := row.Scan(&row_count)
+	return row_count, err
+}
+
 const insertLegacyDetectionAlert = `-- name: InsertLegacyDetectionAlert :exec
 INSERT INTO cargowatch_detection_alerts (cluster_id, event_time_us, source, rule_id, event_key)
 VALUES ({arg_cluster:String}, {arg_time:Int64}, {arg_source:String}, {arg_rule:String}, {arg_key:String});

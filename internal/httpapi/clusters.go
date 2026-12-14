@@ -12,9 +12,6 @@ import (
 )
 
 func registerClusterRoutes(router chi.Router, config Config) {
-	if config.RegistryAuth != nil {
-		router = router.With(config.RegistryAuth.ProtectRegistry)
-	}
 	var visible func(context.Context, uuid.UUID) bool
 	admin, update := router, router
 	if config.Accounts != nil {

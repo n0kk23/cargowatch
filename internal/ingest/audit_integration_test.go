@@ -28,6 +28,7 @@ import (
 	"sigs.k8s.io/randfill"
 
 	"cargowatch/internal/detection"
+	"cargowatch/internal/event"
 	"cargowatch/internal/event/alert"
 	alertservice "cargowatch/internal/event/alert/service"
 	"cargowatch/internal/event/audit"
@@ -199,10 +200,10 @@ func checkAuditPersistence(
 	}
 	core, logs := observer.New(zap.WarnLevel)
 	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db), db, 0, zap.New(core))
-	processes := processservice.New(db)
-	flows := flowservice.New(db)
+	processes := processservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout})
+	flows := flowservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout})
 	podSecurity := podsecurityservice.New(db, 5*time.Second)
-	processor := NewProcessor(auditservice.New(db), kubernetes.Reader{}, deploymentservice.New(db), processes, flows, imageservice.New(db), podSecurity, detector, zap.NewNop())
+	processor := NewProcessor(auditservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}), kubernetes.Reader{}, deploymentservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}), processes, flows, imageservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}), podSecurity, detector, zap.NewNop())
 	broker, err := nats.Open(ctx, nats.Config{URL: secret.New(brokerURL)}, zap.NewNop())
 	if err != nil {
 		t.Fatal(err)
@@ -342,8 +343,8 @@ func checkAuditPersistence(
 	}
 
 	handler := httpapi.New(httpapi.Config{
-		Alerts:      alertservice.New(db, nil, 0),
-		Audit:       auditservice.New(db),
+		Alerts:      alertservice.New(db, nil, 0, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultAlertStatusTimeout}),
+		Audit:       auditservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}),
 		Runtime:     processes,
 		Flows:       flows,
 		PodSecurity: podSecurity,
@@ -387,6 +388,15 @@ func checkAuditPersistence(
 	if _, err := alertDB.ExecContext(ctx, "RENAME TABLE cargowatch_detection_alerts TO offline_detection_alerts"); err != nil {
 		t.Fatal(err)
 	}
+	checkAlertsReadiness := func(want int) {
+		t.Helper()
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequestWithContext(ctx, http.MethodGet, "/readyz", nil))
+		if response.Code != want {
+			t.Fatalf("readiness = %d, want %d, body = %s", response.Code, want, response.Body)
+		}
+	}
+	checkAlertsReadiness(http.StatusServiceUnavailable)
 	const failedAlertAuditID = "audit-with-unavailable-alerts"
 	at := time.Date(2026, time.December, 12, 12, 0, 0, 0, time.UTC)
 	failedAlert := &ingestv1.Batch{
@@ -399,7 +409,7 @@ func checkAuditPersistence(
 		return logs.FilterMessage("Detection alerts could not be stored").Len() > 0
 	})
 	waitForStreamMessages(t, ctx, stream, 1)
-	audits := auditservice.New(db)
+	audits := auditservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout})
 	page, err := audits.List(ctx, audit.Query{ClusterID: first.cluster.String(), Limit: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -410,6 +420,7 @@ func checkAuditPersistence(
 	if _, err := alertDB.ExecContext(ctx, "RENAME TABLE offline_detection_alerts TO cargowatch_detection_alerts"); err != nil {
 		t.Fatal(err)
 	}
+	checkAlertsReadiness(http.StatusOK)
 	waitForStreamMessages(t, ctx, stream, 0)
 
 	// The agent sent the batch once. JetStream retried it after the alert table recovered.

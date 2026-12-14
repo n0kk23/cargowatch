@@ -8,6 +8,7 @@ import (
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
 	"sigs.k8s.io/randfill"
 
+	"cargowatch/internal/event"
 	"cargowatch/internal/event/audit"
 	"cargowatch/internal/event/exec"
 	"cargowatch/internal/event/flow"
@@ -77,7 +78,7 @@ func TestFindMarksCompetingRequestsAmbiguous(t *testing.T) {
 		competing:  true,
 	}
 
-	result, err := New(store, 1).Find(t.Context(), "cluster", "request", "")
+	result, err := New(store, 1, event.DefaultReadTimeout).Find(t.Context(), "cluster", "request", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -34,6 +34,7 @@ const (
 )
 
 type Consumer struct {
+	resources      resources
 	client         jetstream.JetStream
 	stream         jetstream.Stream
 	consumer       jetstream.Consumer
@@ -45,13 +46,13 @@ func (p *Broker) OpenConsumer(ctx context.Context) (*Consumer, error) {
 	ctx, cancel := context.WithTimeout(ctx, p.requestTimeout)
 	defer cancel()
 
-	stream, err := p.client.Stream(ctx, streamName)
+	stream, err := p.client.Stream(ctx, p.resources.stream)
 	if err != nil {
 		return nil, fmt.Errorf("open ingest stream: %w", secret.RedactError(err))
 	}
 	_, err = p.client.CreateStream(ctx, jetstream.StreamConfig{
-		Name:              quarantineStream,
-		Subjects:          []string{quarantineSubject + ".*"},
+		Name:              p.resources.quarantineStream,
+		Subjects:          []string{p.resources.quarantineSubject + ".*"},
 		Storage:           jetstream.FileStorage,
 		Discard:           jetstream.DiscardOld,
 		MaxMsgsPerSubject: quarantineCopiesPerBatch,
@@ -67,6 +68,7 @@ func (p *Broker) OpenConsumer(ctx context.Context) (*Consumer, error) {
 	}
 
 	return &Consumer{
+		resources:      p.resources,
 		client:         p.client,
 		stream:         stream,
 		consumer:       consumer,
@@ -113,7 +115,7 @@ func (c *Consumer) Check(ctx context.Context) error {
 	if _, err := c.consumer.Info(ctx); err != nil {
 		return err
 	}
-	_, err := c.client.Stream(ctx, quarantineStream)
+	_, err := c.client.Stream(ctx, c.resources.quarantineStream)
 	return err
 }
 
@@ -190,11 +192,11 @@ func (c *Consumer) process(ctx context.Context, msg jetstream.Msg, process func(
 
 func (c *Consumer) quarantine(ctx context.Context, msg jetstream.Msg, sequence uint64, reason string) error {
 	sequenceID := strconv.FormatUint(sequence, 10)
-	rejected := natsgo.NewMsg(quarantineSubject + "." + sequenceID)
+	rejected := natsgo.NewMsg(c.resources.quarantineSubject + "." + sequenceID)
 	rejected.Data = msg.Data()
 	rejected.Header.Set("CargoWatch-Rejection", reason)
 	rejected.Header.Set("CargoWatch-Original-Subject", msg.Subject())
-	id := streamName + "." + sequenceID
-	_, err := c.client.PublishMsg(ctx, rejected, jetstream.WithMsgID(id), jetstream.WithExpectStream(quarantineStream))
+	id := c.resources.stream + "." + sequenceID
+	_, err := c.client.PublishMsg(ctx, rejected, jetstream.WithMsgID(id), jetstream.WithExpectStream(c.resources.quarantineStream))
 	return err
 }

@@ -20,11 +20,9 @@ import (
 )
 
 func registerEventRoutes(router chi.Router, config Config) {
-	read, write := router, router
-	if config.Accounts != nil {
-		read = read.With(requireNamespaceRead)
-		write = write.With(requireClusterRead)
-	}
+	authorize := config.Accounts != nil
+	read := router.With(requireEventScope(authorize, true))
+	write := router.With(requireEventScope(authorize, false))
 	read.Get("/alerts", alerthandler.List(config.Alerts))
 	if config.AlertStatuses != nil {
 		var actor alerthandler.StatusActor

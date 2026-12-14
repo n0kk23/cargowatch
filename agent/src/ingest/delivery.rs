@@ -95,6 +95,31 @@ impl<P: Publisher> Sender<P> {
         Ok(None)
     }
 
+    pub(crate) async fn import(
+        &self,
+        batch: Batch,
+    ) -> Result<Option<Receipt>, DeliveryError<P::Error>> {
+        let id = batch.id;
+        let batch = Arc::new(batch);
+        loop {
+            match self.spool.append(Arc::clone(&batch)).await {
+                Ok(()) => return self.flush(id).await,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded
+                    ) =>
+                {
+                    // A one-shot import owns the queue and has no background replay worker.
+                    if self.deliver_next().await?.is_none() {
+                        return Err(error.into());
+                    }
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+
     async fn deliver_next(&self) -> Result<Option<Receipt>, DeliveryError<P::Error>> {
         let Some(batch) = self.spool.front().await? else {
             return Ok(None);
@@ -150,15 +175,79 @@ impl<P: Publisher> Sender<P> {
 mod tests {
     use std::convert::Infallible;
     use std::future::ready;
+    use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use tokio::time::timeout;
 
     use super::*;
     use crate::ingest::audit::AuditBatch;
+    use crate::ingest::batch::MAX_PAYLOAD_BYTES;
     use crate::ingest::spool::TEST_SPOOL_LIMIT_BYTES;
 
     struct PublisherStub(Uuid);
+
+    #[derive(Default)]
+    struct RecordingPublisher(Mutex<Vec<Uuid>>);
+
+    impl Publisher for RecordingPublisher {
+        type Error = io::Error;
+
+        fn publish(
+            &self,
+            batch: Batch,
+        ) -> impl Future<Output = Result<Receipt, Self::Error>> + Send {
+            ready(
+                self.0
+                    .lock()
+                    .map_err(|_| io::Error::other("recording lock poisoned"))
+                    .map(|mut ids| {
+                        ids.push(batch.id);
+                        Receipt {
+                            batch_id: batch.id,
+                            duplicate: false,
+                        }
+                    }),
+            )
+        }
+    }
+
+    #[tokio::test]
+    async fn test_one_shot_import_drains_a_full_spool() -> Result<(), Box<dyn StdError>> {
+        // Room for one maximum-sized payload and its header, in bytes.
+        const SINGLE_BATCH_QUEUE_BYTES: u64 = MAX_PAYLOAD_BYTES as u64 + 64;
+        let directory = tempfile::tempdir()?;
+        let sender = Sender::new(
+            RecordingPublisher::default(),
+            Spool::open(
+                directory.path().join("spool"),
+                SINGLE_BATCH_QUEUE_BYTES,
+                "test".into(),
+            )
+            .await?,
+        );
+        let older = Uuid::from_u128(1);
+        let newer = Uuid::from_u128(2);
+        let payload = vec![b'a'; MAX_PAYLOAD_BYTES];
+        sender
+            .send(AuditBatch::new(older, payload.clone())?)
+            .await?;
+        let receipt = sender
+            .import(AuditBatch::new(newer, payload)?.into())
+            .await?
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        assert_eq!(receipt.batch_id, newer);
+        assert_eq!(
+            sender
+                .publisher
+                .0
+                .into_inner()
+                .map_err(|_| io::Error::other("recording lock poisoned"))?,
+            [older, newer],
+        );
+        assert!(sender.spool.front().await?.is_none());
+        Ok(())
+    }
 
     impl Publisher for PublisherStub {
         type Error = Infallible;

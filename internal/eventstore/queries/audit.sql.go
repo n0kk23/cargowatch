@@ -72,7 +72,7 @@ func (q *Queries) FindAuditEvents(ctx context.Context, arg FindAuditEventsParams
 const listEvents = `-- name: ListEvents :many
 SELECT payload
 FROM cargowatch_cluster_audit_events FINAL
-WHERE ({filter_cluster:String} = '' OR cluster_id = {filter_cluster:String})
+WHERE cluster_id = {filter_cluster:String}
   AND ({filter_actor:String} = '' OR actor = {filter_actor:String})
   AND ({filter_namespace:String} = '' OR namespace = {filter_namespace:String})
   AND ({filter_outcome:String} = '' OR outcome = {filter_outcome:String})

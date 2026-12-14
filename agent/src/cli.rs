@@ -13,6 +13,7 @@ use crate::ingest::audit::AuditBatch;
 use crate::ingest::batch::{BatchError, MAX_PAYLOAD_BYTES, Source};
 
 const DEFAULT_REPORT_INTERVAL_SECONDS: i32 = 300;
+const DEFAULT_IMPORT_TIMEOUT_SECONDS: u64 = 25;
 
 #[derive(Parser)]
 #[command(about = "Collect and deliver Kubernetes events to CargoWatch")]
@@ -48,6 +49,10 @@ pub(crate) struct Args {
     /// Seconds between collector readiness reports
     #[arg(long, env = "CARGOWATCH_AGENT_REPORT_INTERVAL_SECONDS", default_value_t = DEFAULT_REPORT_INTERVAL_SECONDS, value_parser = clap::value_parser!(i32).range(1..))]
     pub(crate) report_interval_seconds: i32,
+
+    /// Time budget in seconds for a one-shot Audit import, including replay.
+    #[arg(long, env = "CARGOWATCH_AUDIT_IMPORT_TIMEOUT_SECONDS", default_value_t = DEFAULT_IMPORT_TIMEOUT_SECONDS, value_parser = clap::value_parser!(u64).range(1..))]
+    pub(crate) import_timeout_seconds: u64,
 
     /// Kubernetes Audit v1 `EventList` file
     #[arg(long, required_unless_present_any = ["listen", "watch_deployments", "tetragon_export", "hubble_export", "watch_pod_images", "watch_pod_security"], conflicts_with_all = ["listen", "watch_deployments", "tetragon_export", "hubble_export", "watch_pod_images", "watch_pod_security"])]

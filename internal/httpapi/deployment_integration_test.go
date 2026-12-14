@@ -57,7 +57,8 @@ func checkDeploymentChanges(t *testing.T, svc *deploymentservice.Service) {
 	}
 
 	handler := New(Config{
-		Deployments: svc,
+		Deployments:     svc,
+		HTTPImportToken: testImportToken,
 		IsClusterEnabled: func(_ context.Context, id uuid.UUID) (bool, error) {
 			return id.String() == clusterID || id.String() == foreignID, nil
 		},
@@ -66,7 +67,7 @@ func checkDeploymentChanges(t *testing.T, svc *deploymentservice.Service) {
 		t.Helper()
 
 		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/ingest/"+cluster+"/deployment-changes", bytes.NewReader(payload)))
+		handler.ServeHTTP(w, newImportRequest("/v1/ingest/"+cluster+"/deployment-changes", bytes.NewReader(payload)))
 		if w.Code != status {
 			t.Fatalf("POST deployment change = %d, want %d, body = %s", w.Code, status, w.Body)
 		}

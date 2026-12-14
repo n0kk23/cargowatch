@@ -29,7 +29,7 @@ func verifyExecCorrelation(t *testing.T, handler http.Handler, db *eventstore.Cl
 	t.Helper()
 	send := func(path, payload string) {
 		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, path, strings.NewReader(payload)))
+		handler.ServeHTTP(response, newImportRequest(path, strings.NewReader(payload)))
 		if response.Code != http.StatusNoContent {
 			t.Fatalf("ingest %s: status = %d, body = %q", path, response.Code, response.Body)
 		}

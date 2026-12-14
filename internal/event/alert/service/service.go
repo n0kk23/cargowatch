@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
-	"time"
 	"uuid"
 
 	"cargowatch/internal/detection"
@@ -33,14 +32,20 @@ type Service struct {
 	store           Store
 	statuses        StatusStore
 	statusScanLimit int
+	timeouts        event.StoreTimeouts
 }
 
-func New(store Store, statuses StatusStore, statusScanLimit int) *Service {
-	return &Service{store: store, statuses: statuses, statusScanLimit: statusScanLimit}
+func New(store Store, statuses StatusStore, statusScanLimit int, timeouts event.StoreTimeouts) *Service {
+	return &Service{
+		store:           store,
+		statuses:        statuses,
+		statusScanLimit: statusScanLimit,
+		timeouts:        timeouts,
+	}
 }
 
 func (s *Service) List(ctx context.Context, query alert.Query) (event.Page[alert.Event, alert.Key], error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, s.timeouts.Read)
 	defer cancel()
 
 	limit := query.Limit

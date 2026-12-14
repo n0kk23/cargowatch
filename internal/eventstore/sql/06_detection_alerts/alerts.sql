@@ -3,6 +3,10 @@ SELECT cluster_id, source, rule_id, event_key, sequence
 FROM cargowatch_detection_alerts FINAL
 WHERE ({arg_rule:String} = '' OR rule_id = {arg_rule:String});
 
+-- name: CheckDetectionAlerts :one
+SELECT count() AS row_count
+FROM (SELECT cluster_id, namespace, sequence FROM cargowatch_detection_alerts LIMIT 0);
+
 -- name: ListClusterAlerts :many
 SELECT cluster_id, event_time_us, source, rule_id, event_key, sequence
 FROM cargowatch_detection_alerts FINAL

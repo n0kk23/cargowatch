@@ -62,7 +62,10 @@ func (db *ClickHouse) Check(ctx context.Context) error {
 	if _, err := db.queries.CheckNetworkFlows(ctx); err != nil {
 		return err
 	}
-	_, err := db.queries.CheckPodSecurityEvents(ctx)
+	if _, err := db.queries.CheckPodSecurityEvents(ctx); err != nil {
+		return err
+	}
+	_, err := db.queries.CheckDetectionAlerts(ctx)
 	return err
 }
 

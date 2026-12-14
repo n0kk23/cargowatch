@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"time"
@@ -8,10 +9,20 @@ import (
 	"cargowatch/internal/httpx"
 )
 
+const defaultReadyTimeout = 2 * time.Second
+
 func readiness(config Config) http.HandlerFunc {
-	checks := []func(context.Context) error{config.CheckRegistry, config.CheckAccounts, config.CheckBroker}
+	timeout := cmp.Or(config.ReadyTimeout, defaultReadyTimeout)
+	checks := []struct {
+		run     func(context.Context) error
+		message string
+	}{
+		{run: config.CheckRegistry, message: "cluster registry unavailable"},
+		{run: config.CheckAccounts, message: "account store unavailable"},
+		{run: config.CheckBroker, message: "broker unavailable"},
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
 
 		if config.CheckReady == nil || config.CheckReady(ctx) != nil {
@@ -19,8 +30,8 @@ func readiness(config Config) http.HandlerFunc {
 			return
 		}
 		for _, check := range checks {
-			if check != nil && check(ctx) != nil {
-				httpx.WriteError(w, http.StatusServiceUnavailable, "dependency unavailable")
+			if check.run != nil && check.run(ctx) != nil {
+				httpx.WriteError(w, http.StatusServiceUnavailable, check.message)
 				return
 			}
 		}

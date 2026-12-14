@@ -22,16 +22,7 @@ type StatusActor func(context.Context, uuid.UUID) (*uuid.UUID, bool)
 
 func UpdateStatus(updater StatusUpdater, actorFor StatusActor) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		params := r.URL.Query()["cluster_id"]
-		if len(params) != 1 {
-			httpx.WriteError(w, http.StatusBadRequest, "one valid cluster_id is required")
-			return
-		}
-		clusterID, err := uuid.Parse(params[0])
-		if err != nil || clusterID == uuid.Nil() || clusterID.String() != params[0] {
-			httpx.WriteError(w, http.StatusBadRequest, "one valid cluster_id is required")
-			return
-		}
+		clusterID := httpx.EventScopeFrom(r.Context()).ClusterID
 		var actor *uuid.UUID
 		if actorFor != nil {
 			var allowed bool

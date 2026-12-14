@@ -79,6 +79,7 @@ func checkImageAudit(
 
 	get := func(params url.Values) httpx.EventPage[image.Event] {
 		t.Helper()
+		params.Set("cluster_id", clusterID)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, testAPIPath+"/images/events?"+params.Encode(), nil))
 		var page httpx.EventPage[image.Event]
@@ -111,7 +112,7 @@ func checkImageAudit(
 			t.Fatal(err)
 		}
 		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/ingest/"+testClusterID+"/image-observations", bytes.NewReader(raw)))
+		handler.ServeHTTP(w, newImportRequest("/v1/ingest/"+clusterID+"/image-observations", bytes.NewReader(raw)))
 		if w.Code != http.StatusNoContent {
 			t.Fatalf("image observation status = %d, body = %s", w.Code, w.Body)
 		}
@@ -242,7 +243,7 @@ func seedPreviousImageObservations(t *testing.T, db *sql.DB) {
 func checkMigratedImageObservations(t *testing.T, db *eventstore.ClickHouse) {
 	t.Helper()
 
-	query := image.Query{Limit: 10}
+	query := image.Query{ClusterID: testClusterID, Limit: 10}
 	records, err := db.ListImages(t.Context(), query)
 	if err != nil {
 		t.Fatal(err)

@@ -24,7 +24,7 @@ func (q *Queries) CheckImageEvents(ctx context.Context) (uint64, error) {
 const listImageEvents = `-- name: ListImageEvents :many
 SELECT payload
 FROM cargowatch_cluster_image_observations FINAL
-WHERE ({filter_cluster:String} = '' OR cluster_id = {filter_cluster:String})
+WHERE cluster_id = {filter_cluster:String}
   AND ({filter_namespace:String} = '' OR JSONExtractString(payload, 'namespace') = {filter_namespace:String})
   AND ({filter_node:String} = '' OR node = {filter_node:String})
   AND ({filter_pod_uid:String} = '' OR pod_uid = {filter_pod_uid:String})

@@ -29,13 +29,16 @@ type Broker interface {
 	Publish(context.Context, AcceptedBatch) (duplicate bool, err error)
 }
 
+const DefaultAcceptTimeout = 5 * time.Second
+
 type Service struct {
 	registry AgentRegistry
 	broker   Broker
+	timeout  time.Duration
 }
 
-func New(registry AgentRegistry, broker Broker) *Service {
-	return &Service{registry: registry, broker: broker}
+func New(registry AgentRegistry, broker Broker, timeout time.Duration) *Service {
+	return &Service{registry: registry, broker: broker, timeout: timeout}
 }
 
 func (s *Service) Accept(ctx context.Context, agentID AgentID, batch Batch) (bool, error) {
@@ -43,7 +46,7 @@ func (s *Service) Accept(ctx context.Context, agentID AgentID, batch Batch) (boo
 		return false, err
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 
 	clusterID, err := s.registry.FindEnabledAgentCluster(ctx, agentID)

@@ -47,6 +47,7 @@ type KafkaBatchReceipt struct {
 	BatchID   uuid.UUID
 	Processed bool
 	ExpiresAt time.Time
+	OwnerID   *uuid.UUID
 }
 
 type KubernetesCluster struct {

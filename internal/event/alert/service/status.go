@@ -2,13 +2,10 @@ package service
 
 import (
 	"context"
-	"time"
 	"uuid"
 
 	"cargowatch/internal/event/alert"
 )
-
-const statusTimeout = 5 * time.Second
 
 func (s *Service) UpdateStatus(ctx context.Context, clusterID uuid.UUID, key alert.Key, status alert.Status, actor *uuid.UUID) (alert.State, error) {
 	if status != alert.Acknowledged && status != alert.Resolved {
@@ -18,7 +15,7 @@ func (s *Service) UpdateStatus(ctx context.Context, clusterID uuid.UUID, key ale
 		return alert.State{}, alert.ErrStatusUnavailable
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
+	ctx, cancel := context.WithTimeout(ctx, s.timeouts.Write)
 	defer cancel()
 
 	exists, err := s.store.AlertExists(ctx, clusterID.String(), key)

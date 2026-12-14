@@ -2,16 +2,10 @@ package service
 
 import (
 	"context"
-	"time"
 	"uuid"
 
 	"cargowatch/internal/event"
 	"cargowatch/internal/event/flow"
-)
-
-const (
-	writeTimeout = 10 * time.Second
-	readTimeout  = 5 * time.Second
 )
 
 type Store interface {
@@ -19,9 +13,14 @@ type Store interface {
 	ListFlows(context.Context, flow.Query) ([]flow.Event, error)
 }
 
-type Service struct{ store Store }
+type Service struct {
+	store    Store
+	timeouts event.StoreTimeouts
+}
 
-func New(store Store) *Service { return &Service{store: store} }
+func New(store Store, timeouts event.StoreTimeouts) *Service {
+	return &Service{store: store, timeouts: timeouts}
+}
 
 func (s *Service) Ingest(ctx context.Context, clusterID uuid.UUID, observations []flow.Observation) error {
 	if clusterID == uuid.Nil() || len(observations) == 0 {
@@ -34,13 +33,13 @@ func (s *Service) Ingest(ctx context.Context, clusterID uuid.UUID, observations 
 		records[i] = flow.Event{ClusterID: id, Observation: observation}
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
+	ctx, cancel := context.WithTimeout(ctx, s.timeouts.Write)
 	defer cancel()
 	return s.store.InsertFlows(ctx, records)
 }
 
 func (s *Service) List(ctx context.Context, query flow.Query) (event.Page[flow.Event, flow.Key], error) {
-	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	ctx, cancel := context.WithTimeout(ctx, s.timeouts.Read)
 	defer cancel()
 
 	limit := query.Limit

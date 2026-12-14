@@ -17,7 +17,7 @@ import (
 func TestBrowserRegistrationAndSession(t *testing.T) {
 	identity := &testIdentityProvider{}
 	sessions := &testSessions{}
-	handler := New(Config{Accounts: accounthandler.New(identity, sessions, true), RegistryAuth: RegistryAuthStub{}})
+	handler := New(Config{Accounts: accounthandler.New(identity, sessions, true)})
 	request := func(method, path string, cookie *http.Cookie, crossSite bool) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, "https://cargo.example"+path, nil)

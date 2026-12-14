@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"strings"
+	"syscall"
 	"testing"
 
 	"go.uber.org/zap"
@@ -15,6 +17,18 @@ import (
 
 	"cargowatch/internal/secret"
 )
+
+func TestRedactErrorKeepsSafeCategory(t *testing.T) {
+	const privateEndpoint = "private-endpoint"
+	failure := fmt.Errorf("connect %s: %w", privateEndpoint, &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED})
+	got := secret.RedactError(failure)
+	if got == nil || got.Error() != "connection refused" || strings.Contains(got.Error(), privateEndpoint) {
+		t.Fatalf("unexpected failure category: %v", got)
+	}
+	if again := secret.RedactError(fmt.Errorf("open broker: %w", got)); again.Error() != got.Error() {
+		t.Fatalf("second redaction changed the failure category: %v", again)
+	}
+}
 
 func TestSecretRedactsOutput(t *testing.T) {
 	const raw, hidden = "private-value", "[Hidden]"

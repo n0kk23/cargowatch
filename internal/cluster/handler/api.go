@@ -136,8 +136,8 @@ func decodeRequest(w http.ResponseWriter, r *http.Request, dst any, allowEmpty b
 
 func pathID(w http.ResponseWriter, r *http.Request, name string) (uuid.UUID, bool) {
 	raw := r.PathValue(name)
-	id, err := uuid.Parse(raw)
-	if err != nil || id == uuid.Nil() || id.String() != raw {
+	id, ok := httpx.ParseClusterID(raw)
+	if !ok {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid "+name)
 		return uuid.Nil(), false
 	}

@@ -30,7 +30,7 @@ func TestAcceptUsesRegisteredScope(t *testing.T) {
 			}
 			return true, wantErr
 		})
-		duplicate, err := New(registry, broker).Accept(t.Context(), agentID, batch)
+		duplicate, err := New(registry, broker, DefaultAcceptTimeout).Accept(t.Context(), agentID, batch)
 		if calls != 1 || duplicate != (wantErr == nil) || !errors.Is(err, wantErr) ||
 			(wantErr != nil && !errors.Is(err, ErrBatchUnconfirmed)) {
 			t.Errorf("got %d publications, duplicate=%v and error %v for broker error %v", calls, duplicate, err, wantErr)
@@ -48,7 +48,7 @@ func TestAcceptRejectsAgentWithoutActiveScope(t *testing.T) {
 		t.Fatal("attempted publication without an active agent scope")
 		return false, nil
 	})
-	if _, err := New(registry, broker).Accept(t.Context(), agentID, batch); !errors.Is(err, ErrAgentUnavailable) {
+	if _, err := New(registry, broker, DefaultAcceptTimeout).Accept(t.Context(), agentID, batch); !errors.Is(err, ErrAgentUnavailable) {
 		t.Fatalf("got %v, want %v", err, ErrAgentUnavailable)
 	}
 }

@@ -63,10 +63,11 @@ func List(svc Service) http.HandlerFunc {
 }
 
 func parseListQuery(r *http.Request) (image.Query, error) {
-	params := r.URL.Query()
+	scope := httpx.EventScopeFrom(r.Context())
+	params := scope.Params
 	query := image.Query{
-		ClusterID: params.Get("cluster_id"),
-		Namespace: params.Get("namespace"),
+		ClusterID: scope.ClusterID.String(),
+		Namespace: scope.Namespace,
 		Node:      params.Get("node"),
 		PodUID:    params.Get("pod_uid"),
 		ImageID:   params.Get("image_id"),
@@ -87,7 +88,7 @@ func parseListQuery(r *http.Request) (image.Query, error) {
 	if err != nil {
 		return image.Query{}, err
 	}
-	if after != nil && (after.ClusterID == "" || after.Source == "" || after.ID == "" ||
+	if after != nil && (after.ClusterID != query.ClusterID || after.Source == "" || after.ID == "" ||
 		(after.Node == "" && after.Source != image.Kubelet)) {
 		return image.Query{}, errors.New("invalid cursor")
 	}

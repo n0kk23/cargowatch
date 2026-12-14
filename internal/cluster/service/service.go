@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	maxNameBytes    = 128             // bytes in a cluster display name
-	registryTimeout = 2 * time.Second // time allowed for an administrative registry operation
+	maxNameBytes   = 128             // bytes in a cluster display name
+	DefaultTimeout = 2 * time.Second // time allowed for an administrative registry operation
 )
 
 type Store interface {
@@ -24,11 +24,12 @@ type Store interface {
 }
 
 type Service struct {
-	store Store
+	store   Store
+	timeout time.Duration
 }
 
-func New(store Store) *Service {
-	return &Service{store: store}
+func New(store Store, timeout time.Duration) *Service {
+	return &Service{store: store, timeout: timeout}
 }
 
 func (s *Service) CreateCluster(ctx context.Context, name string) (cluster.Cluster, error) {
@@ -36,13 +37,13 @@ func (s *Service) CreateCluster(ctx context.Context, name string) (cluster.Clust
 		return cluster.Cluster{}, cluster.ErrInvalidName
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, registryTimeout)
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	return s.store.CreateCluster(ctx, strings.TrimSpace(name))
 }
 
 func (s *Service) ListClusters(ctx context.Context) ([]cluster.Cluster, error) {
-	ctx, cancel := context.WithTimeout(ctx, registryTimeout)
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	return s.store.ListClusters(ctx)
 }
@@ -52,13 +53,13 @@ func (s *Service) SetClusterEnabled(ctx context.Context, clusterID uuid.UUID, en
 		return cluster.ErrInvalidVersion
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, registryTimeout)
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	return s.store.SetClusterEnabled(ctx, clusterID, enabled, version)
 }
 
 func (s *Service) DeleteCluster(ctx context.Context, clusterID uuid.UUID) error {
-	ctx, cancel := context.WithTimeout(ctx, registryTimeout)
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	return s.store.DeleteCluster(ctx, clusterID)
 }

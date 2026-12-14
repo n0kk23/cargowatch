@@ -21,7 +21,6 @@ import (
 const (
 	streamName             = "CARGOWATCH_INGEST_V1"
 	subjectPrefix          = "cargowatch.ingest.v1."
-	streamSubject          = subjectPrefix + "*.*"
 	defaultDuplicateWindow = 2 * time.Minute
 	defaultConnectTimeout  = 5 * time.Second
 	defaultRequestTimeout  = 5 * time.Second
@@ -31,6 +30,7 @@ const (
 )
 
 type Config struct {
+	Namespace       string
 	URL             secret.Secret
 	CredentialsPath secret.Secret
 	StreamMaxBytes  int64
@@ -42,7 +42,15 @@ type Config struct {
 	RetryDelay      time.Duration
 }
 
+type resources struct {
+	stream            string
+	subjectPrefix     string
+	quarantineStream  string
+	quarantineSubject string
+}
+
 type Broker struct {
+	resources       resources
 	connection      *natsgo.Conn
 	client          jetstream.JetStream
 	consumerAckWait time.Duration
@@ -98,13 +106,26 @@ func Open(ctx context.Context, config Config, logger *zap.Logger) (*Broker, erro
 		conn.Close()
 		return nil, err
 	}
+	names := resources{
+		stream:            streamName,
+		subjectPrefix:     subjectPrefix,
+		quarantineStream:  quarantineStream,
+		quarantineSubject: quarantineSubject,
+	}
+	if config.Namespace != "" {
+		names.stream += "_" + config.Namespace
+		names.subjectPrefix += config.Namespace + "."
+		names.quarantineStream += "_" + config.Namespace
+		names.quarantineSubject += "." + config.Namespace
+	}
 	setup, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	if err := prepareStream(setup, client, config.StreamMaxBytes, config.DuplicateWindow); err != nil {
+	if err := prepareStream(setup, client, names, config.StreamMaxBytes, config.DuplicateWindow); err != nil {
 		conn.Close()
 		return nil, err
 	}
 	return &Broker{
+		resources:       names,
 		connection:      conn,
 		client:          client,
 		consumerAckWait: config.ConsumerAckWait,
@@ -113,11 +134,12 @@ func Open(ctx context.Context, config Config, logger *zap.Logger) (*Broker, erro
 	}, nil
 }
 
-func prepareStream(ctx context.Context, client jetstream.JetStream, maxBytes int64, duplicateWindow time.Duration) error {
-	stream, err := client.Stream(ctx, streamName)
+func prepareStream(ctx context.Context, client jetstream.JetStream, names resources, maxBytes int64, duplicateWindow time.Duration) error {
+	streamSubject := names.subjectPrefix + "*.*"
+	stream, err := client.Stream(ctx, names.stream)
 	if errors.Is(err, jetstream.ErrStreamNotFound) {
 		stream, err = client.CreateStream(ctx, jetstream.StreamConfig{
-			Name:       streamName,
+			Name:       names.stream,
 			Subjects:   []string{streamSubject},
 			Retention:  jetstream.WorkQueuePolicy,
 			Storage:    jetstream.FileStorage,
@@ -127,27 +149,27 @@ func prepareStream(ctx context.Context, client jetstream.JetStream, maxBytes int
 		})
 	}
 	if err != nil {
-		return fmt.Errorf("open JetStream stream %s: %w", streamName, secret.RedactError(err))
+		return fmt.Errorf("open JetStream stream %s: %w", names.stream, secret.RedactError(err))
 	}
 	info := stream.CachedInfo()
 	config := info.Config
 	switch {
 	case config.NoAck:
-		return fmt.Errorf("JetStream stream %s requires acknowledgments", streamName)
+		return fmt.Errorf("JetStream stream %s requires acknowledgments", names.stream)
 	case config.Storage != jetstream.FileStorage:
-		return fmt.Errorf("JetStream stream %s requires file storage", streamName)
-	case !slices.Contains(config.Subjects, streamSubject):
-		return fmt.Errorf("JetStream stream %s requires subject %s", streamName, streamSubject)
+		return fmt.Errorf("JetStream stream %s requires file storage", names.stream)
+	case !slices.Equal(config.Subjects, []string{streamSubject}):
+		return fmt.Errorf("JetStream stream %s requires subject %s", names.stream, streamSubject)
 	case config.Duplicates <= 0 && duplicateWindow == 0:
-		return fmt.Errorf("JetStream stream %s requires a positive duplicate window", streamName)
+		return fmt.Errorf("JetStream stream %s requires a positive duplicate window", names.stream)
 	case config.Retention != jetstream.WorkQueuePolicy &&
 		(config.Retention != jetstream.LimitsPolicy || config.DenyDelete):
-		return fmt.Errorf("JetStream stream %s requires WorkQueue or Limits with message deletion", streamName)
+		return fmt.Errorf("JetStream stream %s requires WorkQueue or Limits with message deletion", names.stream)
 	}
 
 	if maxBytes != 0 && config.MaxBytes != maxBytes {
 		if uint64(maxBytes) < info.State.Bytes {
-			return fmt.Errorf("JetStream stream %s already holds %d bytes, above the requested limit of %d bytes", streamName, info.State.Bytes, maxBytes)
+			return fmt.Errorf("JetStream stream %s already holds %d bytes, above the requested limit of %d bytes", names.stream, info.State.Bytes, maxBytes)
 		}
 		config.MaxBytes = maxBytes
 	}
@@ -175,7 +197,7 @@ func (p *Broker) Publish(ctx context.Context, batch service.AcceptedBatch) (bool
 
 	clusterID := batch.ClusterID.String()
 	id := clusterID + "." + batch.Batch.ID.String()
-	ack, err := p.client.Publish(ctx, subjectPrefix+string(batch.Batch.Source)+"."+clusterID, payload, jetstream.WithMsgID(id), jetstream.WithExpectStream(streamName))
+	ack, err := p.client.Publish(ctx, p.resources.subjectPrefix+string(batch.Batch.Source)+"."+clusterID, payload, jetstream.WithMsgID(id), jetstream.WithExpectStream(p.resources.stream))
 	if err != nil {
 		return false, err
 	}

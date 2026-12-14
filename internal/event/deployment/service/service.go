@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"time"
 	"uuid"
 
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -17,11 +16,12 @@ type Store interface {
 }
 
 type Service struct {
-	store Store
+	store    Store
+	timeouts event.StoreTimeouts
 }
 
-func New(store Store) *Service {
-	return &Service{store: store}
+func New(store Store, timeouts event.StoreTimeouts) *Service {
+	return &Service{store: store, timeouts: timeouts}
 }
 
 func (s *Service) Ingest(ctx context.Context, clusterID uuid.UUID, change deployment.Transition) error {
@@ -29,13 +29,13 @@ func (s *Service) Ingest(ctx context.Context, clusterID uuid.UUID, change deploy
 		return event.ErrInvalidPayload
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, s.timeouts.Write)
 	defer cancel()
 	return s.store.InsertDeploymentChange(ctx, deployment.Event{ClusterID: clusterID.String(), Transition: change})
 }
 
 func (s *Service) List(ctx context.Context, query deployment.Query) (event.Page[deployment.Event, deployment.Key], error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, s.timeouts.Read)
 	defer cancel()
 
 	limit := query.Limit

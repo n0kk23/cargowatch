@@ -36,14 +36,15 @@ type Store interface {
 type Matcher struct {
 	store            Store
 	networkFlowLimit int
+	timeout          time.Duration
 }
 
-func New(store Store, networkFlowLimit int) *Matcher {
-	return &Matcher{store: store, networkFlowLimit: networkFlowLimit}
+func New(store Store, networkFlowLimit int, timeout time.Duration) *Matcher {
+	return &Matcher{store: store, networkFlowLimit: networkFlowLimit, timeout: timeout}
 }
 
 func (m *Matcher) Find(ctx context.Context, clusterID, auditID, namespace string) (exec.Result, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, m.timeout)
 	defer cancel()
 
 	access, err := m.store.FindAccessEvent(ctx, clusterID, auditID, namespace)

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -8,8 +9,12 @@ import (
 	"time"
 
 	"cargowatch/internal/account/keycloak"
+	clusterservice "cargowatch/internal/cluster/service"
+	"cargowatch/internal/event"
 	"cargowatch/internal/event/flow"
 	"cargowatch/internal/ingest"
+	ingestservice "cargowatch/internal/ingest/service"
+	"cargowatch/internal/secret"
 )
 
 type Server struct {
@@ -17,6 +22,12 @@ type Server struct {
 	Broker                Broker
 	GRPC                  ingest.Config
 	OIDC                  *keycloak.Config
+	HTTPImportToken       secret.Secret
+	EventStoreTimeouts    event.StoreTimeouts
+	AlertStatusTimeout    time.Duration
+	RegistryTimeout       time.Duration
+	IngestAcceptTimeout   time.Duration
+	HTTP                  HTTP
 	DetectionTimeout      time.Duration
 	DetectionRulesFile    string
 	AuditExecCommand      bool
@@ -28,12 +39,37 @@ type Server struct {
 	PodSecurityDBTimeout  time.Duration
 }
 
+type HTTP struct {
+	ReadyTimeout      time.Duration
+	ReadHeaderTimeout time.Duration
+	ReadTimeout       time.Duration
+	WriteTimeout      time.Duration
+	IdleTimeout       time.Duration
+	ShutdownTimeout   time.Duration
+}
+
+type httpEnv struct {
+	ReadyTimeout      positiveDuration `env:"CARGOWATCH_READINESS_TIMEOUT" envDefault:"2s"`
+	ReadHeaderTimeout positiveDuration `env:"CARGOWATCH_HTTP_READ_HEADER_TIMEOUT" envDefault:"5s"`
+	ReadTimeout       positiveDuration `env:"CARGOWATCH_HTTP_READ_TIMEOUT" envDefault:"10s"`
+	WriteTimeout      positiveDuration `env:"CARGOWATCH_HTTP_WRITE_TIMEOUT" envDefault:"15s"`
+	IdleTimeout       positiveDuration `env:"CARGOWATCH_HTTP_IDLE_TIMEOUT" envDefault:"30s"`
+	ShutdownTimeout   positiveDuration `env:"CARGOWATCH_HTTP_SHUTDOWN_TIMEOUT" envDefault:"10s"`
+}
+
 type serverEnv struct {
 	Database              databaseEnv
 	Broker                brokerEnv
 	GRPC                  grpcEnv
 	OIDC                  oidcEnv
+	HTTP                  httpEnv
 	AuthEnabled           string           `env:"CARGOWATCH_AUTH_ENABLED" envDefault:"true"`
+	HTTPImportToken       envSecret        `env:"CARGOWATCH_HTTP_IMPORT_TOKEN"`
+	EventReadTimeout      positiveDuration `env:"CARGOWATCH_EVENT_READ_TIMEOUT"`
+	EventWriteTimeout     positiveDuration `env:"CARGOWATCH_EVENT_WRITE_TIMEOUT"`
+	AlertStatusTimeout    positiveDuration `env:"CARGOWATCH_ALERT_STATUS_TIMEOUT"`
+	RegistryTimeout       positiveDuration `env:"CARGOWATCH_REGISTRY_TIMEOUT"`
+	IngestAcceptTimeout   positiveDuration `env:"CARGOWATCH_INGEST_ACCEPT_TIMEOUT"`
 	DetectionTimeout      positiveDuration `env:"CARGOWATCH_DETECTION_BATCH_TIMEOUT"`
 	DetectionRulesFile    string           `env:"CARGOWATCH_DETECTION_RULES_FILE"`
 	AuditExecCommand      bool             `env:"CARGOWATCH_AUDIT_CAPTURE_EXEC_COMMAND" envDefault:"false"`
@@ -112,7 +148,23 @@ func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 			TLSDirectory: settings.GRPC.TLSDirectory,
 			ReadyTimeout: time.Duration(settings.GRPC.ReadyTimeout),
 		},
-		OIDC:                  oidc,
+		OIDC:            oidc,
+		HTTPImportToken: settings.HTTPImportToken.Secret,
+		EventStoreTimeouts: event.StoreTimeouts{
+			Read:  cmp.Or(time.Duration(settings.EventReadTimeout), event.DefaultReadTimeout),
+			Write: cmp.Or(time.Duration(settings.EventWriteTimeout), event.DefaultWriteTimeout),
+		},
+		AlertStatusTimeout:  cmp.Or(time.Duration(settings.AlertStatusTimeout), event.DefaultAlertStatusTimeout),
+		RegistryTimeout:     cmp.Or(time.Duration(settings.RegistryTimeout), clusterservice.DefaultTimeout),
+		IngestAcceptTimeout: cmp.Or(time.Duration(settings.IngestAcceptTimeout), ingestservice.DefaultAcceptTimeout),
+		HTTP: HTTP{
+			ReadyTimeout:      time.Duration(settings.HTTP.ReadyTimeout),
+			ReadHeaderTimeout: time.Duration(settings.HTTP.ReadHeaderTimeout),
+			ReadTimeout:       time.Duration(settings.HTTP.ReadTimeout),
+			WriteTimeout:      time.Duration(settings.HTTP.WriteTimeout),
+			IdleTimeout:       time.Duration(settings.HTTP.IdleTimeout),
+			ShutdownTimeout:   time.Duration(settings.HTTP.ShutdownTimeout),
+		},
 		DetectionTimeout:      time.Duration(settings.DetectionTimeout),
 		DetectionRulesFile:    settings.DetectionRulesFile,
 		AuditExecCommand:      settings.AuditExecCommand,

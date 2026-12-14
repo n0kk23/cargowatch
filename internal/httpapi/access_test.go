@@ -13,6 +13,7 @@ import (
 	"cargowatch/internal/account"
 	accounthandler "cargowatch/internal/account/handler"
 	"cargowatch/internal/cluster"
+	"cargowatch/internal/event"
 	"cargowatch/internal/event/audit"
 	auditservice "cargowatch/internal/event/audit/service"
 )
@@ -36,7 +37,7 @@ func TestOIDCClusterAccess(t *testing.T) {
 			auditQueries = append(auditQueries, query.ClusterID)
 			namespaces = append(namespaces, query.Namespace)
 			return nil, nil
-		}}),
+		}}, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}),
 	})
 	request := func(method, path string, crossSite bool) *httptest.ResponseRecorder {
 		t.Helper()
@@ -110,13 +111,15 @@ func TestOIDCClusterAccess(t *testing.T) {
 	for _, path := range []string{
 		scopedPath,
 		scopedPath + "&namespace=another",
-		scopedPath + "&namespace=" + namespace + "&namespace=another",
 		events + "?cluster_id=" + otherCluster + "&namespace=" + namespace,
 		events + "/audit/runtime?cluster_id=" + testClusterID,
 	} {
 		if got := request(http.MethodGet, path, false).Code; got != http.StatusForbidden {
 			t.Errorf("namespace reader accessed %s, status=%d", path, got)
 		}
+	}
+	if got := request(http.MethodGet, scopedPath+"&namespace="+namespace+"&namespace=another", false).Code; got != http.StatusBadRequest {
+		t.Fatalf("duplicate namespace filter status=%d", got)
 	}
 	if got := request(http.MethodPatch, clusterPath, false).Code; got != http.StatusForbidden {
 		t.Fatalf("namespace reader updated the cluster, status=%d", got)

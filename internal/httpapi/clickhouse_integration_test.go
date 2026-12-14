@@ -25,6 +25,7 @@ import (
 	"sigs.k8s.io/randfill"
 
 	"cargowatch/internal/detection"
+	"cargowatch/internal/event"
 	alertservice "cargowatch/internal/event/alert/service"
 	auditservice "cargowatch/internal/event/audit/service"
 	deploymentservice "cargowatch/internal/event/deployment/service"
@@ -160,23 +161,23 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	}
 
 	config := Config{
-		Audit:       auditservice.New(db),
-		Runtime:     processservice.New(db),
-		Images:      imageservice.New(db),
-		ExecMatcher: execservice.New(db, execNetworkFlowLimit),
+		Audit:       auditservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}),
+		Runtime:     processservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}),
+		Images:      imageservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}),
+		ExecMatcher: execservice.New(db, execNetworkFlowLimit, event.DefaultReadTimeout),
 		CheckReady:  db.Check,
 	}
 	handler := New(config)
 	checkMigratedImageObservations(t, db)
-	checkDeploymentChanges(t, deploymentservice.New(db))
-	for _, path := range []string{"/healthz", "/readyz", testAPIPath + "/events", testAPIPath + "/runtime/events", testAPIPath + "/images/events"} {
+	checkDeploymentChanges(t, deploymentservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}))
+	for _, path := range []string{"/healthz", "/readyz", testAPIPath + "/events?cluster_id=" + testClusterID, testAPIPath + "/runtime/events?cluster_id=" + testClusterID, testAPIPath + "/images/events?cluster_id=" + testClusterID} {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 		if response.Code != http.StatusOK {
 			t.Fatalf("GET %s: status = %d, body = %q", path, response.Code, response.Body)
 		}
 	}
-	if page := getPage(t, handler, testAPIPath+"/events"); len(page.Items) != 0 {
+	if page := getPage(t, handler, testAPIPath+"/events?cluster_id="+testClusterID); len(page.Items) != 0 {
 		t.Fatalf("expected empty audit page, got %+v", page)
 	}
 	for _, path := range []string{"/v1/ingest/" + testClusterID + "/kubernetes-audit", "/v1/ingest/" + testClusterID + "/tetragon", "/v1/ingest/" + testClusterID + "/image-observations"} {
@@ -198,9 +199,10 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	secondEvent.AuditID = "a"
 	list := testpayload.Audit(t, firstEvent, secondEvent)
 	config.IsClusterEnabled = testIngestCluster
+	config.HTTPImportToken = testImportToken
 	handler = New(config)
 	for range 2 {
-		request := httptest.NewRequest(http.MethodPost, "/v1/ingest/"+testClusterID+"/kubernetes-audit", strings.NewReader(list))
+		request := newImportRequest("/v1/ingest/"+testClusterID+"/kubernetes-audit", strings.NewReader(list))
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
 		if response.Code != http.StatusNoContent {
@@ -222,14 +224,15 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	reader := eventstore.Open(database)
 	t.Cleanup(func() { _ = reader.Close() })
 
-	images := imageservice.New(reader)
+	images := imageservice.New(reader, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout})
 	handler = New(Config{
 		IsClusterEnabled:    testIngestCluster,
-		Audit:               auditservice.New(reader),
-		Alerts:              alertservice.New(reader, nil, 0),
-		Runtime:             processservice.New(reader),
-		ExecMatcher:         execservice.New(reader, execNetworkFlowLimit),
-		PodTimeline:         timelineservice.New(reader),
+		HTTPImportToken:     testImportToken,
+		Audit:               auditservice.New(reader, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}),
+		Alerts:              alertservice.New(reader, nil, 0, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultAlertStatusTimeout}),
+		Runtime:             processservice.New(reader, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}),
+		ExecMatcher:         execservice.New(reader, execNetworkFlowLimit, event.DefaultReadTimeout),
+		PodTimeline:         timelineservice.New(reader, event.DefaultReadTimeout),
 		PodHistoryMaxWindow: time.Hour,
 		Images:              images,
 		CheckReady:          reader.Check,
@@ -272,14 +275,15 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		otherEvent := firstEvent
 		otherEvent.User.Username = "other"
 		otherHandler := New(Config{
-			Audit: auditservice.New(reader),
+			HTTPImportToken: testImportToken,
+			Audit:           auditservice.New(reader, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}),
 			IsClusterEnabled: func(_ context.Context, id uuid.UUID) (bool, error) {
 				return id.String() == otherCluster, nil
 			},
 		})
 		payload := testpayload.Audit(t, otherEvent)
 		response := httptest.NewRecorder()
-		request := httptest.NewRequest(http.MethodPost, "/v1/ingest/"+otherCluster+"/kubernetes-audit", strings.NewReader(payload))
+		request := newImportRequest("/v1/ingest/"+otherCluster+"/kubernetes-audit", strings.NewReader(payload))
 		otherHandler.ServeHTTP(response, request)
 		if response.Code != http.StatusNoContent {
 			t.Fatalf("ingest second cluster: status = %d, body = %s", response.Code, response.Body)
@@ -335,7 +339,7 @@ func verifyTetragonRoundTrip(t *testing.T, handler http.Handler, clusterID strin
 		},
 	)
 	for range 2 {
-		request := httptest.NewRequest(http.MethodPost, "/v1/ingest/"+testClusterID+"/tetragon", strings.NewReader(payload))
+		request := newImportRequest("/v1/ingest/"+testClusterID+"/tetragon", strings.NewReader(payload))
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
 		if response.Code != http.StatusNoContent {

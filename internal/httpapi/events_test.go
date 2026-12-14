@@ -15,6 +15,7 @@ import (
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
 	"sigs.k8s.io/randfill"
 
+	"cargowatch/internal/event"
 	"cargowatch/internal/event/audit"
 	auditservice "cargowatch/internal/event/audit/service"
 	processservice "cargowatch/internal/event/process/service"
@@ -31,8 +32,9 @@ const (
 func newTestHandler(auditStore testReader, runtimeStore processservice.Store) http.Handler {
 	return New(Config{
 		IsClusterEnabled: testIngestCluster,
-		Audit:            auditservice.New(auditStore),
-		Runtime:          processservice.New(runtimeStore),
+		HTTPImportToken:  testImportToken,
+		Audit:            auditservice.New(auditStore, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}),
+		Runtime:          processservice.New(runtimeStore, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}),
 		CheckReady:       auditStore.Check,
 	})
 }
@@ -68,14 +70,14 @@ func TestEventsPagination(t *testing.T) {
 	filler.Fill(&newest)
 	filler.Fill(&oldest)
 	newest.AuditID, oldest.AuditID = "new", "old"
-	newest.ClusterID, oldest.ClusterID = "demo", "demo"
+	newest.ClusterID, oldest.ClusterID = testClusterID, testClusterID
 	newest.Stage, oldest.Stage = auditv1.StageResponseComplete, auditv1.StageResponseComplete
 	newest.Outcome, oldest.Outcome = audit.OutcomeAccepted, audit.OutcomeAccepted
 	newest.ClientHint, oldest.ClientHint = "kubectl", "unknown"
 	newest.RequestedAt, oldest.RequestedAt = now, now.Add(-time.Minute)
 
 	handler := newTestHandler(testReader{list: func(query audit.Query) ([]audit.Event, error) {
-		if query.Limit != 2 || query.Actor != "alice" || query.ClusterID != "demo" ||
+		if query.Limit != 2 || query.Actor != "alice" || query.ClusterID != testClusterID ||
 			query.Namespace != "default" || query.Outcome != audit.OutcomeAccepted || query.Verb != "get" {
 			t.Fatalf("unexpected query: %+v", query)
 		}
@@ -88,7 +90,7 @@ func TestEventsPagination(t *testing.T) {
 		return []audit.Event{oldest}, nil
 	}}, testRuntimeStore{})
 
-	const query = testAPIPath + "/events?cluster_id=demo&actor=alice&namespace=default&outcome=accepted&verb=get&limit=1"
+	const query = testAPIPath + "/events?cluster_id=" + testClusterID + "&actor=alice&namespace=default&outcome=accepted&verb=get&limit=1"
 	first := getPage(t, handler, query)
 	if len(first.Items) != 1 || first.Items[0].AuditID != "new" || first.NextCursor == "" {
 		t.Fatalf("unexpected first page: %+v", first)
@@ -99,7 +101,7 @@ func TestEventsPagination(t *testing.T) {
 		t.Fatalf("unexpected second page: %+v", second)
 	}
 
-	empty := getPage(t, newTestHandler(testReader{}, testRuntimeStore{}), testAPIPath+"/events")
+	empty := getPage(t, newTestHandler(testReader{}, testRuntimeStore{}), testAPIPath+"/events?cluster_id="+testClusterID)
 	if empty.Items == nil || len(empty.Items) != 0 || empty.NextCursor != "" {
 		t.Fatalf("unexpected empty page: %+v", empty)
 	}
@@ -133,7 +135,7 @@ func TestEventsHTTPRouting(t *testing.T) {
 		},
 		{
 			method: http.MethodGet,
-			path:   testAPIPath + "/events",
+			path:   testAPIPath + "/events?cluster_id=" + testClusterID,
 			status: http.StatusServiceUnavailable,
 			store:  unavailable,
 		},
@@ -145,7 +147,7 @@ func TestEventsHTTPRouting(t *testing.T) {
 		},
 		{
 			method: http.MethodHead,
-			path:   testAPIPath + "/events",
+			path:   testAPIPath + "/events?cluster_id=" + testClusterID,
 			status: http.StatusOK,
 			store:  testReader{},
 		},
@@ -157,31 +159,31 @@ func TestEventsHTTPRouting(t *testing.T) {
 		},
 		{
 			method: http.MethodGet,
-			path:   testAPIPath + "/events?limit=501",
+			path:   testAPIPath + "/events?cluster_id=" + testClusterID + "&limit=501",
 			status: http.StatusBadRequest,
 			store:  testReader{},
 		},
 		{
 			method: http.MethodGet,
-			path:   testAPIPath + "/events?outcome=invalid",
+			path:   testAPIPath + "/events?cluster_id=" + testClusterID + "&outcome=invalid",
 			status: http.StatusBadRequest,
 			store:  testReader{},
 		},
 		{
 			method: http.MethodGet,
-			path:   testAPIPath + "/runtime/events?type=invalid",
+			path:   testAPIPath + "/runtime/events?cluster_id=" + testClusterID + "&type=invalid",
 			status: http.StatusBadRequest,
 			store:  testReader{},
 		},
 		{
 			method: http.MethodGet,
-			path:   testAPIPath + "/events?cursor=-1",
+			path:   testAPIPath + "/events?cluster_id=" + testClusterID + "&cursor=-1",
 			status: http.StatusBadRequest,
 			store:  testReader{},
 		},
 		{
 			method: http.MethodGet,
-			path:   testAPIPath + "/events?cursor=abc",
+			path:   testAPIPath + "/events?cluster_id=" + testClusterID + "&cursor=abc",
 			status: http.StatusBadRequest,
 			store:  testReader{},
 		},
@@ -282,7 +284,7 @@ func TestAuditWebhook(t *testing.T) {
 				return tt.insertErr
 			}}, testRuntimeStore{})
 
-			request := httptest.NewRequest(http.MethodPost, "/v1/ingest/"+testClusterID+"/kubernetes-audit", strings.NewReader(tt.body))
+			request := newImportRequest("/v1/ingest/"+testClusterID+"/kubernetes-audit", strings.NewReader(tt.body))
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, request)
 

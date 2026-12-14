@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"uuid"
 
-	"k8s.io/apimachinery/pkg/util/validation"
-
 	"cargowatch/internal/event"
 	"cargowatch/internal/event/podsecurity"
 	"cargowatch/internal/httpx"
@@ -18,18 +16,9 @@ type Reader interface {
 
 func List(reader Reader) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		params := r.URL.Query()
-		rawCluster := params.Get("cluster_id")
-		cluster, err := uuid.Parse(rawCluster)
-		if err != nil || cluster == uuid.Nil() || cluster.String() != rawCluster || len(params["cluster_id"]) != 1 {
-			httpx.WriteError(w, http.StatusBadRequest, "a valid cluster_id is required")
-			return
-		}
-		namespace := params.Get("namespace")
-		if namespace != "" && len(validation.IsDNS1123Label(namespace)) != 0 {
-			httpx.WriteError(w, http.StatusBadRequest, "invalid namespace")
-			return
-		}
+		scope := httpx.EventScopeFrom(r.Context())
+		params := scope.Params
+
 		limit, err := httpx.ParsePageLimit(params.Get("limit"))
 		if err != nil {
 			httpx.WriteError(w, http.StatusBadRequest, err.Error())
@@ -42,8 +31,8 @@ func List(reader Reader) http.HandlerFunc {
 		}
 
 		page, err := reader.List(r.Context(), podsecurity.Query{
-			ClusterID: cluster,
-			Namespace: namespace,
+			ClusterID: scope.ClusterID,
+			Namespace: scope.Namespace,
 			PodUID:    params.Get("pod_uid"),
 			After:     after,
 			Limit:     limit,

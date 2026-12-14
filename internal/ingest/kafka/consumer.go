@@ -32,14 +32,15 @@ type ConsumerConfig struct {
 type Consumer struct {
 	conn          *kgo.Client
 	store         BatchStore
+	topics        topicNames
 	retryDelay    time.Duration
 	recordTimeout time.Duration
 }
 
 func OpenConsumer(ctx context.Context, connection Connection, config ConsumerConfig, store BatchStore) (*Consumer, error) {
 	conn, err := connection.newClient(
-		kgo.ConsumerGroup(group),
-		kgo.ConsumeTopics(ingestTopic),
+		kgo.ConsumerGroup(connection.topics.group),
+		kgo.ConsumeTopics(connection.topics.ingest),
 		kgo.DisableAutoCommit(),
 		kgo.BlockRebalanceOnPoll(),
 	)
@@ -55,6 +56,7 @@ func OpenConsumer(ctx context.Context, connection Connection, config ConsumerCon
 	return &Consumer{
 		conn:          conn,
 		store:         store,
+		topics:        connection.topics,
 		retryDelay:    cmp.Or(config.RetryDelay, defaultRetryDelay),
 		recordTimeout: cmp.Or(config.RecordTimeout, defaultRecordTimeout),
 	}, nil
@@ -65,7 +67,7 @@ func (c *Consumer) Close() {
 }
 
 func (c *Consumer) Check(ctx context.Context) error {
-	topics, err := describeTopics(ctx, c.conn)
+	topics, err := describeTopics(ctx, c.conn, c.topics)
 	if err != nil {
 		return err
 	}
@@ -154,7 +156,7 @@ func (c *Consumer) processRecord(ctx context.Context, record *kgo.Record, proces
 		if c.store == nil {
 			err = process(ctx, batch)
 		} else {
-			err = c.store.ProcessOnce(ctx, batch, func() error { return process(ctx, batch) })
+			err = c.store.ProcessOnce(ctx, batch, func(attempt context.Context) error { return process(attempt, batch) })
 		}
 		if !errors.Is(err, event.ErrInvalidPayload) {
 			return err
@@ -163,7 +165,7 @@ func (c *Consumer) processRecord(ctx context.Context, record *kgo.Record, proces
 	}
 
 	rejected := &kgo.Record{
-		Topic: quarantineTopic,
+		Topic: c.topics.quarantine,
 		Key:   []byte(fmt.Sprintf("%d:%d", record.Partition, record.Offset)),
 		Value: record.Value,
 		Headers: []kgo.RecordHeader{

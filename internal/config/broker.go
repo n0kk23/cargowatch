@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"k8s.io/apimachinery/pkg/util/validation"
+
 	"cargowatch/internal/ingest/kafka"
 	"cargowatch/internal/ingest/nats"
 )
@@ -28,6 +30,7 @@ var errBrokerType = errors.New("choose a broker: set CARGOWATCH_BROKER_TYPE to n
 
 type brokerEnv struct {
 	URL                      envSecret        `env:"CARGOWATCH_BROKER_URL,required,notEmpty"`
+	Namespace                string           `env:"CARGOWATCH_BROKER_NAMESPACE"`
 	CredentialsPath          envSecret        `env:"CARGOWATCH_BROKER_CREDENTIALS"`
 	StreamMaxBytes           *int64           `env:"CARGOWATCH_BROKER_STREAM_MAX_BYTES"`
 	ConsumerAckWait          positiveDuration `env:"CARGOWATCH_BROKER_CONSUMER_ACK_WAIT"`
@@ -70,6 +73,9 @@ func loadBrokerType() (BrokerType, error) {
 }
 
 func (cfg brokerEnv) config(kind BrokerType) (Broker, error) {
+	if cfg.Namespace != "" && len(validation.IsDNS1123Label(cfg.Namespace)) != 0 {
+		return Broker{}, errors.New("CARGOWATCH_BROKER_NAMESPACE must be a DNS label")
+	}
 	switch kind {
 	case NATS:
 		options, err := cfg.natsConfig()
@@ -84,6 +90,7 @@ func (cfg brokerEnv) config(kind BrokerType) (Broker, error) {
 		}
 		connection := kafka.ConnectionConfig{
 			Addresses:     addresses,
+			Namespace:     cfg.Namespace,
 			TLSEnabled:    cfg.KafkaTLSEnabled,
 			CAFile:        cfg.KafkaTLSCAFile,
 			SASLMechanism: kafka.SASLMechanism(cfg.KafkaSASLMechanism),
@@ -148,6 +155,7 @@ func (cfg brokerEnv) natsConfig() (nats.Config, error) {
 
 	options := nats.Config{
 		URL:             cfg.URL.Secret,
+		Namespace:       cfg.Namespace,
 		CredentialsPath: cfg.CredentialsPath.Secret,
 		StreamMaxBytes:  streamMaxBytes,
 		ConsumerAckWait: time.Duration(cfg.ConsumerAckWait),

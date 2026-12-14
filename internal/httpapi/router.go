@@ -22,22 +22,8 @@ import (
 	podsecurityhandler "cargowatch/internal/event/podsecurity/handler"
 	processhandler "cargowatch/internal/event/process/handler"
 	timelinehandler "cargowatch/internal/event/timeline/handler"
+	"cargowatch/internal/secret"
 )
-
-type AuthMiddleware interface {
-	ProtectRead(http.Handler) http.Handler
-	ProtectIngest(http.Handler) http.Handler
-}
-
-type RegistryAuthMiddleware interface {
-	ProtectRegistry(http.Handler) http.Handler
-}
-
-type RegistryAuthStub struct{}
-
-func (RegistryAuthStub) ProtectRegistry(next http.Handler) http.Handler {
-	return next
-}
 
 type Config struct {
 	Logger               *zap.Logger
@@ -53,15 +39,16 @@ type Config struct {
 	ExecMatcher          exechandler.Matcher
 	PodTimeline          timelinehandler.Reader
 	PodHistoryMaxWindow  time.Duration
+	ReadyTimeout         time.Duration
+	ImportLookupTimeout  time.Duration
 	CheckReady           func(context.Context) error
 	CheckRegistry        func(context.Context) error
 	CheckAccounts        func(context.Context) error
 	CheckBroker          func(context.Context) error
-	Auth                 AuthMiddleware
+	HTTPImportToken      secret.Secret
 	Accounts             *accounthandler.Handler
 	Clusters             clusterhandler.Registry
 	ReportStaleIntervals int32
-	RegistryAuth         RegistryAuthMiddleware
 	IsClusterEnabled     func(context.Context, uuid.UUID) (bool, error)
 }
 

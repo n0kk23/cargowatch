@@ -33,18 +33,15 @@ func List(svc Service) http.HandlerFunc {
 }
 
 func parseListQuery(r *http.Request) (flow.Query, error) {
-	params := r.URL.Query()
+	scope := httpx.EventScopeFrom(r.Context())
+	params := scope.Params
 	query := flow.Query{
-		ClusterID:       params.Get("cluster_id"),
-		Namespace:       params.Get("namespace"),
-		WithinNamespace: httpx.IsNamespaceScoped(r.Context()),
+		ClusterID:       scope.ClusterID.String(),
+		Namespace:       scope.Namespace,
+		WithinNamespace: scope.NamespaceRestricted,
 		Pod:             params.Get("pod"),
 		Verdict:         flow.Verdict(params.Get("verdict")),
 		Protocol:        flow.Protocol(params.Get("protocol")),
-	}
-	cluster, err := uuid.Parse(query.ClusterID)
-	if err != nil || cluster == uuid.Nil() || cluster.String() != query.ClusterID {
-		return flow.Query{}, errors.New("valid cluster_id required")
 	}
 	if query.Verdict != "" && !query.Verdict.Valid() {
 		return flow.Query{}, errors.New("invalid verdict")
@@ -53,6 +50,7 @@ func parseListQuery(r *http.Request) (flow.Query, error) {
 		return flow.Query{}, errors.New("invalid protocol")
 	}
 
+	var err error
 	query.Limit, err = httpx.ParsePageLimit(params.Get("limit"))
 	if err != nil {
 		return flow.Query{}, err

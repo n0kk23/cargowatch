@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 
 	"cargowatch/internal/event/exec"
 	"cargowatch/internal/httpx"
@@ -16,13 +15,8 @@ type Matcher interface {
 
 func Find(matcher Matcher) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		clusterID := strings.TrimSpace(r.URL.Query().Get("cluster_id"))
-		if clusterID == "" {
-			httpx.WriteError(w, http.StatusBadRequest, "cluster_id is required")
-			return
-		}
-
-		result, err := matcher.Find(r.Context(), clusterID, r.PathValue("audit_id"), r.URL.Query().Get("namespace"))
+		scope := httpx.EventScopeFrom(r.Context())
+		result, err := matcher.Find(r.Context(), scope.ClusterID.String(), r.PathValue("audit_id"), scope.Namespace)
 		switch {
 		case errors.Is(err, exec.ErrEventNotFound):
 			httpx.WriteError(w, http.StatusNotFound, "audit event not found")

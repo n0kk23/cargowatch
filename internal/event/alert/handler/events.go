@@ -4,9 +4,7 @@ import (
 	"context"
 	"math"
 	"net/http"
-	"net/url"
 	"time"
-	"uuid"
 
 	"cargowatch/internal/event"
 	"cargowatch/internal/event/alert"
@@ -19,21 +17,8 @@ type Reader interface {
 
 func List(reader Reader) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		params, err := url.ParseQuery(r.URL.RawQuery)
-		if err != nil {
-			httpx.WriteError(w, http.StatusBadRequest, "invalid query string")
-			return
-		}
-		ids := params["cluster_id"]
-		if len(ids) != 1 {
-			httpx.WriteError(w, http.StatusBadRequest, "one valid cluster_id is required")
-			return
-		}
-		clusterID, err := uuid.Parse(ids[0])
-		if err != nil || clusterID == uuid.Nil() || clusterID.String() != ids[0] {
-			httpx.WriteError(w, http.StatusBadRequest, "one valid cluster_id is required")
-			return
-		}
+		scope := httpx.EventScopeFrom(r.Context())
+		params := scope.Params
 
 		limit, err := httpx.ParsePageLimit(params.Get("limit"))
 		if err != nil {
@@ -60,8 +45,8 @@ func List(reader Reader) http.HandlerFunc {
 		}
 
 		query := alert.Query{
-			ClusterID: clusterID.String(),
-			Namespace: params.Get("namespace"),
+			ClusterID: scope.ClusterID.String(),
+			Namespace: scope.Namespace,
 			RuleID:    params.Get("rule_id"),
 			FromUS:    from,
 			ThroughUS: through,

@@ -25,8 +25,11 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 
 	"cargowatch/internal/account"
+	accounthandler "cargowatch/internal/account/handler"
+	accountservice "cargowatch/internal/account/service"
 	"cargowatch/internal/cluster"
 	clusterservice "cargowatch/internal/cluster/service"
+	"cargowatch/internal/event"
 	"cargowatch/internal/event/audit"
 	auditservice "cargowatch/internal/event/audit/service"
 	"cargowatch/internal/httpapi"
@@ -147,25 +150,28 @@ func TestPostgresClusterRegistry(t *testing.T) {
 	}
 	checkReady(http.StatusOK)
 
-	clusters := clusterservice.New(postgres.NewClusterStore(db))
+	clusters := clusterservice.New(postgres.NewClusterStore(db), clusterservice.DefaultTimeout)
 	agents := postgres.NewAgentStore(db)
 	checkAlertStatuses(t, ctx, postgres.NewAlertStatusStore(db), initialID)
 
 	firstCluster := initialID.String()
 
 	const clustersPath = "/v1/clusters"
+	const importToken = "integration-import-token"
 	router := httpapi.New(httpapi.Config{
 		Clusters:         clusters,
-		RegistryAuth:     httpapi.RegistryAuthStub{},
+		HTTPImportToken:  secret.New(importToken),
 		IsClusterEnabled: clusters.IsClusterEnabled,
-		Audit:            auditservice.New(auditHistory{clusterID: firstCluster}),
+		Audit:            auditservice.New(auditHistory{clusterID: firstCluster}, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}),
 	})
 
 	request := func(method, path, body string, want int) *httptest.ResponseRecorder {
 		t.Helper()
 
 		response := httptest.NewRecorder()
-		router.ServeHTTP(response, httptest.NewRequest(method, path, strings.NewReader(body)))
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+importToken)
+		router.ServeHTTP(response, req)
 		if response.Code != want {
 			t.Fatalf("%s %s: status = %d, want %d, body = %s", method, path, response.Code, want, response.Body)
 		}
@@ -216,7 +222,7 @@ func TestPostgresClusterRegistry(t *testing.T) {
 	checkAgent(secondAgent, registeredCluster.ID)
 	checkAgent(ingestservice.AgentID{}, uuid.Nil())
 
-	protected := httpapi.New(httpapi.Config{Clusters: clusters, RegistryAuth: denyRegistry{}})
+	protected := httpapi.New(httpapi.Config{Clusters: clusters, Accounts: accounthandler.New(nil, accountservice.New(postgres.NewAccountStore(db)), false)})
 	protectedResponse := httptest.NewRecorder()
 	protected.ServeHTTP(protectedResponse, httptest.NewRequest(http.MethodPost, clustersPath, nil))
 	if protectedResponse.Code != http.StatusUnauthorized {
@@ -444,34 +450,27 @@ func (history auditHistory) ListAudit(_ context.Context, query audit.Query) ([]a
 	return nil, nil
 }
 
-type denyRegistry struct{}
-
-func (denyRegistry) ProtectRegistry(http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusUnauthorized)
-	})
-}
-
 func checkKafkaBatchReceipts(t *testing.T, ctx context.Context, db *sql.DB, clusterID uuid.UUID) {
 	t.Helper()
 
 	const window = time.Minute
+	const requestTimeout = 2 * time.Second // maximum time for a receipt query
 	batchID := uuid.MustParse("00000000-0000-0000-0000-000000000201")
 	batch := ingestservice.AcceptedBatch{
 		ClusterID: clusterID,
 		Batch:     ingestservice.Batch{ID: ingestservice.BatchID(batchID)},
 	}
-	store := postgres.NewKafkaBatchStore(db, window)
+	store := postgres.NewKafkaBatchStore(db, window, requestTimeout)
 	failed := errors.New("operation failed")
-	fail := func() error { return failed }
-	succeed := func() error { return nil }
+	fail := func(context.Context) error { return failed }
+	succeed := func(context.Context) error { return nil }
 	if duplicate, err := store.PublishOnce(ctx, batch, fail); duplicate || !errors.Is(err, failed) {
 		t.Fatalf("failed publication: duplicate=%t, err=%v", duplicate, err)
 	}
 	if duplicate, err := store.PublishOnce(ctx, batch, succeed); duplicate || err != nil {
 		t.Fatalf("retry publication: duplicate=%t, err=%v", duplicate, err)
 	}
-	reopened := postgres.NewKafkaBatchStore(db, window)
+	reopened := postgres.NewKafkaBatchStore(db, window, requestTimeout)
 	if duplicate, err := reopened.PublishOnce(ctx, batch, fail); !duplicate || err != nil {
 		t.Fatalf("repeat publication: duplicate=%t, err=%v", duplicate, err)
 	}
@@ -490,11 +489,31 @@ func checkKafkaBatchReceipts(t *testing.T, ctx context.Context, db *sql.DB, clus
 		t.Fatalf("repeat processing: %v", err)
 	}
 
+	db.SetMaxOpenConns(1)
+	defer db.SetMaxOpenConns(0)
+	activeBatch := batch
+	activeBatch.Batch.ID = ingestservice.BatchID(uuid.MustParse("00000000-0000-0000-0000-000000000203"))
+	attemptCtx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	if duplicate, err := store.PublishOnce(attemptCtx, activeBatch, func(ctx context.Context) error {
+		duplicate, err := reopened.PublishOnce(ctx, activeBatch, fail)
+		if duplicate || err == nil || errors.Is(err, failed) || ctx.Err() != nil {
+			t.Errorf("active claim: duplicate=%t, err=%v, context=%v", duplicate, err, ctx.Err())
+		}
+		return ctx.Err()
+	}); duplicate || err != nil {
+		t.Fatalf("own claim: duplicate=%t, err=%v", duplicate, err)
+	}
+
 	q := queries.New(db)
-	if err := q.ExpireKafkaBatchAt(ctx, queries.ExpireKafkaBatchAtParams{
-		WindowSeconds: -window.Seconds(),
-		ClusterID:     clusterID,
-		BatchID:       batchID,
+	expiredBatch := batch
+	expiredID := uuid.MustParse("00000000-0000-0000-0000-000000000204")
+	expiredBatch.Batch.ID = ingestservice.BatchID(expiredID)
+	if _, err := q.ClaimKafkaBatch(ctx, queries.ClaimKafkaBatchParams{
+		ClusterID:    clusterID,
+		BatchID:      expiredID,
+		OwnerID:      batchID,
+		LeaseSeconds: -window.Seconds(),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -502,7 +521,7 @@ func checkKafkaBatchReceipts(t *testing.T, ctx context.Context, db *sql.DB, clus
 	if rows, err := q.PruneExpiredKafkaBatches(ctx, pruneLimit); rows != 1 || err != nil {
 		t.Fatalf("prune expired receipts: rows=%d, err=%v", rows, err)
 	}
-	if duplicate, err := reopened.PublishOnce(ctx, batch, succeed); duplicate || err != nil {
+	if duplicate, err := reopened.PublishOnce(ctx, expiredBatch, succeed); duplicate || err != nil {
 		t.Fatalf("publish after expiry: duplicate=%t, err=%v", duplicate, err)
 	}
 }

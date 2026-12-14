@@ -57,10 +57,10 @@ func Ingest(svc Service, clusterID uuid.UUID) http.HandlerFunc {
 
 func List(svc Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		params := r.URL.Query()
-		clusterID, err := uuid.Parse(params.Get("cluster_id"))
-		namespace, name := params.Get("namespace"), params.Get("deployment")
-		if err != nil || len(validation.IsDNS1123Label(namespace)) != 0 || len(validation.IsDNS1123Subdomain(name)) != 0 {
+		scope := httpx.EventScopeFrom(r.Context())
+		params := scope.Params
+		namespace, name := scope.Namespace, params.Get("deployment")
+		if len(validation.IsDNS1123Label(namespace)) != 0 || len(validation.IsDNS1123Subdomain(name)) != 0 {
 			httpx.WriteError(w, http.StatusBadRequest, "valid cluster_id, namespace, and deployment are required")
 			return
 		}
@@ -78,7 +78,7 @@ func List(svc Service) http.HandlerFunc {
 		}
 
 		page, err := svc.List(r.Context(), deployment.Query{
-			ClusterID:  clusterID.String(),
+			ClusterID:  scope.ClusterID.String(),
 			Namespace:  namespace,
 			Deployment: name,
 			After:      after,

@@ -10,9 +10,6 @@ import (
 
 func registerV1(router chi.Router, config Config) {
 	read := router
-	if config.Auth != nil {
-		read = read.With(config.Auth.ProtectRead)
-	}
 	if config.Accounts != nil {
 		router.With(config.Accounts.RequireUser).Get("/me", config.Accounts.Me)
 		read = read.With(config.Accounts.RequireUser)
@@ -25,5 +22,7 @@ func registerV1(router chi.Router, config Config) {
 
 	registerEventRoutes(read, config)
 	registerClusterRoutes(read, config)
-	registerIngestRoutes(router, config)
+	if !config.HTTPImportToken.IsEmpty() {
+		registerIngestRoutes(router, config)
+	}
 }

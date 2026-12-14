@@ -9,7 +9,6 @@ mod secret;
 mod tetragon;
 mod webhook;
 
-use std::convert::Infallible;
 use std::io;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -21,7 +20,7 @@ use tokio::sync::Notify;
 
 use cli::{Args, Input, InputError};
 use grpc::{GrpcError, GrpcPublisher};
-use ingest::delivery::{DeliveryError, SendError, Sender};
+use ingest::delivery::{DeliveryError, Sender};
 use ingest::spool::Spool;
 
 #[derive(Debug, Error)]
@@ -31,13 +30,11 @@ enum RunError {
     #[error(transparent)]
     Grpc(#[from] GrpcError),
     #[error(transparent)]
-    Queue(#[from] SendError<Infallible>),
-    #[error(transparent)]
     Delivery(#[from] DeliveryError<GrpcError>),
     #[error("could not open the disk queue: {0}")]
     Spool(#[source] io::Error),
-    #[error("timed out writing the batch to the disk queue")]
-    QueueTimeout(#[from] tokio::time::error::Elapsed),
+    #[error("timed out delivering the audit import")]
+    ImportTimeout(#[from] tokio::time::error::Elapsed),
     #[error("the queued audit batch could not be found")]
     MissingBatch,
     #[error("could not run the audit webhook")]
@@ -85,9 +82,11 @@ async fn run(mut args: Args) -> Result<(), RunError> {
     let source = input.collector_source();
     let sender = Arc::new(Sender::new(publisher.clone(), spool));
     if let Input::File(batch) = input {
-        let id = tokio::time::timeout(Duration::from_secs(25), sender.send(batch)).await??;
-        let receipt = sender.flush(id).await?.ok_or(RunError::MissingBatch)?;
-        tracing::info!(batch_id = %id, duplicate = receipt.duplicate, "Audit batch accepted");
+        let timeout = Duration::from_secs(args.import_timeout_seconds);
+        let receipt = tokio::time::timeout(timeout, sender.import(batch.into()))
+            .await??
+            .ok_or(RunError::MissingBatch)?;
+        tracing::info!(batch_id = %receipt.batch_id, duplicate = receipt.duplicate, "Audit batch accepted");
         return Ok(());
     }
 

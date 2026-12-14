@@ -3,9 +3,7 @@ package handler
 import (
 	"context"
 	"net/http"
-	"net/url"
 	"time"
-	"uuid"
 
 	"cargowatch/internal/detection"
 	"cargowatch/internal/event"
@@ -19,19 +17,10 @@ type Reader interface {
 
 func List(reader Reader, maxWindow time.Duration) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		params, err := url.ParseQuery(r.URL.RawQuery)
-		ids := params["cluster_id"]
-		if err != nil || len(ids) != 1 {
-			httpx.WriteError(w, http.StatusBadRequest, "one valid cluster_id is required")
-			return
-		}
-		clusterID, err := uuid.Parse(ids[0])
-		if err != nil || clusterID == uuid.Nil() || clusterID.String() != ids[0] {
-			httpx.WriteError(w, http.StatusBadRequest, "one valid cluster_id is required")
-			return
-		}
+		scope := httpx.EventScopeFrom(r.Context())
+		params := scope.Params
 
-		namespace, pod := r.PathValue("namespace"), r.PathValue("pod")
+		namespace, pod := scope.Namespace, r.PathValue("pod")
 		if namespace == "" || pod == "" {
 			httpx.WriteError(w, http.StatusBadRequest, "namespace and pod are required")
 			return
@@ -63,9 +52,9 @@ func List(reader Reader, maxWindow time.Duration) http.HandlerFunc {
 		}
 
 		query := timeline.Query{
-			ClusterID:             clusterID.String(),
+			ClusterID:             scope.ClusterID.String(),
 			Namespace:             namespace,
-			RestrictFlowNamespace: httpx.IsNamespaceScoped(r.Context()),
+			RestrictFlowNamespace: scope.NamespaceRestricted,
 			Pod:                   pod,
 			From:                  from,
 			Through:               through,

@@ -14,11 +14,12 @@ import (
 type Broker struct {
 	conn  *kgo.Client
 	store BatchStore
+	topic string
 }
 
 type BatchStore interface {
-	PublishOnce(context.Context, service.AcceptedBatch, func() error) (bool, error)
-	ProcessOnce(context.Context, service.AcceptedBatch, func() error) error
+	PublishOnce(context.Context, service.AcceptedBatch, func(context.Context) error) (bool, error)
+	ProcessOnce(context.Context, service.AcceptedBatch, func(context.Context) error) error
 }
 
 func Open(ctx context.Context, connection Connection, topics TopicsConfig, store BatchStore) (*Broker, error) {
@@ -30,19 +31,19 @@ func Open(ctx context.Context, connection Connection, topics TopicsConfig, store
 		return nil, err
 	}
 
-	if err := prepareTopics(ctx, conn, topics); err != nil {
+	if err := prepareTopics(ctx, conn, connection.topics, topics); err != nil {
 		conn.Close()
 		return nil, err
 	}
 
-	return &Broker{conn: conn, store: store}, nil
+	return &Broker{conn: conn, store: store, topic: connection.topics.ingest}, nil
 }
 
 func (b *Broker) Close() { b.conn.Close() }
 
 func (b *Broker) Publish(ctx context.Context, batch service.AcceptedBatch) (bool, error) {
 	if b.store != nil {
-		return b.store.PublishOnce(ctx, batch, func() error { return b.publish(ctx, batch) })
+		return b.store.PublishOnce(ctx, batch, func(attempt context.Context) error { return b.publish(attempt, batch) })
 	}
 	return false, b.publish(ctx, batch)
 }
@@ -54,7 +55,7 @@ func (b *Broker) publish(ctx context.Context, batch service.AcceptedBatch) error
 	}
 
 	record := &kgo.Record{
-		Topic: ingestTopic,
+		Topic: b.topic,
 		Key:   []byte(batch.ClusterID.String()),
 		Value: payload,
 	}

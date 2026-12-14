@@ -15,6 +15,7 @@ import (
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
 
 	"cargowatch/internal/detection"
+	"cargowatch/internal/event"
 	"cargowatch/internal/event/alert"
 	alertservice "cargowatch/internal/event/alert/service"
 	"cargowatch/internal/event/audit"
@@ -131,7 +132,7 @@ func verifyAlertFeed(t *testing.T, handler http.Handler, db *eventstore.ClickHou
 	}
 
 	const scanLimit = 1 // alerts inspected in each scan
-	service := alertservice.New(db, statusFixture{acceptedItem.ID.Digest(): {Status: alert.Acknowledged}}, scanLimit)
+	service := alertservice.New(db, statusFixture{acceptedItem.ID.Digest(): {Status: alert.Acknowledged}}, scanLimit, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultAlertStatusTimeout})
 	query := alert.Query{
 		ClusterID: clusterID,
 		FromUS:    when.UnixMicro(),

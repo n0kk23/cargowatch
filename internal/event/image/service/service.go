@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"slices"
-	"time"
 	"uuid"
 
 	"cargowatch/internal/event"
@@ -16,11 +15,12 @@ type Store interface {
 }
 
 type Service struct {
-	store Store
+	store    Store
+	timeouts event.StoreTimeouts
 }
 
-func New(store Store) *Service {
-	return &Service{store: store}
+func New(store Store, timeouts event.StoreTimeouts) *Service {
+	return &Service{store: store, timeouts: timeouts}
 }
 
 func (s *Service) Ingest(ctx context.Context, clusterID uuid.UUID, events []image.Event) error {
@@ -34,13 +34,13 @@ func (s *Service) Ingest(ctx context.Context, clusterID uuid.UUID, events []imag
 		records[i].ClusterID = id
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, s.timeouts.Write)
 	defer cancel()
 	return s.store.InsertImages(ctx, records)
 }
 
 func (s *Service) List(ctx context.Context, query image.Query) (event.Page[image.Event, image.Key], error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, s.timeouts.Read)
 	defer cancel()
 
 	limit := query.Limit

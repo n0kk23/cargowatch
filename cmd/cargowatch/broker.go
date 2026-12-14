@@ -48,7 +48,7 @@ func openBroker(ctx context.Context, cfg config.Broker, db *sql.DB, logger *zap.
 
 		startup, cancel := context.WithTimeout(ctx, cfg.KafkaStartupTimeout)
 		defer cancel()
-		store := postgres.NewKafkaBatchStore(db, cfg.KafkaDuplicateWindow)
+		store := postgres.NewKafkaBatchStore(db, cfg.KafkaDuplicateWindow, cfg.KafkaRequestTimeout)
 		broker, err := kafka.Open(startup, connection, cfg.KafkaTopics, store)
 		if err != nil {
 			return brokerConnection{}, err

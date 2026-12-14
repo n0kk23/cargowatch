@@ -26,6 +26,12 @@ type TopicsConfig struct {
 	QuarantineRetention time.Duration
 }
 
+type topicNames struct {
+	ingest     string
+	quarantine string
+	group      string
+}
+
 func (c TopicsConfig) Validate() error {
 	for _, setting := range []struct {
 		name  string
@@ -41,10 +47,10 @@ func (c TopicsConfig) Validate() error {
 	return nil
 }
 
-func describeTopics(ctx context.Context, conn *kgo.Client) ([]kmsg.MetadataResponseTopic, error) {
+func describeTopics(ctx context.Context, conn *kgo.Client, names topicNames) ([]kmsg.MetadataResponseTopic, error) {
 	request := kmsg.NewPtrMetadataRequest()
 	// The adapter creates topics explicitly so a metadata check never changes broker state.
-	for _, name := range []string{ingestTopic, quarantineTopic} {
+	for _, name := range []string{names.ingest, names.quarantine} {
 		request.Topics = append(request.Topics, kmsg.MetadataRequestTopic{Topic: new(name)})
 	}
 	response, err := request.RequestWith(ctx, conn)
@@ -55,22 +61,22 @@ func describeTopics(ctx context.Context, conn *kgo.Client) ([]kmsg.MetadataRespo
 		return nil, errors.New("incomplete Kafka topic metadata")
 	}
 	for _, topic := range response.Topics {
-		if topic.Topic == nil || (*topic.Topic != ingestTopic && *topic.Topic != quarantineTopic) {
+		if topic.Topic == nil || (*topic.Topic != names.ingest && *topic.Topic != names.quarantine) {
 			return nil, errors.New("unexpected Kafka topic metadata")
 		}
 	}
 	return response.Topics, nil
 }
 
-func prepareTopics(ctx context.Context, conn *kgo.Client, config TopicsConfig) error {
-	topics, err := describeTopics(ctx, conn)
+func prepareTopics(ctx context.Context, conn *kgo.Client, names topicNames, config TopicsConfig) error {
+	topics, err := describeTopics(ctx, conn, names)
 	if err != nil {
 		return err
 	}
 
 	retention := map[string]time.Duration{
-		ingestTopic:     config.IngestRetention,
-		quarantineTopic: config.QuarantineRetention,
+		names.ingest:     config.IngestRetention,
+		names.quarantine: config.QuarantineRetention,
 	}
 	request := kmsg.NewPtrCreateTopicsRequest()
 	alter := kmsg.NewPtrIncrementalAlterConfigsRequest()

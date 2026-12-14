@@ -14,12 +14,16 @@ import (
 
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
 
+	"cargowatch/internal/account"
+	accounthandler "cargowatch/internal/account/handler"
 	"cargowatch/internal/detection"
+	"cargowatch/internal/event"
 	"cargowatch/internal/event/audit"
 	"cargowatch/internal/event/flow"
 	"cargowatch/internal/event/podsecurity"
 	"cargowatch/internal/event/process"
 	"cargowatch/internal/event/timeline"
+	timelineservice "cargowatch/internal/event/timeline/service"
 	"cargowatch/internal/eventstore"
 	"cargowatch/internal/httpx"
 )
@@ -126,8 +130,16 @@ func verifyPodTimeline(t *testing.T, handler http.Handler, db *eventstore.ClickH
 	params.Set("limit", limit)
 	response := httptest.NewRecorder()
 	path := testAPIPath + "/pods/" + namespace + "/" + pod + "/timeline?" + params.Encode()
-	request := httptest.NewRequestWithContext(httpx.WithNamespaceScope(t.Context()), http.MethodGet, path, nil)
-	handler.ServeHTTP(response, request)
+	cluster := uuid.MustParse(clusterID)
+	sessions := &testSessions{active: true, grants: []account.Grant{{Role: account.ClusterReader, ClusterID: &cluster, Namespace: namespace}}}
+	scopedHandler := New(Config{
+		Accounts:            accounthandler.New(nil, sessions, false),
+		PodTimeline:         timelineservice.New(db, event.DefaultReadTimeout),
+		PodHistoryMaxWindow: time.Hour,
+	})
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
+	request.AddCookie(&http.Cookie{Name: "cargowatch_session", Value: "token"})
+	scopedHandler.ServeHTTP(response, request)
 	var page httpx.EventPage[timeline.Event]
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &page) != nil ||
 		len(page.Items) != len(expected) || page.Items[len(page.Items)-1].Flow == nil ||

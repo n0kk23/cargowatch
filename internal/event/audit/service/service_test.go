@@ -12,7 +12,7 @@ import (
 
 func TestIngestBindsRegisteredScope(t *testing.T) {
 	store := &auditStore{}
-	svc := New(store)
+	svc := New(store, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout})
 	clusterID := uuid.MustParse("00000000-0000-4000-8000-000000000001")
 	events := []audit.Event{{AuditID: "request", ClusterID: "foreign"}}
 
@@ -30,7 +30,7 @@ func TestIngestBindsRegisteredScope(t *testing.T) {
 
 func TestIngestRequiresCluster(t *testing.T) {
 	store := &auditStore{}
-	err := New(store).Ingest(t.Context(), uuid.Nil(), []audit.Event{{AuditID: "request"}})
+	err := New(store, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}).Ingest(t.Context(), uuid.Nil(), []audit.Event{{AuditID: "request"}})
 	if !errors.Is(err, event.ErrInvalidPayload) || store.records != nil {
 		t.Fatalf("zero cluster ID: got error %v and records %+v", err, store.records)
 	}

@@ -211,7 +211,7 @@ func startReplica(t *testing.T, ctx context.Context, config Config, registry tes
 	}
 	t.Cleanup(broker.Close)
 
-	replica, err := Open(ctx, config, service.New(registry, broker), registry, zap.NewNop())
+	replica, err := Open(ctx, config, service.New(registry, broker, service.DefaultAcceptTimeout), registry, zap.NewNop())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -20,6 +20,7 @@ import (
 	clusterservice "cargowatch/internal/cluster/service"
 	"cargowatch/internal/config"
 	"cargowatch/internal/detection"
+	"cargowatch/internal/event"
 	alertservice "cargowatch/internal/event/alert/service"
 	auditkubernetes "cargowatch/internal/event/audit/kubernetes"
 	auditservice "cargowatch/internal/event/audit/service"
@@ -61,21 +62,24 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 
 	db := eventstore.Open(settings.Database.ClickHouse)
 	defer func() { _ = db.Close() }()
-	audit := auditservice.New(db)
+	audit := auditservice.New(db, settings.EventStoreTimeouts)
 	auditReader := auditkubernetes.Reader{CaptureExecCommand: settings.AuditExecCommand}
-	images := imageservice.New(db)
+	images := imageservice.New(db, settings.EventStoreTimeouts)
 	podSecurity := podsecurityservice.New(db, settings.PodSecurityDBTimeout)
-	deployments := deploymentservice.New(db)
-	processes := processservice.New(db)
-	flows := flowservice.New(db)
+	deployments := deploymentservice.New(db, settings.EventStoreTimeouts)
+	processes := processservice.New(db, settings.EventStoreTimeouts)
+	flows := flowservice.New(db, settings.EventStoreTimeouts)
 	registryDB := postgres.Open(settings.Database.Postgres)
 	defer func() { _ = registryDB.Close() }()
 
-	alerts := alertservice.New(db, postgres.NewAlertStatusStore(registryDB), settings.AlertStatusScanLimit)
+	alerts := alertservice.New(db, postgres.NewAlertStatusStore(registryDB), settings.AlertStatusScanLimit, event.StoreTimeouts{Read: settings.EventStoreTimeouts.Read, Write: settings.AlertStatusTimeout})
 	clusterStore := postgres.NewClusterStore(registryDB)
-	clusters := clusterservice.New(clusterStore)
+	clusters := clusterservice.New(clusterStore, settings.RegistryTimeout)
 	api := httpapi.Config{
 		Logger:               logger,
+		HTTPImportToken:      settings.HTTPImportToken,
+		ImportLookupTimeout:  settings.RegistryTimeout,
+		ReadyTimeout:         settings.HTTP.ReadyTimeout,
 		Alerts:               alerts,
 		AlertStatuses:        alerts,
 		Audit:                audit,
@@ -85,8 +89,8 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		Images:               images,
 		PodSecurity:          podSecurity,
 		Deployments:          deployments,
-		ExecMatcher:          execservice.New(db, settings.ExecNetworkFlowLimit),
-		PodTimeline:          timelineservice.New(db),
+		ExecMatcher:          execservice.New(db, settings.ExecNetworkFlowLimit, settings.EventStoreTimeouts.Read),
+		PodTimeline:          timelineservice.New(db, settings.EventStoreTimeouts.Read),
 		PodHistoryMaxWindow:  settings.PodHistoryMaxWindow,
 		CheckReady:           db.Check,
 		CheckRegistry:        func(ctx context.Context) error { return postgres.CheckRegistry(ctx, registryDB) },
@@ -115,7 +119,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	api.CheckBroker = broker.consumer.Check
 
 	agents := postgres.NewAgentStore(registryDB)
-	transport, err := ingest.Open(ctx, settings.GRPC, ingestservice.New(agents, broker.publisher), agents, logger)
+	transport, err := ingest.Open(ctx, settings.GRPC, ingestservice.New(agents, broker.publisher, settings.IngestAcceptTimeout), agents, logger)
 	if err != nil {
 		return err
 	}
@@ -134,17 +138,17 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	server := http.Server{
 		Addr:              *listen,
 		Handler:           httpapi.New(api),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      15 * time.Second,
-		IdleTimeout:       30 * time.Second,
+		ReadHeaderTimeout: settings.HTTP.ReadHeaderTimeout,
+		ReadTimeout:       settings.HTTP.ReadTimeout,
+		WriteTimeout:      settings.HTTP.WriteTimeout,
+		IdleTimeout:       settings.HTTP.IdleTimeout,
 	}
 	logger.Info("Starting CargoWatch HTTP server", zap.String("address", *listen))
-	group.Go(func() error { return runServer(groupCtx, &server) })
+	group.Go(func() error { return runServer(groupCtx, &server, settings.HTTP.ShutdownTimeout) })
 	return group.Wait()
 }
 
-func runServer(ctx context.Context, server *http.Server) error {
+func runServer(ctx context.Context, server *http.Server, shutdownTimeout time.Duration) error {
 	done := make(chan error, 1)
 	go func() { done <- server.ListenAndServe() }()
 
@@ -152,7 +156,7 @@ func runServer(ctx context.Context, server *http.Server) error {
 	case err := <-done:
 		return err
 	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		shutdown, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 
 		if err := server.Shutdown(shutdown); err != nil {

@@ -7,55 +7,93 @@ package queries
 
 import (
 	"context"
+	"database/sql"
 
 	"uuid"
 )
 
 const claimKafkaBatch = `-- name: ClaimKafkaBatch :execrows
-INSERT INTO kafka_batch_receipts (cluster_id, batch_id, processed, expires_at)
-VALUES ($1, $2, $3, 'infinity')
+INSERT INTO kafka_batch_receipts (cluster_id, batch_id, processed, owner_id, expires_at)
+VALUES (
+    $1, $2, $3, $4::uuid,
+    clock_timestamp() + make_interval(secs => $5::double precision)
+)
 ON CONFLICT (cluster_id, batch_id, processed)
-DO UPDATE SET expires_at = 'infinity'
+DO UPDATE SET owner_id = EXCLUDED.owner_id, expires_at = EXCLUDED.expires_at
 WHERE kafka_batch_receipts.expires_at <= clock_timestamp()
 `
 
 type ClaimKafkaBatchParams struct {
-	ClusterID uuid.UUID
-	BatchID   uuid.UUID
-	Processed bool
+	ClusterID    uuid.UUID
+	BatchID      uuid.UUID
+	Processed    bool
+	OwnerID      uuid.UUID
+	LeaseSeconds float64
 }
 
 func (q *Queries) ClaimKafkaBatch(ctx context.Context, arg ClaimKafkaBatchParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, claimKafkaBatch, arg.ClusterID, arg.BatchID, arg.Processed)
+	result, err := q.db.ExecContext(ctx, claimKafkaBatch,
+		arg.ClusterID,
+		arg.BatchID,
+		arg.Processed,
+		arg.OwnerID,
+		arg.LeaseSeconds,
+	)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
 }
 
-const expireKafkaBatchAt = `-- name: ExpireKafkaBatchAt :exec
+const confirmKafkaBatch = `-- name: ConfirmKafkaBatch :execrows
 UPDATE kafka_batch_receipts
-SET expires_at = clock_timestamp() + make_interval(secs => $1::double precision)
+SET owner_id = NULL, expires_at = clock_timestamp() + make_interval(secs => $1::double precision)
 WHERE cluster_id = $2
   AND batch_id = $3
   AND processed = $4
+  AND owner_id = $5::uuid
 `
 
-type ExpireKafkaBatchAtParams struct {
+type ConfirmKafkaBatchParams struct {
 	WindowSeconds float64
 	ClusterID     uuid.UUID
 	BatchID       uuid.UUID
 	Processed     bool
+	OwnerID       uuid.UUID
 }
 
-func (q *Queries) ExpireKafkaBatchAt(ctx context.Context, arg ExpireKafkaBatchAtParams) error {
-	_, err := q.db.ExecContext(ctx, expireKafkaBatchAt,
+func (q *Queries) ConfirmKafkaBatch(ctx context.Context, arg ConfirmKafkaBatchParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, confirmKafkaBatch,
 		arg.WindowSeconds,
 		arg.ClusterID,
 		arg.BatchID,
 		arg.Processed,
+		arg.OwnerID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const kafkaBatchConfirmed = `-- name: KafkaBatchConfirmed :one
+SELECT owner_id IS NULL AND expires_at > clock_timestamp() AS confirmed
+FROM kafka_batch_receipts
+WHERE cluster_id = $1 AND batch_id = $2
+  AND processed = $3
+`
+
+type KafkaBatchConfirmedParams struct {
+	ClusterID uuid.UUID
+	BatchID   uuid.UUID
+	Processed bool
+}
+
+func (q *Queries) KafkaBatchConfirmed(ctx context.Context, arg KafkaBatchConfirmedParams) (sql.NullBool, error) {
+	row := q.db.QueryRowContext(ctx, kafkaBatchConfirmed, arg.ClusterID, arg.BatchID, arg.Processed)
+	var confirmed sql.NullBool
+	err := row.Scan(&confirmed)
+	return confirmed, err
 }
 
 const pruneExpiredKafkaBatches = `-- name: PruneExpiredKafkaBatches :execrows
@@ -76,4 +114,27 @@ func (q *Queries) PruneExpiredKafkaBatches(ctx context.Context, batchLimit int32
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const releaseKafkaBatch = `-- name: ReleaseKafkaBatch :exec
+DELETE FROM kafka_batch_receipts
+WHERE cluster_id = $1 AND batch_id = $2
+  AND processed = $3 AND owner_id = $4::uuid
+`
+
+type ReleaseKafkaBatchParams struct {
+	ClusterID uuid.UUID
+	BatchID   uuid.UUID
+	Processed bool
+	OwnerID   uuid.UUID
+}
+
+func (q *Queries) ReleaseKafkaBatch(ctx context.Context, arg ReleaseKafkaBatchParams) error {
+	_, err := q.db.ExecContext(ctx, releaseKafkaBatch,
+		arg.ClusterID,
+		arg.BatchID,
+		arg.Processed,
+		arg.OwnerID,
+	)
+	return err
 }

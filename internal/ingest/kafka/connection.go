@@ -27,6 +27,7 @@ const (
 
 type ConnectionConfig struct {
 	Addresses     []string
+	Namespace     string
 	TLSEnabled    bool
 	CAFile        string
 	SASLMechanism SASLMechanism
@@ -59,6 +60,7 @@ func (c ConnectionConfig) Validate() error {
 // Connection holds the dial and authentication options shared by all Kafka clients.
 type Connection struct {
 	options []kgo.Opt
+	topics  topicNames
 }
 
 func PrepareConnection(config ConnectionConfig) (Connection, error) {
@@ -99,7 +101,13 @@ func PrepareConnection(config ConnectionConfig) (Connection, error) {
 		}
 		options = append(options, kgo.SASL(mechanism))
 	}
-	return Connection{options: options}, nil
+	topics := topicNames{ingest: ingestTopic, quarantine: quarantineTopic, group: group}
+	if config.Namespace != "" {
+		topics.ingest += "." + config.Namespace
+		topics.quarantine += "." + config.Namespace
+		topics.group += "." + config.Namespace
+	}
+	return Connection{options: options, topics: topics}, nil
 }
 
 func (c Connection) newClient(options ...kgo.Opt) (*kgo.Client, error) {
