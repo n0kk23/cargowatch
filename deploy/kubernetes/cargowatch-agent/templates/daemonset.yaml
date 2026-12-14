@@ -68,6 +68,10 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
+            {{- if ne $.Values.reportIntervalSeconds nil }}
+            - name: CARGOWATCH_AGENT_REPORT_INTERVAL_SECONDS
+              value: {{ $.Values.reportIntervalSeconds | quote }}
+            {{- end }}
           securityContext:
             # Node exports and the queue are owned by root.
             runAsUser: 0

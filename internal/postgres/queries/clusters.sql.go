@@ -69,8 +69,9 @@ func (q *Queries) IsClusterEnabled(ctx context.Context, id uuid.UUID) (bool, err
 
 const listClusters = `-- name: ListClusters :many
 SELECT cluster.id, cluster.name, cluster.is_enabled, cluster.version,
-       cluster.created_at, cluster.updated_at, cluster.first_ready_at,
-       report.agent_id, report.node_name, report.source, report.agent_version, report.reported_at
+       cluster.created_at, cluster.updated_at, cluster.first_ready_at, cluster.last_processed_batch_at,
+       report.agent_id, report.node_name, report.source, report.agent_version, report.reported_at,
+       report.report_interval_seconds
 FROM kubernetes_clusters AS cluster
 LEFT JOIN ingest_agents AS agent ON agent.cluster_id = cluster.id AND agent.is_enabled
 LEFT JOIN ingest_agent_sources AS report ON report.agent_id = agent.id
@@ -78,18 +79,20 @@ ORDER BY cluster.id, report.agent_id, report.node_name, report.source
 `
 
 type ListClustersRow struct {
-	ID           uuid.UUID
-	Name         string
-	IsEnabled    bool
-	Version      int64
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
-	FirstReadyAt sql.NullTime
-	AgentID      *uuid.UUID
-	NodeName     sql.NullString
-	Source       sql.NullString
-	AgentVersion sql.NullString
-	ReportedAt   sql.NullTime
+	ID                    uuid.UUID
+	Name                  string
+	IsEnabled             bool
+	Version               int64
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
+	FirstReadyAt          sql.NullTime
+	LastProcessedBatchAt  sql.NullTime
+	AgentID               *uuid.UUID
+	NodeName              sql.NullString
+	Source                sql.NullString
+	AgentVersion          sql.NullString
+	ReportedAt            sql.NullTime
+	ReportIntervalSeconds sql.NullInt32
 }
 
 func (q *Queries) ListClusters(ctx context.Context) ([]ListClustersRow, error) {
@@ -109,11 +112,13 @@ func (q *Queries) ListClusters(ctx context.Context) ([]ListClustersRow, error) {
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.FirstReadyAt,
+			&i.LastProcessedBatchAt,
 			&i.AgentID,
 			&i.NodeName,
 			&i.Source,
 			&i.AgentVersion,
 			&i.ReportedAt,
+			&i.ReportIntervalSeconds,
 		); err != nil {
 			return nil, err
 		}
@@ -126,6 +131,17 @@ func (q *Queries) ListClusters(ctx context.Context) ([]ListClustersRow, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const recordProcessedBatch = `-- name: RecordProcessedBatch :exec
+UPDATE kubernetes_clusters
+SET last_processed_batch_at = GREATEST(last_processed_batch_at, statement_timestamp())
+WHERE id = $1
+`
+
+func (q *Queries) RecordProcessedBatch(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.ExecContext(ctx, recordProcessedBatch, id)
+	return err
 }
 
 const setClusterEnabled = `-- name: SetClusterEnabled :one

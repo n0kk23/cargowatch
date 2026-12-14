@@ -45,13 +45,18 @@ func (s *streamServer) Ready(ctx context.Context, request *ingestv1.ReadyRequest
 	if len(version) > maxAgentVersionBytes || strings.TrimSpace(version) == "" || strings.ContainsFunc(version, unicode.IsControl) {
 		return nil, status.Error(codes.InvalidArgument, "invalid agent version")
 	}
+	interval := request.ReportIntervalSeconds
+	if interval != nil && *interval <= 0 {
+		return nil, status.Error(codes.InvalidArgument, "report interval must be positive")
+	}
 
 	ctx, cancel := context.WithTimeout(ctx, s.readyTimeout)
 	defer cancel()
 	recorded, err := s.recorder.RecordAgentReady(ctx, agentID, service.ReadyReport{
-		NodeName:     node,
-		Source:       source,
-		AgentVersion: version,
+		NodeName:              node,
+		Source:                source,
+		AgentVersion:          version,
+		ReportIntervalSeconds: interval,
 	})
 	if err != nil {
 		s.logger.Warn("Agent readiness write failed", zap.Stringer("agentId", agentID), zap.Error(secret.RedactError(err)))

@@ -8,6 +8,9 @@ endpoint: ""
 # The client certificate URI SAN must be urn:cargowatch:agent:<registered-agent-uuid>.
 tlsSecretName: ""
 
+# Override the agent's default of 300 seconds between reports.
+reportIntervalSeconds: null
+
 hubble:
   # Enable after configuring the Cilium static exporter with cilium-hubble-values.yaml.
   enabled: false

@@ -46,11 +46,17 @@ func (s *AgentStore) FindEnabledAgentCluster(ctx context.Context, agentID ingest
 }
 
 func (s *AgentStore) RecordAgentReady(ctx context.Context, agentID ingestservice.AgentID, report ingestservice.ReadyReport) (bool, error) {
+	var interval sql.NullInt32
+	if report.ReportIntervalSeconds != nil {
+		interval = sql.NullInt32{Int32: *report.ReportIntervalSeconds, Valid: true}
+	}
+
 	rows, err := s.queries.RecordAgentReady(ctx, queries.RecordAgentReadyParams{
-		AgentID:      uuid.UUID(agentID),
-		NodeName:     report.NodeName,
-		Source:       string(report.Source),
-		AgentVersion: report.AgentVersion,
+		AgentID:               uuid.UUID(agentID),
+		NodeName:              report.NodeName,
+		Source:                string(report.Source),
+		AgentVersion:          report.AgentVersion,
+		ReportIntervalSeconds: interval,
 	})
 	return rows > 0, err
 }

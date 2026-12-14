@@ -252,7 +252,17 @@ func TestPostgresClusterRegistry(t *testing.T) {
 		t.Fatalf("unexpected initial cluster metadata: %+v", before)
 	}
 	checkCluster(secondCluster, true, 1)
-	report := ingestservice.ReadyReport{NodeName: "worker-01", Source: ingestservice.Tetragon, AgentVersion: "0.1.0"}
+	const (
+		fiveMinuteIntervalSeconds int32 = 300
+		tenMinuteIntervalSeconds  int32 = 600
+	)
+	interval := fiveMinuteIntervalSeconds
+	report := ingestservice.ReadyReport{
+		NodeName:              "worker-01",
+		Source:                ingestservice.Tetragon,
+		AgentVersion:          "0.1.0",
+		ReportIntervalSeconds: &interval,
+	}
 	recordReady := func(agentID ingestservice.AgentID, want bool) {
 		t.Helper()
 		recorded, err := agents.RecordAgentReady(ctx, agentID, report)
@@ -269,21 +279,35 @@ func TestPostgresClusterRegistry(t *testing.T) {
 		active.AgentSources[0].Source != report.Source ||
 		active.AgentSources[0].AgentVersion != report.AgentVersion ||
 		active.AgentSources[0].ReportedAt.Before(*active.FirstReadyAt) ||
+		active.AgentSources[0].ReportIntervalSeconds == nil ||
+		*active.AgentSources[0].ReportIntervalSeconds != fiveMinuteIntervalSeconds ||
+		active.LastProcessedBatchAt != nil ||
 		!strings.Contains(request(http.MethodGet, clustersPath, "", http.StatusOK).Body.String(), `"status":"active"`) {
 		t.Fatalf("unexpected active cluster: %+v", active)
 	}
 	report.AgentVersion = "0.2.0"
+	interval = tenMinuteIntervalSeconds
 	recordReady(secondAgent, true)
 	report.Source = ingestservice.Hubble
+	interval = fiveMinuteIntervalSeconds
 	recordReady(secondAgent, true)
+	if err := postgres.NewClusterStore(db).RecordProcessedBatch(ctx, registeredCluster.ID); err != nil {
+		t.Fatal(err)
+	}
 	updated := checkCluster(secondCluster, true, 1)
-	if updated.FirstReadyAt == nil || !updated.FirstReadyAt.Equal(*active.FirstReadyAt) || len(updated.AgentSources) != 2 ||
+	if updated.FirstReadyAt == nil || !updated.FirstReadyAt.Equal(*active.FirstReadyAt) ||
+		updated.LastProcessedBatchAt == nil || len(updated.AgentSources) != 2 ||
 		!slices.ContainsFunc(updated.AgentSources, func(source cluster.AgentSource) bool {
-			return source.Source == ingestservice.Tetragon && source.AgentVersion == report.AgentVersion
+			return source.Source == ingestservice.Tetragon && source.AgentVersion == report.AgentVersion &&
+				source.ReportIntervalSeconds != nil && *source.ReportIntervalSeconds == tenMinuteIntervalSeconds
+		}) ||
+		!slices.ContainsFunc(updated.AgentSources, func(source cluster.AgentSource) bool {
+			return source.Source == ingestservice.Hubble &&
+				source.ReportIntervalSeconds != nil && *source.ReportIntervalSeconds == fiveMinuteIntervalSeconds
 		}) {
 		t.Fatalf("unexpected cluster after repeated Ready: %+v", updated)
 	}
-	if got := checkCluster(firstCluster, true, 1); got.FirstReadyAt != nil || got.Name != firstCluster {
+	if got := checkCluster(firstCluster, true, 1); got.FirstReadyAt != nil || got.LastProcessedBatchAt != nil || got.Name != firstCluster {
 		t.Fatalf("Ready affected a different cluster or changed its name: %+v", got)
 	}
 	request(http.MethodPatch, clustersPath+"/00000000-0000-0000-0000-000000000012", `{"isEnabled":false,"version":1}`, http.StatusNotFound)

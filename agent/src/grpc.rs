@@ -125,22 +125,35 @@ impl GrpcPublisher {
         })
     }
 
-    pub(crate) async fn report_ready(&self, source: Source, node_name: String) {
+    pub(crate) async fn report_ready(
+        &self,
+        source: Source,
+        node_name: String,
+        report_interval_seconds: i32,
+    ) {
         let request = proto::ReadyRequest {
             agent_version: env!("CARGO_PKG_VERSION").to_owned(),
             node_name,
             source: proto::Source::from(source).into(),
+            report_interval_seconds: Some(report_interval_seconds),
         };
+        let report_interval =
+            Duration::from_secs(u64::from(report_interval_seconds.unsigned_abs()));
         let mut retry_delay = REPLAY_INTERVAL;
         loop {
             let mut client = IngestClient::new(self.channel.clone());
             let error = match timeout(ATTEMPT_TIMEOUT, client.ready(request.clone())).await {
-                Ok(Ok(_)) => return,
+                Ok(Ok(_)) => {
+                    retry_delay = REPLAY_INTERVAL;
+                    tokio::time::sleep(report_interval).await;
+                    continue;
+                }
                 Ok(Err(status)) => GrpcError::from(status),
                 Err(error) => GrpcError::from(error),
             };
-            tracing::warn!(%error, retry_seconds = retry_delay.as_secs(), "Agent readiness report failed");
-            tokio::time::sleep(retry_delay).await;
+            let wait = retry_delay.min(report_interval);
+            tracing::warn!(%error, retry_seconds = wait.as_secs(), "Agent readiness report failed");
+            tokio::time::sleep(wait).await;
             retry_delay = (retry_delay * 2).min(MAX_REPLAY_INTERVAL);
         }
     }

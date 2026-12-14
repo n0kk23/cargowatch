@@ -6,7 +6,7 @@ publish = false
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive", "env"] }
 crc32c = "0.6"
 futures = { version = "0.3", default-features = false, features = ["std"] }
 itoa = "1"

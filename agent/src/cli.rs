@@ -12,6 +12,8 @@ use uuid::Uuid;
 use crate::ingest::audit::AuditBatch;
 use crate::ingest::batch::{BatchError, MAX_PAYLOAD_BYTES, Source};
 
+const DEFAULT_REPORT_INTERVAL_SECONDS: i32 = 300;
+
 #[derive(Parser)]
 #[command(about = "Collect and deliver Kubernetes events to CargoWatch")]
 pub(crate) struct Args {
@@ -42,6 +44,10 @@ pub(crate) struct Args {
     /// Maximum bytes on disk per input mode
     #[arg(long, default_value_t = 512 * 1024 * 1024)]
     pub(crate) spool_max_bytes: u64,
+
+    /// Seconds between collector readiness reports
+    #[arg(long, env = "CARGOWATCH_AGENT_REPORT_INTERVAL_SECONDS", default_value_t = DEFAULT_REPORT_INTERVAL_SECONDS, value_parser = clap::value_parser!(i32).range(1..))]
+    pub(crate) report_interval_seconds: i32,
 
     /// Kubernetes Audit v1 `EventList` file
     #[arg(long, required_unless_present_any = ["listen", "watch_deployments", "tetragon_export", "hubble_export", "watch_pod_images"], conflicts_with_all = ["listen", "watch_deployments", "tetragon_export", "hubble_export", "watch_pod_images"])]

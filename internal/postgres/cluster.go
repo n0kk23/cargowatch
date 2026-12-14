@@ -53,20 +53,32 @@ func (s *ClusterStore) ListClusters(ctx context.Context) ([]cluster.Cluster, err
 			if row.FirstReadyAt.Valid {
 				registered.FirstReadyAt = &row.FirstReadyAt.Time
 			}
+			if row.LastProcessedBatchAt.Valid {
+				registered.LastProcessedBatchAt = &row.LastProcessedBatchAt.Time
+			}
 			clusters = append(clusters, registered)
 		}
 		if row.AgentID != nil {
+			var interval *int32
+			if row.ReportIntervalSeconds.Valid {
+				interval = &row.ReportIntervalSeconds.Int32
+			}
 			registered := &clusters[len(clusters)-1]
 			registered.AgentSources = append(registered.AgentSources, cluster.AgentSource{
-				AgentID:      *row.AgentID,
-				NodeName:     row.NodeName.String,
-				Source:       ingestservice.Source(row.Source.String),
-				AgentVersion: row.AgentVersion.String,
-				ReportedAt:   row.ReportedAt.Time,
+				AgentID:               *row.AgentID,
+				NodeName:              row.NodeName.String,
+				Source:                ingestservice.Source(row.Source.String),
+				AgentVersion:          row.AgentVersion.String,
+				ReportedAt:            row.ReportedAt.Time,
+				ReportIntervalSeconds: interval,
 			})
 		}
 	}
 	return clusters, nil
+}
+
+func (s *ClusterStore) RecordProcessedBatch(ctx context.Context, clusterID uuid.UUID) error {
+	return s.queries.RecordProcessedBatch(ctx, clusterID)
 }
 
 func (s *ClusterStore) SetClusterEnabled(ctx context.Context, clusterID uuid.UUID, isEnabled bool, expectedVersion int64) error {

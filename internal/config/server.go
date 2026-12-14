@@ -13,30 +13,32 @@ import (
 )
 
 type Server struct {
-	Database             Database
-	Broker               Broker
-	GRPC                 ingest.Config
-	OIDC                 *keycloak.Config
-	DetectionTimeout     time.Duration
-	DetectionRulesFile   string
-	AuditExecCommand     bool
-	ExecNetworkFlowLimit int
-	PodHistoryMaxWindow  time.Duration
-	AlertStatusScanLimit int
+	Database              Database
+	Broker                Broker
+	GRPC                  ingest.Config
+	OIDC                  *keycloak.Config
+	DetectionTimeout      time.Duration
+	DetectionRulesFile    string
+	AuditExecCommand      bool
+	ExecNetworkFlowLimit  int
+	PodHistoryMaxWindow   time.Duration
+	AlertStatusScanLimit  int
+	IngestProgressTimeout time.Duration
 }
 
 type serverEnv struct {
-	Database             databaseEnv
-	Broker               brokerEnv
-	GRPC                 grpcEnv
-	OIDC                 oidcEnv
-	AuthEnabled          string           `env:"CARGOWATCH_AUTH_ENABLED" envDefault:"true"`
-	DetectionTimeout     positiveDuration `env:"CARGOWATCH_DETECTION_BATCH_TIMEOUT"`
-	DetectionRulesFile   string           `env:"CARGOWATCH_DETECTION_RULES_FILE"`
-	AuditExecCommand     bool             `env:"CARGOWATCH_AUDIT_CAPTURE_EXEC_COMMAND" envDefault:"false"`
-	ExecNetworkFlowLimit int              `env:"CARGOWATCH_EXEC_NETWORK_FLOW_LIMIT" envDefault:"25"`
-	PodHistoryMaxWindow  positiveDuration `env:"CARGOWATCH_POD_HISTORY_MAX_WINDOW" envDefault:"24h"`
-	AlertStatusScanLimit int              `env:"CARGOWATCH_ALERT_STATUS_SCAN_LIMIT" envDefault:"500"`
+	Database              databaseEnv
+	Broker                brokerEnv
+	GRPC                  grpcEnv
+	OIDC                  oidcEnv
+	AuthEnabled           string           `env:"CARGOWATCH_AUTH_ENABLED" envDefault:"true"`
+	DetectionTimeout      positiveDuration `env:"CARGOWATCH_DETECTION_BATCH_TIMEOUT"`
+	DetectionRulesFile    string           `env:"CARGOWATCH_DETECTION_RULES_FILE"`
+	AuditExecCommand      bool             `env:"CARGOWATCH_AUDIT_CAPTURE_EXEC_COMMAND" envDefault:"false"`
+	ExecNetworkFlowLimit  int              `env:"CARGOWATCH_EXEC_NETWORK_FLOW_LIMIT" envDefault:"25"`
+	PodHistoryMaxWindow   positiveDuration `env:"CARGOWATCH_POD_HISTORY_MAX_WINDOW" envDefault:"24h"`
+	AlertStatusScanLimit  int              `env:"CARGOWATCH_ALERT_STATUS_SCAN_LIMIT" envDefault:"500"`
+	IngestProgressTimeout positiveDuration `env:"CARGOWATCH_INGEST_PROGRESS_TIMEOUT" envDefault:"1s"`
 }
 
 type grpcEnv struct {
@@ -99,12 +101,13 @@ func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 			TLSDirectory: settings.GRPC.TLSDirectory,
 			ReadyTimeout: time.Duration(settings.GRPC.ReadyTimeout),
 		},
-		OIDC:                 oidc,
-		DetectionTimeout:     time.Duration(settings.DetectionTimeout),
-		DetectionRulesFile:   settings.DetectionRulesFile,
-		AuditExecCommand:     settings.AuditExecCommand,
-		ExecNetworkFlowLimit: settings.ExecNetworkFlowLimit,
-		PodHistoryMaxWindow:  time.Duration(settings.PodHistoryMaxWindow),
-		AlertStatusScanLimit: settings.AlertStatusScanLimit,
+		OIDC:                  oidc,
+		DetectionTimeout:      time.Duration(settings.DetectionTimeout),
+		DetectionRulesFile:    settings.DetectionRulesFile,
+		AuditExecCommand:      settings.AuditExecCommand,
+		ExecNetworkFlowLimit:  settings.ExecNetworkFlowLimit,
+		PodHistoryMaxWindow:   time.Duration(settings.PodHistoryMaxWindow),
+		AlertStatusScanLimit:  settings.AlertStatusScanLimit,
+		IngestProgressTimeout: time.Duration(settings.IngestProgressTimeout),
 	}, nil
 }

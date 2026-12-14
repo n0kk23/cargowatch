@@ -19,12 +19,14 @@ WITH enabled_agent AS (
     WHERE cluster.id = enabled_agent.cluster_id AND cluster.is_enabled
     RETURNING enabled_agent.id AS agent_id
 )
-INSERT INTO ingest_agent_sources (agent_id, node_name, source, agent_version, reported_at)
-SELECT connected_cluster.agent_id, sqlc.arg(node_name), sqlc.arg(source), sqlc.arg(agent_version), clock_timestamp()
+INSERT INTO ingest_agent_sources (agent_id, node_name, source, agent_version, reported_at, report_interval_seconds)
+SELECT connected_cluster.agent_id, sqlc.arg(node_name), sqlc.arg(source), sqlc.arg(agent_version),
+       clock_timestamp(), sqlc.narg(report_interval_seconds)
 FROM connected_cluster
 ON CONFLICT (agent_id, node_name, source) DO UPDATE
 SET agent_version = EXCLUDED.agent_version,
-    reported_at = EXCLUDED.reported_at;
+    reported_at = EXCLUDED.reported_at,
+    report_interval_seconds = EXCLUDED.report_interval_seconds;
 
 -- name: RegisterAgent :execrows
 -- A retry succeeds only for the original cluster and preserves is_enabled.

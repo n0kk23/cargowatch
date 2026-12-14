@@ -111,6 +111,16 @@ func TestStreamDelivery(t *testing.T) {
 	if _, err := readyClient.Ready(ctx, report); err != nil {
 		t.Fatalf("Ready with registered certificate: %v", err)
 	}
+	const reportIntervalSeconds int32 = 300
+	report.ReportIntervalSeconds = new(reportIntervalSeconds)
+	if _, err := readyClient.Ready(ctx, report); err != nil {
+		t.Fatalf("Ready with a report interval: %v", err)
+	}
+	report.ReportIntervalSeconds = new(int32)
+	if _, err := readyClient.Ready(ctx, report); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("Ready with a zero report interval: %v", err)
+	}
+	report.ReportIntervalSeconds = new(reportIntervalSeconds)
 	if _, err := readyClient.Ready(ctx, &ingestv1.ReadyRequest{}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("Ready without a source or version: %v", err)
 	}

@@ -7,6 +7,7 @@ package queries
 
 import (
 	"context"
+	"database/sql"
 
 	"uuid"
 )
@@ -38,19 +39,22 @@ WITH enabled_agent AS (
     WHERE cluster.id = enabled_agent.cluster_id AND cluster.is_enabled
     RETURNING enabled_agent.id AS agent_id
 )
-INSERT INTO ingest_agent_sources (agent_id, node_name, source, agent_version, reported_at)
-SELECT connected_cluster.agent_id, $2, $3, $4, clock_timestamp()
+INSERT INTO ingest_agent_sources (agent_id, node_name, source, agent_version, reported_at, report_interval_seconds)
+SELECT connected_cluster.agent_id, $2, $3, $4,
+       clock_timestamp(), $5
 FROM connected_cluster
 ON CONFLICT (agent_id, node_name, source) DO UPDATE
 SET agent_version = EXCLUDED.agent_version,
-    reported_at = EXCLUDED.reported_at
+    reported_at = EXCLUDED.reported_at,
+    report_interval_seconds = EXCLUDED.report_interval_seconds
 `
 
 type RecordAgentReadyParams struct {
-	AgentID      uuid.UUID
-	NodeName     string
-	Source       string
-	AgentVersion string
+	AgentID               uuid.UUID
+	NodeName              string
+	Source                string
+	AgentVersion          string
+	ReportIntervalSeconds sql.NullInt32
 }
 
 // Keep the first connection and its report in the same statement. The cluster
@@ -61,6 +65,7 @@ func (q *Queries) RecordAgentReady(ctx context.Context, arg RecordAgentReadyPara
 		arg.NodeName,
 		arg.Source,
 		arg.AgentVersion,
+		arg.ReportIntervalSeconds,
 	)
 	if err != nil {
 		return 0, err

@@ -84,12 +84,14 @@ func (Source) EnumDescriptor() ([]byte, []int) {
 
 // Each collector process reports the single source it has initialized.
 type ReadyRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	AgentVersion  string                 `protobuf:"bytes,1,opt,name=agent_version,json=agentVersion,proto3" json:"agent_version,omitempty"`
-	NodeName      string                 `protobuf:"bytes,2,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
-	Source        Source                 `protobuf:"varint,3,opt,name=source,proto3,enum=cargowatch.ingest.v1.Source" json:"source,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	AgentVersion string                 `protobuf:"bytes,1,opt,name=agent_version,json=agentVersion,proto3" json:"agent_version,omitempty"`
+	NodeName     string                 `protobuf:"bytes,2,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
+	Source       Source                 `protobuf:"varint,3,opt,name=source,proto3,enum=cargowatch.ingest.v1.Source" json:"source,omitempty"`
+	// The collector's configured interval between successful reports, in seconds.
+	ReportIntervalSeconds *int32 `protobuf:"varint,4,opt,name=report_interval_seconds,json=reportIntervalSeconds,proto3,oneof" json:"report_interval_seconds,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *ReadyRequest) Reset() {
@@ -141,6 +143,13 @@ func (x *ReadyRequest) GetSource() Source {
 		return x.Source
 	}
 	return Source_SOURCE_UNSPECIFIED
+}
+
+func (x *ReadyRequest) GetReportIntervalSeconds() int32 {
+	if x != nil && x.ReportIntervalSeconds != nil {
+		return *x.ReportIntervalSeconds
+	}
+	return 0
 }
 
 type Batch struct {
@@ -316,11 +325,13 @@ var File_agent_proto_ingest_proto protoreflect.FileDescriptor
 
 const file_agent_proto_ingest_proto_rawDesc = "" +
 	"\n" +
-	"\x18agent/proto/ingest.proto\x12\x14cargowatch.ingest.v1\x1a\x1bgoogle/protobuf/empty.proto\"\x86\x01\n" +
+	"\x18agent/proto/ingest.proto\x12\x14cargowatch.ingest.v1\x1a\x1bgoogle/protobuf/empty.proto\"\xdf\x01\n" +
 	"\fReadyRequest\x12#\n" +
 	"\ragent_version\x18\x01 \x01(\tR\fagentVersion\x12\x1b\n" +
 	"\tnode_name\x18\x02 \x01(\tR\bnodeName\x124\n" +
-	"\x06source\x18\x03 \x01(\x0e2\x1c.cargowatch.ingest.v1.SourceR\x06source\"g\n" +
+	"\x06source\x18\x03 \x01(\x0e2\x1c.cargowatch.ingest.v1.SourceR\x06source\x12;\n" +
+	"\x17report_interval_seconds\x18\x04 \x01(\x05H\x00R\x15reportIntervalSeconds\x88\x01\x01B\x1a\n" +
+	"\x18_report_interval_seconds\"g\n" +
 	"\x05Batch\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x124\n" +
 	"\x06source\x18\x02 \x01(\x0e2\x1c.cargowatch.ingest.v1.SourceR\x06source\x12\x18\n" +
@@ -385,6 +396,7 @@ func file_agent_proto_ingest_proto_init() {
 	if File_agent_proto_ingest_proto != nil {
 		return
 	}
+	file_agent_proto_ingest_proto_msgTypes[0].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

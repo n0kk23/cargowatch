@@ -28,7 +28,7 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type IngestClient interface {
-	// Records startup of a collector. The authenticated agent identifies its cluster.
+	// Records startup and periodic contact. The authenticated agent identifies its cluster.
 	Ready(ctx context.Context, in *ReadyRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	// A batch can be retried unchanged with the same ID after reconnecting.
 	Stream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[Batch, Receipt], error)
@@ -69,7 +69,7 @@ type Ingest_StreamClient = grpc.BidiStreamingClient[Batch, Receipt]
 // All implementations must embed UnimplementedIngestServer
 // for forward compatibility.
 type IngestServer interface {
-	// Records startup of a collector. The authenticated agent identifies its cluster.
+	// Records startup and periodic contact. The authenticated agent identifies its cluster.
 	Ready(context.Context, *ReadyRequest) (*emptypb.Empty, error)
 	// A batch can be retried unchanged with the same ID after reconnecting.
 	Stream(grpc.BidiStreamingServer[Batch, Receipt]) error

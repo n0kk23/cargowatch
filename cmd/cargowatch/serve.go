@@ -70,7 +70,8 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	defer func() { _ = registryDB.Close() }()
 
 	alerts := alertservice.New(db, postgres.NewAlertStatusStore(registryDB), settings.AlertStatusScanLimit)
-	clusters := clusterservice.New(postgres.NewClusterStore(registryDB))
+	clusterStore := postgres.NewClusterStore(registryDB)
+	clusters := clusterservice.New(clusterStore)
 	api := httpapi.Config{
 		Logger:              logger,
 		Alerts:              alerts,
@@ -117,10 +118,11 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 
 	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db), db, settings.DetectionTimeout, logger)
 	processor := ingest.NewProcessor(audit, auditReader, deployments, processes, flows, images, detector, logger)
+	process := ingest.TrackProgress(processor.Process, clusterStore, settings.IngestProgressTimeout, logger)
 	group, groupCtx := errgroup.WithContext(ctx)
 	logger.Info("Starting CargoWatch gRPC ingest", zap.String("address", settings.GRPC.Address))
 	group.Go(func() error { return transport.Run(groupCtx) })
-	group.Go(func() error { return broker.consumer.Run(groupCtx, processor.Process, logger) })
+	group.Go(func() error { return broker.consumer.Run(groupCtx, process, logger) })
 
 	server := http.Server{
 		Addr:              *listen,

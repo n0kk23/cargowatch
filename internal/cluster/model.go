@@ -24,14 +24,15 @@ const (
 )
 
 type Cluster struct {
-	ID           uuid.UUID
-	Name         string
-	IsEnabled    bool
-	Version      int64
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
-	FirstReadyAt *time.Time
-	AgentSources []AgentSource
+	ID                   uuid.UUID
+	Name                 string
+	IsEnabled            bool
+	Version              int64
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+	FirstReadyAt         *time.Time
+	LastProcessedBatchAt *time.Time
+	AgentSources         []AgentSource
 }
 
 func (c Cluster) Status() Status {
@@ -46,9 +47,10 @@ func (c Cluster) Status() Status {
 }
 
 type AgentSource struct {
-	AgentID      uuid.UUID
-	NodeName     string
-	Source       ingestservice.Source
-	AgentVersion string
-	ReportedAt   time.Time
+	AgentID               uuid.UUID
+	NodeName              string
+	Source                ingestservice.Source
+	AgentVersion          string
+	ReportedAt            time.Time
+	ReportIntervalSeconds *int32
 }

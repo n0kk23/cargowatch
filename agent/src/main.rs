@@ -94,7 +94,9 @@ async fn run(mut args: Args) -> Result<(), RunError> {
         tokio::spawn(async move {
             ready.notified().await;
             let node_name = std::env::var("CARGOWATCH_NODE_NAME").unwrap_or_default();
-            publisher.report_ready(source, node_name).await;
+            publisher
+                .report_ready(source, node_name, args.report_interval_seconds)
+                .await;
         })
     });
     let replay_sender = Arc::clone(&sender);

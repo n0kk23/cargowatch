@@ -28,21 +28,23 @@ type IngestAgent struct {
 }
 
 type IngestAgentSource struct {
-	AgentID      uuid.UUID
-	NodeName     string
-	Source       string
-	AgentVersion string
-	ReportedAt   time.Time
+	AgentID               uuid.UUID
+	NodeName              string
+	Source                string
+	AgentVersion          string
+	ReportedAt            time.Time
+	ReportIntervalSeconds sql.NullInt32
 }
 
 type KubernetesCluster struct {
-	ID           uuid.UUID
-	IsEnabled    bool
-	Version      int64
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
-	Name         string
-	FirstReadyAt sql.NullTime
+	ID                   uuid.UUID
+	IsEnabled            bool
+	Version              int64
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+	Name                 string
+	FirstReadyAt         sql.NullTime
+	LastProcessedBatchAt sql.NullTime
 }
 
 type RoleBinding struct {

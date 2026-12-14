@@ -7,7 +7,7 @@ import "google/protobuf/empty.proto";
 option go_package = "cargowatch/internal/ingest/v1;ingestv1";
 
 service Ingest {
-  // Records startup of a collector. The authenticated agent identifies its cluster.
+  // Records startup and periodic contact. The authenticated agent identifies its cluster.
   rpc Ready(ReadyRequest) returns (google.protobuf.Empty);
   // A batch can be retried unchanged with the same ID after reconnecting.
   rpc Stream(stream Batch) returns (stream Receipt);
@@ -18,6 +18,8 @@ message ReadyRequest {
   string agent_version = 1;
   string node_name = 2;
   Source source = 3;
+  // The collector's configured interval between successful reports, in seconds.
+  optional int32 report_interval_seconds = 4;
 }
 
 enum Source {

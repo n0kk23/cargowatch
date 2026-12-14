@@ -18,23 +18,25 @@ type updateClusterRequest struct {
 }
 
 type clusterResponse struct {
-	ID           uuid.UUID             `json:"id"`
-	Name         string                `json:"name"`
-	IsEnabled    bool                  `json:"isEnabled"`
-	Status       cluster.Status        `json:"status"`
-	Version      int64                 `json:"version"`
-	CreatedAt    time.Time             `json:"createdAt"`
-	UpdatedAt    time.Time             `json:"updatedAt"`
-	FirstReadyAt *time.Time            `json:"firstReadyAt"`
-	AgentSources []agentSourceResponse `json:"agentSources"`
+	ID                   uuid.UUID             `json:"id"`
+	Name                 string                `json:"name"`
+	IsEnabled            bool                  `json:"isEnabled"`
+	Status               cluster.Status        `json:"status"`
+	Version              int64                 `json:"version"`
+	CreatedAt            time.Time             `json:"createdAt"`
+	UpdatedAt            time.Time             `json:"updatedAt"`
+	FirstReadyAt         *time.Time            `json:"firstReadyAt"`
+	LastProcessedBatchAt *time.Time            `json:"lastProcessedBatchAt"`
+	AgentSources         []agentSourceResponse `json:"agentSources"`
 }
 
 type agentSourceResponse struct {
-	AgentID      uuid.UUID            `json:"agentId"`
-	NodeName     string               `json:"nodeName"`
-	Source       ingestservice.Source `json:"source"`
-	AgentVersion string               `json:"agentVersion"`
-	ReportedAt   time.Time            `json:"reportedAt"`
+	AgentID               uuid.UUID            `json:"agentId"`
+	NodeName              string               `json:"nodeName"`
+	Source                ingestservice.Source `json:"source"`
+	AgentVersion          string               `json:"agentVersion"`
+	ReportedAt            time.Time            `json:"reportedAt"`
+	ReportIntervalSeconds *int32               `json:"reportIntervalSeconds"`
 }
 
 func responseFromCluster(registered cluster.Cluster) clusterResponse {
@@ -48,14 +50,15 @@ func responseFromCluster(registered cluster.Cluster) clusterResponse {
 	}
 
 	return clusterResponse{
-		ID:           registered.ID,
-		Name:         name,
-		IsEnabled:    registered.IsEnabled,
-		Status:       registered.Status(),
-		Version:      registered.Version,
-		CreatedAt:    registered.CreatedAt,
-		UpdatedAt:    registered.UpdatedAt,
-		FirstReadyAt: registered.FirstReadyAt,
-		AgentSources: sources,
+		ID:                   registered.ID,
+		Name:                 name,
+		IsEnabled:            registered.IsEnabled,
+		Status:               registered.Status(),
+		Version:              registered.Version,
+		CreatedAt:            registered.CreatedAt,
+		UpdatedAt:            registered.UpdatedAt,
+		FirstReadyAt:         registered.FirstReadyAt,
+		LastProcessedBatchAt: registered.LastProcessedBatchAt,
+		AgentSources:         sources,
 	}
 }

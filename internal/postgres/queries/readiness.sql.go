@@ -11,8 +11,9 @@ import (
 
 const checkRegistry = `-- name: CheckRegistry :exec
 SELECT cluster.id, cluster.name, cluster.is_enabled, cluster.version, cluster.created_at,
-       cluster.updated_at, cluster.first_ready_at, agent.id, agent.cluster_id, agent.is_enabled,
-       report.node_name, report.source, report.agent_version, report.reported_at,
+       cluster.updated_at, cluster.first_ready_at, cluster.last_processed_batch_at,
+       agent.id, agent.cluster_id, agent.is_enabled,
+       report.node_name, report.source, report.agent_version, report.reported_at, report.report_interval_seconds,
        alert.alert_digest, alert.acknowledged_at, alert.acknowledged_by, alert.resolved_at, alert.resolved_by
 FROM kubernetes_clusters AS cluster
 CROSS JOIN ingest_agents AS agent
