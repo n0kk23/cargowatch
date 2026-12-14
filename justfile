@@ -37,10 +37,10 @@ dev listen="" *args:
     set -euo pipefail
 
     services=(clickhouse postgres)
-    case "${CARGOWATCH_BROKER_TYPE:-nats}" in
+    case "${CARGOWATCH_BROKER_TYPE:-}" in
         nats) services+=(broker) ;;
         kafka) services+=(kafka) ;;
-        *) printf '%s\n' 'CARGOWATCH_BROKER_TYPE must be nats or kafka' >&2; exit 1 ;;
+        *) printf '%s\n' 'Choose a broker: set CARGOWATCH_BROKER_TYPE to nats or kafka' >&2; exit 1 ;;
     esac
     case "${CARGOWATCH_AUTH_ENABLED:-true}" in
         true) services+=(keycloak) ;;

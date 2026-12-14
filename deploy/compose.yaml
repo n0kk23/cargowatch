@@ -18,7 +18,7 @@ services:
         required: false
     environment:
       <<: *database-env
-      CARGOWATCH_BROKER_TYPE: ${CARGOWATCH_BROKER_TYPE:-nats}
+      CARGOWATCH_BROKER_TYPE: ${CARGOWATCH_BROKER_TYPE:?choose a broker by setting CARGOWATCH_BROKER_TYPE to nats or kafka}
       CARGOWATCH_BROKER_URL: ${CARGOWATCH_BROKER_URL:-nats://broker:4222}
       CARGOWATCH_AUTH_ENABLED: ${CARGOWATCH_AUTH_ENABLED:-true}
       CARGOWATCH_OIDC_ISSUER: ${CARGOWATCH_OIDC_ISSUER:-}

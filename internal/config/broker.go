@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -19,8 +20,9 @@ const (
 	defaultKafkaStartupTimeout = 15 * time.Second
 )
 
+var errBrokerType = errors.New("choose a broker: set CARGOWATCH_BROKER_TYPE to nats or kafka")
+
 type brokerEnv struct {
-	Type            BrokerType       `env:"CARGOWATCH_BROKER_TYPE" envDefault:"nats"`
 	URL             envSecret        `env:"CARGOWATCH_BROKER_URL,required,notEmpty"`
 	CredentialsPath envSecret        `env:"CARGOWATCH_BROKER_CREDENTIALS"`
 	StreamMaxBytes  *int64           `env:"CARGOWATCH_BROKER_STREAM_MAX_BYTES"`
@@ -39,8 +41,18 @@ type Broker struct {
 	KafkaStartupTimeout time.Duration
 }
 
-func (cfg brokerEnv) config() (Broker, error) {
-	switch cfg.Type {
+func loadBrokerType() (BrokerType, error) {
+	kind := BrokerType(os.Getenv("CARGOWATCH_BROKER_TYPE"))
+	switch kind {
+	case NATS, Kafka:
+		return kind, nil
+	default:
+		return "", errBrokerType
+	}
+}
+
+func (cfg brokerEnv) config(kind BrokerType) (Broker, error) {
+	switch kind {
 	case NATS:
 		options, err := cfg.natsConfig()
 		if err != nil {
@@ -55,7 +67,7 @@ func (cfg brokerEnv) config() (Broker, error) {
 		timeout := cmp.Or(time.Duration(cfg.ConnectTimeout), defaultKafkaStartupTimeout)
 		return Broker{Type: Kafka, KafkaAddresses: addresses, KafkaStartupTimeout: timeout}, nil
 	default:
-		return Broker{}, errors.New("CARGOWATCH_BROKER_TYPE must be nats or kafka")
+		return Broker{}, errBrokerType
 	}
 }
 

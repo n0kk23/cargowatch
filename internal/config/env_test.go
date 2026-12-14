@@ -36,7 +36,7 @@ func TestBrokerEnvDistinguishesUnsetFromZeroReconnects(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			broker, err := settings.config()
+			broker, err := settings.config(NATS)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -55,13 +55,12 @@ func TestBrokerEnvDistinguishesUnsetFromZeroReconnects(t *testing.T) {
 
 func TestBrokerEnvSelectsKafkaWithMultipleBootstrapAddresses(t *testing.T) {
 	settings, err := parseEnv[brokerEnv](env.Options{Environment: map[string]string{
-		"CARGOWATCH_BROKER_TYPE": "kafka",
-		"CARGOWATCH_BROKER_URL":  "kafka://broker-a.example.test:9092, broker-b.example.test:9092",
+		"CARGOWATCH_BROKER_URL": "kafka://broker-a.example.test:9092, broker-b.example.test:9092",
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	broker, err := settings.config()
+	broker, err := settings.config(Kafka)
 	if err != nil {
 		t.Fatal(err)
 	}

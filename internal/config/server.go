@@ -46,14 +46,20 @@ type grpcEnv struct {
 }
 
 func LoadServer() (Server, error) {
+	// Report a missing broker choice before validating settings required to connect.
+	brokerType, err := loadBrokerType()
+	if err != nil {
+		return Server{}, err
+	}
+
 	settings, err := readEnv[serverEnv]()
 	if err != nil {
 		return Server{}, err
 	}
-	return settings.config()
+	return settings.config(brokerType)
 }
 
-func (settings serverEnv) config() (Server, error) {
+func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 	var oidc *keycloak.Config
 	switch settings.AuthEnabled {
 	case "true":
@@ -71,7 +77,7 @@ func (settings serverEnv) config() (Server, error) {
 	if err != nil {
 		return Server{}, err
 	}
-	broker, err := settings.Broker.config()
+	broker, err := settings.Broker.config(brokerType)
 	if err != nil {
 		return Server{}, err
 	}

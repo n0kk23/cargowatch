@@ -1,11 +1,26 @@
 package config
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/caarlos0/env/v11"
 )
+
+func TestLoadServerRequiresBrokerChoice(t *testing.T) {
+	const brokerType = "CARGOWATCH_BROKER_TYPE"
+
+	for _, value := range []string{"", "rabbitmq"} {
+		t.Run("value="+value, func(t *testing.T) {
+			t.Setenv(brokerType, value)
+			t.Setenv("CARGOWATCH_BROKER_URL", "")
+			if _, err := LoadServer(); !errors.Is(err, errBrokerType) {
+				t.Fatalf("LoadServer error = %v, want a broker choice error", err)
+			}
+		})
+	}
+}
 
 func TestServerOIDCDependsOnAuthSetting(t *testing.T) {
 	options := env.Options{Environment: map[string]string{
@@ -21,7 +36,7 @@ func TestServerOIDCDependsOnAuthSetting(t *testing.T) {
 	if settings.GRPC.TLSDirectory != "/etc/cargowatch/tls" {
 		t.Fatalf("unexpected default TLS directory: %q", settings.GRPC.TLSDirectory)
 	}
-	if _, err := settings.config(); err == nil || !strings.Contains(err.Error(), "CARGOWATCH_OIDC_ISSUER") {
+	if _, err := settings.config(NATS); err == nil || !strings.Contains(err.Error(), "CARGOWATCH_OIDC_ISSUER") {
 		t.Fatal("default configuration should require an OIDC issuer")
 	}
 
@@ -31,7 +46,7 @@ func TestServerOIDCDependsOnAuthSetting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server, err := settings.config()
+	server, err := settings.config(NATS)
 	if err != nil {
 		t.Fatal(err)
 	}
