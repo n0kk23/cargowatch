@@ -27,6 +27,7 @@ import (
 	execservice "cargowatch/internal/event/exec/service"
 	flowservice "cargowatch/internal/event/flow/service"
 	imageservice "cargowatch/internal/event/image/service"
+	podsecurityservice "cargowatch/internal/event/podsecurity/service"
 	processservice "cargowatch/internal/event/process/service"
 	timelineservice "cargowatch/internal/event/timeline/service"
 	"cargowatch/internal/eventstore"
@@ -63,6 +64,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	audit := auditservice.New(db)
 	auditReader := auditkubernetes.Reader{CaptureExecCommand: settings.AuditExecCommand}
 	images := imageservice.New(db)
+	podSecurity := podsecurityservice.New(db, settings.PodSecurityDBTimeout)
 	deployments := deploymentservice.New(db)
 	processes := processservice.New(db)
 	flows := flowservice.New(db)
@@ -81,6 +83,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		Runtime:             processes,
 		Flows:               flows,
 		Images:              images,
+		PodSecurity:         podSecurity,
 		Deployments:         deployments,
 		ExecMatcher:         execservice.New(db, settings.ExecNetworkFlowLimit),
 		PodTimeline:         timelineservice.New(db),
@@ -117,7 +120,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	}
 
 	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db), db, settings.DetectionTimeout, logger)
-	processor := ingest.NewProcessor(audit, auditReader, deployments, processes, flows, images, detector, logger)
+	processor := ingest.NewProcessor(audit, auditReader, deployments, processes, flows, images, podSecurity, detector, logger)
 	process := ingest.TrackProgress(processor.Process, clusterStore, settings.IngestProgressTimeout, logger)
 	group, groupCtx := errgroup.WithContext(ctx)
 	logger.Info("Starting CargoWatch gRPC ingest", zap.String("address", settings.GRPC.Address))

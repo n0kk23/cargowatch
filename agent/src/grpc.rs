@@ -209,6 +209,7 @@ impl From<Source> for proto::Source {
             Source::Tetragon => Self::Tetragon,
             Source::DeploymentChange => Self::KubernetesDeploymentChange,
             Source::ImageObservation => Self::KubernetesImageObservation,
+            Source::PodSecurity => Self::KubernetesPodSecurity,
         }
     }
 }

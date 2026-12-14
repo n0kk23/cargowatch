@@ -50,11 +50,11 @@ pub(crate) struct Args {
     pub(crate) report_interval_seconds: i32,
 
     /// Kubernetes Audit v1 `EventList` file
-    #[arg(long, required_unless_present_any = ["listen", "watch_deployments", "tetragon_export", "hubble_export", "watch_pod_images"], conflicts_with_all = ["listen", "watch_deployments", "tetragon_export", "hubble_export", "watch_pod_images"])]
+    #[arg(long, required_unless_present_any = ["listen", "watch_deployments", "tetragon_export", "hubble_export", "watch_pod_images", "watch_pod_security"], conflicts_with_all = ["listen", "watch_deployments", "tetragon_export", "hubble_export", "watch_pod_images", "watch_pod_security"])]
     payload: Option<PathBuf>,
 
     /// UUID to reuse when resending the same payload
-    #[arg(long, required_unless_present_any = ["listen", "watch_deployments", "tetragon_export", "hubble_export", "watch_pod_images"], conflicts_with_all = ["listen", "watch_deployments", "tetragon_export", "hubble_export", "watch_pod_images"])]
+    #[arg(long, required_unless_present_any = ["listen", "watch_deployments", "tetragon_export", "hubble_export", "watch_pod_images", "watch_pod_security"], conflicts_with_all = ["listen", "watch_deployments", "tetragon_export", "hubble_export", "watch_pod_images", "watch_pod_security"])]
     batch_id: Option<Uuid>,
 
     /// Listen address of the Kubernetes Audit HTTP webhook
@@ -76,6 +76,10 @@ pub(crate) struct Args {
     /// Watch container image usage in Pod statuses for this node.
     #[arg(long, value_name = "NODE", value_parser = clap::builder::NonEmptyStringValueParser::new(), conflicts_with_all = ["listen", "watch_deployments", "tetragon_export", "hubble_export"])]
     watch_pod_images: Option<String>,
+
+    /// Watch security-relevant settings of Pods assigned to this node.
+    #[arg(long, value_name = "NODE", value_parser = parse_node, conflicts_with_all = ["listen", "watch_deployments", "tetragon_export", "hubble_export", "watch_pod_images"])]
+    watch_pod_security: Option<String>,
 }
 
 pub(crate) enum Input {
@@ -85,6 +89,7 @@ pub(crate) enum Input {
     Tetragon(PathBuf),
     Hubble(PathBuf),
     WatchPodImages(String),
+    WatchPodSecurity(String),
 }
 
 impl Input {
@@ -96,6 +101,7 @@ impl Input {
             Self::Tetragon(_) => Some(Source::Tetragon),
             Self::Hubble(_) => Some(Source::Hubble),
             Self::WatchPodImages(_) => Some(Source::ImageObservation),
+            Self::WatchPodSecurity(_) => Some(Source::PodSecurity),
         }
     }
 
@@ -107,6 +113,7 @@ impl Input {
             Self::Tetragon(_) => "tetragon",
             Self::Hubble(_) => "hubble",
             Self::WatchPodImages(_) => "image",
+            Self::WatchPodSecurity(_) => "pod-security",
         }
     }
 }
@@ -131,6 +138,9 @@ impl Args {
         }
         if let Some(node) = self.watch_pod_images.take() {
             return Ok(Input::WatchPodImages(node));
+        }
+        if let Some(node) = self.watch_pod_security.take() {
+            return Ok(Input::WatchPodSecurity(node));
         }
         if let Some(address) = self.listen {
             return Ok(Input::Webhook(address));
@@ -164,6 +174,16 @@ fn parse_namespace(input: &str) -> Result<String, &'static str> {
 
     if input.len() > 63 || !DNS_LABEL.is_match(input) {
         return Err("expected a Kubernetes namespace name");
+    }
+    Ok(input.to_owned())
+}
+
+fn parse_node(input: &str) -> Result<String, &'static str> {
+    const MAX_NODE_NAME_BYTES: usize = 253;
+    if input.len() > MAX_NODE_NAME_BYTES
+        || !input.split('.').all(|part| parse_namespace(part).is_ok())
+    {
+        return Err("expected a Kubernetes node name");
     }
     Ok(input.to_owned())
 }

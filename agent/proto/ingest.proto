@@ -31,6 +31,7 @@ enum Source {
   SOURCE_KUBERNETES_DEPLOYMENT_CHANGE = 4;
   // A reduced Kubernetes Pod snapshot carrying container image observations.
   SOURCE_KUBERNETES_IMAGE_OBSERVATION = 5;
+  SOURCE_KUBERNETES_POD_SECURITY = 6;
 }
 
 message Batch {

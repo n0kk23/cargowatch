@@ -9,6 +9,7 @@ pub(crate) enum Source {
     Hubble,
     DeploymentChange,
     ImageObservation,
+    PodSecurity,
 }
 
 #[derive(Debug, Error)]

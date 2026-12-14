@@ -18,6 +18,7 @@ import (
 	"cargowatch/internal/event/flow/hubble"
 	"cargowatch/internal/event/image"
 	"cargowatch/internal/event/image/observation"
+	"cargowatch/internal/event/podsecurity"
 	"cargowatch/internal/event/process"
 	"cargowatch/internal/event/process/tetragon"
 	"cargowatch/internal/ingest/service"
@@ -43,6 +44,10 @@ type ImageIngester interface {
 	Ingest(context.Context, uuid.UUID, []image.Event) error
 }
 
+type PodSecurityIngester interface {
+	Ingest(context.Context, uuid.UUID, uuid.UUID, podsecurity.Observation) error
+}
+
 type Detector interface {
 	DetectAudit(context.Context, uuid.UUID, []audit.Event) error
 	DetectProcess(context.Context, uuid.UUID, []process.Event) error
@@ -56,11 +61,12 @@ type Processor struct {
 	processes   ProcessIngester
 	flows       FlowIngester
 	images      ImageIngester
+	podSecurity PodSecurityIngester
 	detector    Detector
 	logger      *zap.Logger
 }
 
-func NewProcessor(audit AuditIngester, auditReader kubernetes.Reader, deployments DeploymentIngester, processes ProcessIngester, flows FlowIngester, images ImageIngester, detector Detector, logger *zap.Logger) *Processor {
+func NewProcessor(audit AuditIngester, auditReader kubernetes.Reader, deployments DeploymentIngester, processes ProcessIngester, flows FlowIngester, images ImageIngester, podSecurity PodSecurityIngester, detector Detector, logger *zap.Logger) *Processor {
 	return &Processor{
 		audit:       audit,
 		auditReader: auditReader,
@@ -68,6 +74,7 @@ func NewProcessor(audit AuditIngester, auditReader kubernetes.Reader, deployment
 		processes:   processes,
 		flows:       flows,
 		images:      images,
+		podSecurity: podSecurity,
 		detector:    detector,
 		logger:      logger,
 	}
@@ -143,6 +150,18 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 			return event.ErrInvalidPayload
 		}
 		return p.images.Ingest(ctx, accepted.ClusterID, records)
+	case service.PodSecurity:
+		var observation podsecurity.Observation
+		decoder := json.NewDecoder(payload)
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&observation); err != nil {
+			return event.ErrInvalidPayload
+		}
+		var trailing json.RawMessage
+		if err := decoder.Decode(&trailing); err != io.EOF {
+			return event.ErrInvalidPayload
+		}
+		return p.podSecurity.Ingest(ctx, accepted.ClusterID, uuid.UUID(accepted.Batch.ID), observation)
 	default:
 		return event.ErrInvalidPayload
 	}

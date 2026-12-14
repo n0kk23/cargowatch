@@ -11,6 +11,7 @@ sql:
       - "internal/eventstore/sql/06_detection_alerts/alerts.sql"
       - "internal/eventstore/sql/07_network_flows/flows.sql"
       - "internal/eventstore/sql/08_pod_timeline/events.sql"
+      - "internal/eventstore/sql/09_pod_security/security.sql"
     gen:
       go:
         package: "queries"

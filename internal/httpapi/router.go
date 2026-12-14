@@ -19,6 +19,7 @@ import (
 	exechandler "cargowatch/internal/event/exec/handler"
 	flowhandler "cargowatch/internal/event/flow/handler"
 	imagehandler "cargowatch/internal/event/image/handler"
+	podsecurityhandler "cargowatch/internal/event/podsecurity/handler"
 	processhandler "cargowatch/internal/event/process/handler"
 	timelinehandler "cargowatch/internal/event/timeline/handler"
 )
@@ -47,6 +48,7 @@ type Config struct {
 	Runtime             processhandler.Service
 	Flows               flowhandler.Service
 	Images              imagehandler.Service
+	PodSecurity         podsecurityhandler.Reader
 	Deployments         deploymenthandler.Service
 	ExecMatcher         exechandler.Matcher
 	PodTimeline         timelinehandler.Reader

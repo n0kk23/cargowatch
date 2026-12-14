@@ -4,6 +4,7 @@ mod grpc;
 mod hubble;
 mod image;
 mod ingest;
+mod pod_security;
 mod secret;
 mod tetragon;
 mod webhook;
@@ -45,6 +46,8 @@ enum RunError {
     Deployment(#[from] deployment::WatchError),
     #[error(transparent)]
     Image(#[from] image::WatchError),
+    #[error(transparent)]
+    PodSecurity(#[from] pod_security::WatchError),
     #[error(transparent)]
     Export(#[from] ingest::export::CollectError),
 }
@@ -88,12 +91,15 @@ async fn run(mut args: Args) -> Result<(), RunError> {
         return Ok(());
     }
 
+    let node_name = match &input {
+        Input::WatchPodSecurity(node) => node.clone(),
+        _ => std::env::var("CARGOWATCH_NODE_NAME").unwrap_or_default(),
+    };
     let ready = Arc::new(Notify::new());
     let report = source.map(|source| {
         let ready = Arc::clone(&ready);
         tokio::spawn(async move {
             ready.notified().await;
-            let node_name = std::env::var("CARGOWATCH_NODE_NAME").unwrap_or_default();
             publisher
                 .report_ready(source, node_name, args.report_interval_seconds)
                 .await;
@@ -113,6 +119,9 @@ async fn run(mut args: Args) -> Result<(), RunError> {
             .await
             .map_err(RunError::from),
         Input::WatchPodImages(node) => image::watch(&node, &sender, &ready)
+            .await
+            .map_err(RunError::from),
+        Input::WatchPodSecurity(node) => pod_security::watch(&node, &sender, &ready)
             .await
             .map_err(RunError::from),
         Input::Tetragon(path) => tetragon::collect(&path, &sender, &ready)

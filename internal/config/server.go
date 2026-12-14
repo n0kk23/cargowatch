@@ -24,6 +24,7 @@ type Server struct {
 	PodHistoryMaxWindow   time.Duration
 	AlertStatusScanLimit  int
 	IngestProgressTimeout time.Duration
+	PodSecurityDBTimeout  time.Duration
 }
 
 type serverEnv struct {
@@ -39,6 +40,7 @@ type serverEnv struct {
 	PodHistoryMaxWindow   positiveDuration `env:"CARGOWATCH_POD_HISTORY_MAX_WINDOW" envDefault:"24h"`
 	AlertStatusScanLimit  int              `env:"CARGOWATCH_ALERT_STATUS_SCAN_LIMIT" envDefault:"500"`
 	IngestProgressTimeout positiveDuration `env:"CARGOWATCH_INGEST_PROGRESS_TIMEOUT" envDefault:"1s"`
+	PodSecurityDBTimeout  positiveDuration `env:"CARGOWATCH_POD_SECURITY_DB_TIMEOUT" envDefault:"5s"`
 }
 
 type grpcEnv struct {
@@ -109,5 +111,6 @@ func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 		PodHistoryMaxWindow:   time.Duration(settings.PodHistoryMaxWindow),
 		AlertStatusScanLimit:  settings.AlertStatusScanLimit,
 		IngestProgressTimeout: time.Duration(settings.IngestProgressTimeout),
+		PodSecurityDBTimeout:  time.Duration(settings.PodSecurityDBTimeout),
 	}, nil
 }

@@ -1,5 +1,5 @@
-{{- if .Values.imageObservations.enabled }}
-{{- $name := printf "%s-%s-images" .Release.Namespace .Release.Name }}
+{{- if or .Values.imageObservations.enabled .Values.podSecurity.enabled }}
+{{- $name := printf "%s-%s-pods" .Release.Namespace .Release.Name }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:

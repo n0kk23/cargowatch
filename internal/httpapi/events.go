@@ -14,6 +14,7 @@ import (
 	exechandler "cargowatch/internal/event/exec/handler"
 	flowhandler "cargowatch/internal/event/flow/handler"
 	imagehandler "cargowatch/internal/event/image/handler"
+	podsecurityhandler "cargowatch/internal/event/podsecurity/handler"
 	processhandler "cargowatch/internal/event/process/handler"
 	timelinehandler "cargowatch/internal/event/timeline/handler"
 )
@@ -37,6 +38,9 @@ func registerEventRoutes(router chi.Router, config Config) {
 	router.Get("/runtime/events", processhandler.List(config.Runtime))
 	router.Get("/images/events", imagehandler.List(config.Images))
 	router.Get("/deployments/changes", deploymenthandler.List(config.Deployments))
+	if config.PodSecurity != nil {
+		router.Get("/pods/security", podsecurityhandler.List(config.PodSecurity))
+	}
 	if config.PodTimeline != nil {
 		router.Get("/pods/{namespace}/{pod}/timeline", timelinehandler.List(config.PodTimeline, config.PodHistoryMaxWindow))
 	}

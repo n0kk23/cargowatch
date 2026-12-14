@@ -27,6 +27,10 @@ imageObservations:
   # Watch Pod statuses assigned to each agent's node.
   enabled: false
 
+podSecurity:
+  # Watch security-relevant fields of Pods assigned to each agent's node.
+  enabled: false
+
 # Reserve this node-local directory for one CargoWatch agent release.
 spoolDirectory: /var/lib/cargowatch-agent/spool
 

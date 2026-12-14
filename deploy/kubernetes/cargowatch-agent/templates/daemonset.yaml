@@ -1,5 +1,6 @@
-{{- $sources := dict "tetragon" .Values.tetragon "hubble" .Values.hubble "images" .Values.imageObservations }}
-{{- if not (or .Values.tetragon.enabled .Values.hubble.enabled .Values.imageObservations.enabled) }}
+{{- $sources := dict "tetragon" .Values.tetragon "hubble" .Values.hubble "images" .Values.imageObservations "pod-security" .Values.podSecurity }}
+{{- $podWatch := or .Values.imageObservations.enabled .Values.podSecurity.enabled }}
+{{- if not (or .Values.tetragon.enabled .Values.hubble.enabled $podWatch) }}
 {{- fail "enable at least one event source" }}
 {{- end }}
 apiVersion: apps/v1
@@ -26,7 +27,7 @@ spec:
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
       automountServiceAccountToken: false
-      {{- if .Values.imageObservations.enabled }}
+      {{- if $podWatch }}
       serviceAccountName: {{ .Release.Name }}
       {{- end }}
       affinity:
@@ -59,6 +60,8 @@ spec:
             - --key=/etc/cargowatch/tls/tls.key
             {{- if eq $name "images" }}
             - "--watch-pod-images=$(CARGOWATCH_NODE_NAME)"
+            {{- else if eq $name "pod-security" }}
+            - "--watch-pod-security=$(CARGOWATCH_NODE_NAME)"
             {{- else }}
             - {{ printf "--%s-export=/var/log/%s/%s" $name $name $config.exportFilename | quote }}
             {{- end }}
@@ -86,7 +89,7 @@ spec:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           volumeMounts:
-            {{- if eq $name "images" }}
+            {{- if or (eq $name "images") (eq $name "pod-security") }}
             - name: kubernetes-api
               mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               readOnly: true
@@ -104,14 +107,14 @@ spec:
         {{- end }}
       volumes:
         {{- range $name, $config := $sources }}
-        {{- if and $config.enabled (ne $name "images") }}
+        {{- if and $config.enabled (ne $name "images") (ne $name "pod-security") }}
         - name: {{ $name }}
           hostPath:
             path: {{ $config.exportDirectory | quote }}
             type: DirectoryOrCreate
         {{- end }}
         {{- end }}
-        {{- if .Values.imageObservations.enabled }}
+        {{- if $podWatch }}
         - name: kubernetes-api
           projected:
             sources:

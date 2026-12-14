@@ -37,6 +37,8 @@ import (
 	"cargowatch/internal/event/flow"
 	flowservice "cargowatch/internal/event/flow/service"
 	imageservice "cargowatch/internal/event/image/service"
+	"cargowatch/internal/event/podsecurity"
+	podsecurityservice "cargowatch/internal/event/podsecurity/service"
 	"cargowatch/internal/event/process"
 	processservice "cargowatch/internal/event/process/service"
 	"cargowatch/internal/eventstore"
@@ -194,7 +196,8 @@ func checkAuditPersistence(
 	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db), db, 0, zap.New(core))
 	processes := processservice.New(db)
 	flows := flowservice.New(db)
-	processor := NewProcessor(auditservice.New(db), kubernetes.Reader{}, deploymentservice.New(db), processes, flows, imageservice.New(db), detector, zap.NewNop())
+	podSecurity := podsecurityservice.New(db, 5*time.Second)
+	processor := NewProcessor(auditservice.New(db), kubernetes.Reader{}, deploymentservice.New(db), processes, flows, imageservice.New(db), podSecurity, detector, zap.NewNop())
 	broker, err := nats.Open(ctx, nats.Config{URL: secret.New(brokerURL)}, zap.NewNop())
 	if err != nil {
 		t.Fatal(err)
@@ -334,13 +337,15 @@ func checkAuditPersistence(
 	}
 
 	handler := httpapi.New(httpapi.Config{
-		Alerts:     alertservice.New(db, nil, 0),
-		Audit:      auditservice.New(db),
-		Runtime:    processes,
-		Flows:      flows,
-		CheckReady: db.Check,
+		Alerts:      alertservice.New(db, nil, 0),
+		Audit:       auditservice.New(db),
+		Runtime:     processes,
+		Flows:       flows,
+		PodSecurity: podSecurity,
+		CheckReady:  db.Check,
 	})
 	checkFlowPersistence(t, ctx, stream, sender, handler, first, second)
+	checkPodSecurityPersistence(t, ctx, stream, sender, handler, first, second)
 	for _, scope := range []agentScope{first, second} {
 		w := httptest.NewRecorder()
 		path := "/v1/events?cluster_id=" + scope.cluster.String()
@@ -428,6 +433,67 @@ func checkAuditPersistence(
 	if len(page.Items) != 2 || page.Items[0].CursorKey() != recoveredKey ||
 		page.Items[1].AuditID == failedAlertAuditID {
 		t.Fatalf("retried event was missing or duplicated: %+v", page.Items)
+	}
+}
+
+func checkPodSecurityPersistence(t *testing.T, ctx context.Context, stream jetstream.Stream, sender ingestv1.Ingest_StreamClient, handler http.Handler, first, second agentScope) {
+	t.Helper()
+
+	initialID := uuid.MustParse("00000000-0000-0000-0011-000000000001")
+	changeID := uuid.MustParse("00000000-0000-0000-0011-000000000002")
+	observation := podsecurity.Observation{
+		Node:       "worker",
+		Namespace:  "demo",
+		Pod:        "workload",
+		PodUID:     "67ca37a2-4e63-4a0d-a76d-ecbbc599b92e",
+		ObservedAt: time.Date(2026, time.December, 14, 12, 0, 0, 0, time.UTC),
+		Initial:    true,
+		Added:      []podsecurity.Finding{{Field: podsecurity.HostPID}},
+		Removed:    []podsecurity.Finding{},
+	}
+	send := func(id uuid.UUID, observation podsecurity.Observation) {
+		t.Helper()
+		payload, err := json.Marshal(observation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkReceipt(t, sender, &ingestv1.Batch{
+			Id: id.String(), Source: ingestv1.Source_SOURCE_KUBERNETES_POD_SECURITY, Payload: payload,
+		}, false)
+		waitForStreamMessages(t, ctx, stream, 0)
+	}
+	send(initialID, observation)
+	observation.Initial = false
+	observation.Added = []podsecurity.Finding{{
+		Field:         podsecurity.EphemeralContainer,
+		Name:          new("debug"),
+		ContainerKind: new(podsecurity.Ephemeral),
+	}}
+	send(changeID, observation)
+
+	list := func(cluster uuid.UUID, extra string) httpx.EventPage[podsecurity.Event] {
+		t.Helper()
+		w := httptest.NewRecorder()
+		path := "/v1/pods/security?cluster_id=" + cluster.String() + "&namespace=demo&limit=1" + extra
+		handler.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil))
+		var page httpx.EventPage[podsecurity.Event]
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &page) != nil {
+			t.Fatalf("unexpected Pod security response: %d %s", w.Code, w.Body)
+		}
+		return page
+	}
+	latest := list(first.cluster, "&pod_uid="+observation.PodUID)
+	if len(latest.Items) != 1 || latest.Items[0].ID != changeID || latest.Items[0].ClusterID != first.cluster ||
+		latest.Items[0].Initial || len(latest.Items[0].Added) != 1 || latest.Items[0].Added[0].Field != podsecurity.EphemeralContainer ||
+		latest.NextCursor == "" {
+		t.Fatalf("unexpected Pod security change: %+v", latest)
+	}
+	earlier := list(first.cluster, "&cursor="+latest.NextCursor)
+	if len(earlier.Items) != 1 || earlier.Items[0].ID != initialID || !earlier.Items[0].Initial || earlier.NextCursor != "" {
+		t.Fatalf("unexpected initial Pod security observation: %+v", earlier)
+	}
+	if isolated := list(second.cluster, ""); len(isolated.Items) != 0 {
+		t.Fatalf("Pod security observations crossed cluster boundaries: %+v", isolated)
 	}
 }
 

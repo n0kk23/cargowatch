@@ -34,6 +34,8 @@ func DecodeSource(source ingestv1.Source) service.Source {
 		return service.DeploymentChange
 	case ingestv1.Source_SOURCE_KUBERNETES_IMAGE_OBSERVATION:
 		return service.ImageObservation
+	case ingestv1.Source_SOURCE_KUBERNETES_POD_SECURITY:
+		return service.PodSecurity
 	default:
 		return ""
 	}
@@ -68,6 +70,8 @@ func EncodeAcceptedBatch(accepted service.AcceptedBatch) *ingestv1.AcceptedBatch
 		source = ingestv1.Source_SOURCE_KUBERNETES_DEPLOYMENT_CHANGE
 	case service.ImageObservation:
 		source = ingestv1.Source_SOURCE_KUBERNETES_IMAGE_OBSERVATION
+	case service.PodSecurity:
+		source = ingestv1.Source_SOURCE_KUBERNETES_POD_SECURITY
 	}
 
 	return &ingestv1.AcceptedBatch{
