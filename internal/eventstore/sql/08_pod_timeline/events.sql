@@ -20,6 +20,11 @@ FROM (
     WHERE cluster_id = {arg_cluster:String} AND observed_us BETWEEN {arg_from:Int64} AND {arg_through:Int64}
       AND ((source_namespace = {arg_namespace:String} AND source_pod = {arg_pod:String})
         OR (destination_namespace = {arg_namespace:String} AND destination_pod = {arg_pod:String}))
+    UNION ALL
+    SELECT observed_us, 'pod_security', event_id, '', '', payload
+    FROM cargowatch_pod_security_events FINAL
+    WHERE cluster_id = {arg_cluster:String} AND observed_us BETWEEN {arg_from:Int64} AND {arg_through:Int64}
+      AND namespace = {arg_namespace:String} AND JSONExtractString(payload, 'pod') = {arg_pod:String}
 )
 WHERE {has_cursor:UInt8} = 0
    OR timeline_us < {cursor_us:Int64}

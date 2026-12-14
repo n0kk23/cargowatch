@@ -9,6 +9,7 @@ import (
 	"cargowatch/internal/detection"
 	"cargowatch/internal/event/audit"
 	"cargowatch/internal/event/flow"
+	"cargowatch/internal/event/podsecurity"
 	"cargowatch/internal/event/process"
 	"cargowatch/internal/event/timeline"
 	"cargowatch/internal/eventstore/queries"
@@ -63,6 +64,9 @@ func (db *ClickHouse) ListPodTimeline(ctx context.Context, query timeline.Query)
 		case detection.Hubble:
 			record.Flow = new(flow.Event)
 			decodeErr = json.Unmarshal(payload, record.Flow)
+		case detection.PodSecurity:
+			record.PodSecurity = new(podsecurity.Event)
+			decodeErr = json.Unmarshal(payload, record.PodSecurity)
 		default:
 			return nil, errors.New("invalid stored pod timeline source")
 		}

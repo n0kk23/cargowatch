@@ -3,6 +3,7 @@ package detection_test
 import (
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -12,8 +13,39 @@ import (
 
 	"cargowatch/internal/detection"
 	"cargowatch/internal/event/audit"
+	"cargowatch/internal/event/podsecurity"
 	"cargowatch/internal/event/process"
 )
+
+func TestPodSecurityRules(t *testing.T) {
+	engine, err := detection.LoadRules(filepath.Join("..", "..", "deploy", "pod-security-rules.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	record := podsecurity.Event{Observation: podsecurity.Observation{
+		Initial: true,
+		Added: []podsecurity.Finding{
+			{Field: podsecurity.Privileged},
+			{Field: podsecurity.HostPath},
+		},
+	}}
+	want := []detection.Match[podsecurity.Key]{
+		{RuleID: "pod-privileged-container-observed", EventKey: record.CursorKey()},
+		{RuleID: "pod-host-path-observed", EventKey: record.CursorKey()},
+	}
+	matches, err := engine.MatchPodSecurity(record)
+	if err != nil || !slices.Equal(matches, want) {
+		t.Fatalf("MatchPodSecurity() = %v, %v, want %v", matches, err, want)
+	}
+
+	record.Initial = false
+	record.Removed, record.Added = record.Added, nil
+	matches, err = engine.MatchPodSecurity(record)
+	if err != nil || len(matches) != 0 {
+		t.Fatalf("MatchPodSecurity() for removals = %v, %v", matches, err)
+	}
+}
 
 func TestCompileRejectsInvalidRules(t *testing.T) {
 	const auditRuleID = "audit"

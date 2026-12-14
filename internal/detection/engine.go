@@ -10,6 +10,7 @@ import (
 
 	"cargowatch/internal/event/audit"
 	"cargowatch/internal/event/flow"
+	"cargowatch/internal/event/podsecurity"
 	"cargowatch/internal/event/process"
 )
 
@@ -23,9 +24,10 @@ type compiledRule struct {
 
 // Engine holds rules compiled at load time, grouped by event source.
 type Engine struct {
-	auditRules   []compiledRule
-	processRules []compiledRule
-	flowRules    []compiledRule
+	auditRules       []compiledRule
+	processRules     []compiledRule
+	flowRules        []compiledRule
+	podSecurityRules []compiledRule
 }
 
 func Compile(rules []Rule) (*Engine, error) {
@@ -40,6 +42,10 @@ func Compile(rules []Rule) (*Engine, error) {
 	flowEnv, err := cel.NewEnv(flowVariables()...)
 	if err != nil {
 		return nil, fmt.Errorf("create Hubble CEL environment: %w", err)
+	}
+	podSecurityEnv, err := cel.NewEnv(podSecurityVariables()...)
+	if err != nil {
+		return nil, fmt.Errorf("create Pod security CEL environment: %w", err)
 	}
 
 	engine := &Engine{}
@@ -65,6 +71,8 @@ func Compile(rules []Rule) (*Engine, error) {
 			env, group = processEnv, &engine.processRules
 		case Hubble:
 			env, group = flowEnv, &engine.flowRules
+		case PodSecurity:
+			env, group = podSecurityEnv, &engine.podSecurityRules
 		default:
 			return nil, fmt.Errorf("detection rule %q has unknown source %q", rule.ID, rule.Source)
 		}
@@ -87,7 +95,7 @@ func Compile(rules []Rule) (*Engine, error) {
 	return engine, nil
 }
 
-func evaluate[K audit.Key | process.Key | flow.Key](rules []compiledRule, input cel.Activation, key K) ([]Match[K], error) {
+func evaluate[K audit.Key | process.Key | flow.Key | podsecurity.Key](rules []compiledRule, input cel.Activation, key K) ([]Match[K], error) {
 	var matches []Match[K]
 	for _, rule := range rules {
 		result, _, err := rule.program.Eval(input)

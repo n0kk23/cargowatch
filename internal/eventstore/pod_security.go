@@ -44,7 +44,35 @@ func (db *ClickHouse) ListPodSecurity(ctx context.Context, query podsecurity.Que
 	if err != nil {
 		return nil, err
 	}
+	return decodePodSecurityEvents(payloads)
+}
 
+func (db *ClickHouse) FindPodSecurityEvents(ctx context.Context, clusterID string, keys []podsecurity.Key) ([]podsecurity.Event, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	params := queries.FindPodSecurityEventsParams{
+		ArgCluster: clusterID,
+		ArgFrom:    keys[0].ObservedAtMicros,
+		ArgThrough: keys[0].ObservedAtMicros,
+		ArgIds:     make([]string, 0, len(keys)),
+		ArgTimes:   make([]int64, 0, len(keys)),
+	}
+	for _, key := range keys {
+		params.ArgFrom = min(params.ArgFrom, key.ObservedAtMicros)
+		params.ArgThrough = max(params.ArgThrough, key.ObservedAtMicros)
+		params.ArgIds = append(params.ArgIds, key.ID.String())
+		params.ArgTimes = append(params.ArgTimes, key.ObservedAtMicros)
+	}
+
+	payloads, err := db.queries.FindPodSecurityEvents(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	return decodePodSecurityEvents(payloads)
+}
+
+func decodePodSecurityEvents(payloads []string) ([]podsecurity.Event, error) {
 	events := make([]podsecurity.Event, 0, len(payloads))
 	for _, payload := range payloads {
 		var event podsecurity.Event

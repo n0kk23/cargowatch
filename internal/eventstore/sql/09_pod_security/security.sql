@@ -12,3 +12,11 @@ LIMIT {page_limit:UInt64};
 
 -- name: CheckPodSecurityEvents :one
 SELECT count() AS row_count FROM (SELECT cluster_id FROM cargowatch_pod_security_events LIMIT 0);
+
+-- name: FindPodSecurityEvents :many
+SELECT payload
+FROM cargowatch_pod_security_events FINAL
+WHERE cluster_id = {arg_cluster:String}
+  AND observed_us BETWEEN {arg_from:Int64} AND {arg_through:Int64}
+  AND event_id IN {arg_ids:Array(String)}
+  AND has(arrayZip({arg_times:Array(Int64)}, {arg_ids:Array(String)}), (observed_us, event_id));

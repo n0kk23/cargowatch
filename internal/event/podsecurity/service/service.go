@@ -25,8 +25,9 @@ func New(store Store, timeout time.Duration) *Service {
 	return &Service{store: store, timeout: timeout}
 }
 
-func (s *Service) Ingest(ctx context.Context, clusterID, id uuid.UUID, observation podsecurity.Observation) error {
-	if clusterID == uuid.Nil() || id == uuid.Nil() || observation.PodUID == "" || observation.ObservedAt.IsZero() ||
+func (s *Service) Ingest(ctx context.Context, record podsecurity.Event) error {
+	observation := record.Observation
+	if record.ClusterID == uuid.Nil() || record.ID == uuid.Nil() || observation.PodUID == "" || observation.ObservedAt.IsZero() ||
 		len(validation.IsDNS1123Label(observation.Namespace)) != 0 ||
 		len(validation.IsDNS1123Subdomain(observation.Pod)) != 0 ||
 		len(validation.IsDNS1123Subdomain(observation.Node)) != 0 ||
@@ -45,7 +46,7 @@ func (s *Service) Ingest(ctx context.Context, clusterID, id uuid.UUID, observati
 
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
-	return s.store.InsertPodSecurity(ctx, podsecurity.Event{ID: id, ClusterID: clusterID, Observation: observation})
+	return s.store.InsertPodSecurity(ctx, record)
 }
 
 func (s *Service) List(ctx context.Context, query podsecurity.Query) (event.Page[podsecurity.Event, podsecurity.Key], error) {

@@ -12,6 +12,7 @@ import (
 
 	"cargowatch/internal/event/audit"
 	"cargowatch/internal/event/flow"
+	"cargowatch/internal/event/podsecurity"
 	"cargowatch/internal/event/process"
 	"cargowatch/internal/secret"
 )
@@ -78,7 +79,17 @@ func (s *Service) DetectFlow(ctx context.Context, clusterID uuid.UUID, records [
 	})
 }
 
-func collect[E audit.Event | process.Event | flow.Observation, K audit.Key | process.Key | flow.Key](
+func (s *Service) DetectPodSecurity(ctx context.Context, record podsecurity.Event) error {
+	if len(s.engine.podSecurityRules) == 0 {
+		return nil
+	}
+	return collect(ctx, s, PodSecurity, record.ClusterID.String(), []podsecurity.Event{record}, func(_ string, record podsecurity.Event) (int64, []Match[podsecurity.Key], error) {
+		matches, err := s.engine.MatchPodSecurity(record)
+		return record.CursorKey().ObservedAtMicros, matches, err
+	})
+}
+
+func collect[E audit.Event | process.Event | flow.Observation | podsecurity.Event, K audit.Key | process.Key | flow.Key | podsecurity.Key](
 	ctx context.Context,
 	s *Service,
 	source Source,

@@ -45,13 +45,14 @@ type ImageIngester interface {
 }
 
 type PodSecurityIngester interface {
-	Ingest(context.Context, uuid.UUID, uuid.UUID, podsecurity.Observation) error
+	Ingest(context.Context, podsecurity.Event) error
 }
 
 type Detector interface {
 	DetectAudit(context.Context, uuid.UUID, []audit.Event) error
 	DetectProcess(context.Context, uuid.UUID, []process.Event) error
 	DetectFlow(context.Context, uuid.UUID, []flow.Observation) error
+	DetectPodSecurity(context.Context, podsecurity.Event) error
 }
 
 type Processor struct {
@@ -161,7 +162,11 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 		if err := decoder.Decode(&trailing); err != io.EOF {
 			return event.ErrInvalidPayload
 		}
-		return p.podSecurity.Ingest(ctx, accepted.ClusterID, uuid.UUID(accepted.Batch.ID), observation)
+		record := podsecurity.Event{ID: uuid.UUID(accepted.Batch.ID), ClusterID: accepted.ClusterID, Observation: observation}
+		if err := p.podSecurity.Ingest(ctx, record); err != nil {
+			return err
+		}
+		return p.detector.DetectPodSecurity(ctx, record)
 	default:
 		return event.ErrInvalidPayload
 	}

@@ -13,12 +13,14 @@ import (
 	"cargowatch/internal/event/alert"
 	"cargowatch/internal/event/audit"
 	"cargowatch/internal/event/flow"
+	"cargowatch/internal/event/podsecurity"
 )
 
 type Store interface {
 	ListAlerts(context.Context, alert.Query) ([]alert.Event, error)
 	FindAuditEvents(context.Context, string, []audit.Key) ([]audit.Event, error)
 	FindFlowEvents(context.Context, string, []flow.Key) ([]flow.Event, error)
+	FindPodSecurityEvents(context.Context, string, []podsecurity.Key) ([]podsecurity.Event, error)
 	AlertExists(context.Context, string, alert.Key) (bool, error)
 }
 
@@ -98,6 +100,9 @@ func (s *Service) List(ctx context.Context, query alert.Query) (event.Page[alert
 	if err := s.attachFlows(ctx, query.ClusterID, page.Items); err != nil {
 		return event.Page[alert.Event, alert.Key]{}, err
 	}
+	if err := s.attachPodSecurity(ctx, query.ClusterID, page.Items); err != nil {
+		return event.Page[alert.Event, alert.Key]{}, err
+	}
 	if len(keys) == 0 {
 		return page, nil
 	}
@@ -148,6 +153,39 @@ func (s *Service) attachFlows(ctx context.Context, clusterID string, records []a
 		record := &flows[i]
 		for _, position := range positions[record.CursorKey()] {
 			records[position].Flow = record
+		}
+	}
+	return nil
+}
+
+func (s *Service) attachPodSecurity(ctx context.Context, clusterID string, records []alert.Event) error {
+	positions := make(map[podsecurity.Key][]int)
+	var keys []podsecurity.Key
+	for i, record := range records {
+		if record.Source != detection.PodSecurity {
+			continue
+		}
+		var key podsecurity.Key
+		if err := json.Unmarshal([]byte(record.EventKey), &key); err != nil || key.ID == uuid.Nil() {
+			continue
+		}
+		if _, exists := positions[key]; !exists {
+			keys = append(keys, key)
+		}
+		positions[key] = append(positions[key], i)
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+
+	observations, err := s.store.FindPodSecurityEvents(ctx, clusterID, keys)
+	if err != nil {
+		return err
+	}
+	for i := range observations {
+		record := &observations[i]
+		for _, position := range positions[record.CursorKey()] {
+			records[position].PodSecurity = record
 		}
 	}
 	return nil

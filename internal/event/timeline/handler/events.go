@@ -53,9 +53,13 @@ func List(reader Reader, maxWindow time.Duration) http.HandlerFunc {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid cursor")
 			return
 		}
-		if after != nil && after.Source != detection.KubernetesAudit && after.Source != detection.Tetragon && after.Source != detection.Hubble {
-			httpx.WriteError(w, http.StatusBadRequest, "invalid cursor source")
-			return
+		if after != nil {
+			switch after.Source {
+			case detection.KubernetesAudit, detection.Tetragon, detection.Hubble, detection.PodSecurity:
+			default:
+				httpx.WriteError(w, http.StatusBadRequest, "invalid cursor source")
+				return
+			}
 		}
 
 		query := timeline.Query{

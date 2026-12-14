@@ -28,6 +28,7 @@ import (
 	"sigs.k8s.io/randfill"
 
 	"cargowatch/internal/detection"
+	"cargowatch/internal/event/alert"
 	alertservice "cargowatch/internal/event/alert/service"
 	"cargowatch/internal/event/audit"
 	"cargowatch/internal/event/audit/kubernetes"
@@ -187,6 +188,10 @@ func checkAuditPersistence(
 		ID:        droppedFlowRule,
 		Source:    detection.Hubble,
 		Condition: fmt.Sprintf(`verdict == %q && destinationNamespace == "backend" && destinationPort == 443`, flow.Dropped),
+	}, detection.Rule{
+		ID:        podSecurityChangeRule,
+		Source:    detection.PodSecurity,
+		Condition: fmt.Sprintf(`!initial && %q in addedFields`, podsecurity.EphemeralContainer),
 	})
 	engine, err := detection.Compile(rules)
 	if err != nil {
@@ -436,6 +441,8 @@ func checkAuditPersistence(
 	}
 }
 
+const podSecurityChangeRule = "test-pod-security-change"
+
 func checkPodSecurityPersistence(t *testing.T, ctx context.Context, stream jetstream.Stream, sender ingestv1.Ingest_StreamClient, handler http.Handler, first, second agentScope) {
 	t.Helper()
 
@@ -494,6 +501,26 @@ func checkPodSecurityPersistence(t *testing.T, ctx context.Context, stream jetst
 	}
 	if isolated := list(second.cluster, ""); len(isolated.Items) != 0 {
 		t.Fatalf("Pod security observations crossed cluster boundaries: %+v", isolated)
+	}
+
+	listAlerts := func(cluster uuid.UUID) []alert.Event {
+		t.Helper()
+		w := httptest.NewRecorder()
+		path := "/v1/alerts?cluster_id=" + cluster.String() + "&rule_id=" + podSecurityChangeRule
+		handler.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil))
+		var page httpx.EventPage[alert.Event]
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &page) != nil {
+			t.Fatalf("unexpected Pod security alerts response: %d %s", w.Code, w.Body)
+		}
+		return page.Items
+	}
+	alerts := listAlerts(first.cluster)
+	if len(alerts) != 1 || alerts[0].Source != detection.PodSecurity || alerts[0].PodSecurity == nil ||
+		alerts[0].PodSecurity.ID != changeID || alerts[0].PodSecurity.PodUID != observation.PodUID {
+		t.Fatalf("unexpected Pod security alert or evidence: %+v", alerts)
+	}
+	if isolated := listAlerts(second.cluster); len(isolated) != 0 {
+		t.Fatalf("Pod security alerts crossed cluster boundaries: %+v", isolated)
 	}
 }
 

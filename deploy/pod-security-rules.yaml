@@ -1,0 +1,7 @@
+rules:
+  - id: pod-privileged-container-observed
+    source: pod_security
+    condition: '"privileged" in addedFields'
+  - id: pod-host-path-observed
+    source: pod_security
+    condition: '"hostPath" in addedFields'

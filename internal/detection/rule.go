@@ -3,6 +3,7 @@ package detection
 import (
 	"cargowatch/internal/event/audit"
 	"cargowatch/internal/event/flow"
+	"cargowatch/internal/event/podsecurity"
 	"cargowatch/internal/event/process"
 )
 
@@ -13,6 +14,7 @@ const (
 	KubernetesAudit Source = "kubernetes_audit"
 	Tetragon        Source = "tetragon"
 	Hubble          Source = "hubble"
+	PodSecurity     Source = "pod_security"
 )
 
 // Rule defines a boolean CEL condition for a single event.
@@ -22,7 +24,7 @@ type Rule struct {
 	Condition string `yaml:"condition"`
 }
 
-type Match[K audit.Key | process.Key | flow.Key] struct {
+type Match[K audit.Key | process.Key | flow.Key | podsecurity.Key] struct {
 	RuleID   string
 	EventKey K
 }

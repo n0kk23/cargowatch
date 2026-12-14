@@ -10,12 +10,14 @@ import (
 	"net/url"
 	"testing"
 	"time"
+	"uuid"
 
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
 
 	"cargowatch/internal/detection"
 	"cargowatch/internal/event/audit"
 	"cargowatch/internal/event/flow"
+	"cargowatch/internal/event/podsecurity"
 	"cargowatch/internal/event/process"
 	"cargowatch/internal/event/timeline"
 	"cargowatch/internal/eventstore"
@@ -67,8 +69,31 @@ func verifyPodTimeline(t *testing.T, handler http.Handler, db *eventstore.ClickH
 		t.Fatal(err)
 	}
 
+	security := podsecurity.Event{
+		ClusterID: uuid.MustParse(clusterID),
+		ID:        uuid.MustParse("00000000-0000-4000-8000-000000000302"),
+		Observation: podsecurity.Observation{
+			Namespace:  namespace,
+			Pod:        pod,
+			PodUID:     "timeline-pod-uid",
+			ObservedAt: when,
+			Initial:    true,
+			Added:      []podsecurity.Finding{{Field: podsecurity.HostPID}},
+		},
+	}
+	otherPod := security
+	otherPod.ID = uuid.MustParse("00000000-0000-4000-8000-000000000303")
+	otherPod.Pod = "other-pod"
+	foreignSecurity := security
+	foreignSecurity.ClusterID = uuid.MustParse(foreign.ClusterID)
+	for _, record := range []podsecurity.Event{security, otherPod, foreignSecurity} {
+		if err := db.InsertPodSecurity(t.Context(), record); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	params := url.Values{"cluster_id": {clusterID}, "from": {when.Format(time.RFC3339)}, "through": {when.Format(time.RFC3339)}, "limit": {"1"}}
-	expected := []detection.Source{detection.Tetragon, detection.KubernetesAudit, detection.Hubble}
+	expected := []detection.Source{detection.Tetragon, detection.PodSecurity, detection.KubernetesAudit, detection.Hubble}
 	for i, source := range expected {
 		response := httptest.NewRecorder()
 		path := testAPIPath + "/pods/" + namespace + "/" + pod + "/timeline?" + params.Encode()
@@ -82,6 +107,8 @@ func verifyPodTimeline(t *testing.T, handler http.Handler, db *eventstore.ClickH
 		if !item.OccurredAt.Equal(when) ||
 			source == detection.KubernetesAudit && (item.Audit == nil || item.Audit.AuditID != access.AuditID) ||
 			source == detection.Tetragon && (item.Process == nil || item.Process.ClusterID != clusterID || item.Process.ExecID != runtime.ExecID) ||
+			source == detection.PodSecurity && (item.PodSecurity == nil || item.PodSecurity.ID != security.ID ||
+				item.PodSecurity.PodUID != security.PodUID || !item.PodSecurity.Initial) ||
 			source == detection.Hubble && (item.Flow == nil || item.Flow.ID != traffic.ID) {
 			t.Fatalf("unexpected timeline evidence: %+v", item)
 		}
