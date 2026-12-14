@@ -8,16 +8,21 @@ import (
 	"errors"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"cargowatch/internal/account"
+	"cargowatch/internal/cluster"
 	"cargowatch/internal/postgres/queries"
 )
 
 type AccountStore struct {
-	queries *queries.Queries
+	queries    *queries.Queries
+	issuer     string
+	adminGroup string
 }
 
-func NewAccountStore(db *sql.DB) *AccountStore {
-	return &AccountStore{queries: queries.New(db)}
+func NewAccountStore(db *sql.DB, issuer, adminGroup string) *AccountStore {
+	return &AccountStore{queries: queries.New(db), issuer: issuer, adminGroup: adminGroup}
 }
 
 func (s *AccountStore) StartSession(ctx context.Context, identity account.Identity, hash [sha256.Size]byte, lifetime time.Duration) error {
@@ -38,7 +43,9 @@ func (s *AccountStore) StartSession(ctx context.Context, identity account.Identi
 }
 
 func (s *AccountStore) FindProfile(ctx context.Context, hash [sha256.Size]byte) (account.Profile, error) {
-	row, err := s.queries.FindSessionProfile(ctx, hash[:])
+	row, err := s.queries.FindSessionProfile(ctx, queries.FindSessionProfileParams{
+		Issuer: s.issuer, AdminGroup: s.adminGroup, TokenHash: hash[:],
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return account.Profile{}, account.ErrSessionNotFound
 	}
@@ -55,6 +62,9 @@ func (s *AccountStore) FindProfile(ctx context.Context, hash [sha256.Size]byte) 
 	if err := json.Unmarshal(row.Grants, &profile.Grants); err != nil {
 		return account.Profile{}, err
 	}
+	if row.ConfiguredAdmin && !profile.IsInstallationAdmin() {
+		profile.Grants = append(profile.Grants, account.Grant{Role: account.InstallationAdmin})
+	}
 	return profile, nil
 }
 
@@ -67,13 +77,17 @@ func (s *AccountStore) Check(ctx context.Context) error {
 }
 
 func (s *AccountStore) GrantRole(ctx context.Context, issuer string, binding account.RoleBinding) error {
-	return s.queries.GrantRole(ctx, queries.GrantRoleParams{
+	err := s.queries.GrantRole(ctx, queries.GrantRoleParams{
 		Issuer:    issuer,
 		GroupName: binding.Group,
 		Role:      string(binding.Role),
 		ClusterID: binding.ClusterID,
 		Namespace: binding.Namespace,
 	})
+	if failure, ok := errors.AsType[*pgconn.PgError](err); ok && failure.ConstraintName == "role_bindings_cluster_id_fkey" {
+		return cluster.ErrClusterNotFound
+	}
+	return err
 }
 
 func (s *AccountStore) RevokeRole(ctx context.Context, issuer string, binding account.RoleBinding) error {

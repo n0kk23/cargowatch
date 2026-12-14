@@ -32,7 +32,7 @@ func (s *AgentStore) RegisterAgent(ctx context.Context, agentID ingestservice.Ag
 		return fmt.Errorf("register agent: %w", secret.RedactError(err))
 	}
 	if rows == 0 {
-		return errors.New("agent is already registered to another cluster")
+		return ingestservice.ErrAgentAlreadyBound
 	}
 	return nil
 }

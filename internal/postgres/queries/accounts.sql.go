@@ -41,22 +41,36 @@ SELECT users.id, users.email, users.email_verified, users.name,
            FROM role_bindings AS binding
            WHERE binding.issuer = users.issuer
              AND jsonb_exists(user_sessions.groups, binding.group_name)
-       ), '[]'::jsonb)::jsonb AS grants
+       ), '[]'::jsonb)::jsonb AS grants,
+       CASE
+           WHEN users.issuer = $1::text AND $2::text <> ''
+             AND jsonb_exists(user_sessions.groups, $2::text)
+           THEN true
+           ELSE false
+       END AS configured_admin
 FROM users JOIN user_sessions ON user_sessions.user_id = users.id
-WHERE user_sessions.token_hash = $1 AND user_sessions.expires_at > CURRENT_TIMESTAMP
+WHERE user_sessions.token_hash = $3 AND user_sessions.expires_at > CURRENT_TIMESTAMP
+  AND ($1::text = '' OR users.issuer = $1::text)
 `
 
+type FindSessionProfileParams struct {
+	Issuer     string
+	AdminGroup string
+	TokenHash  []byte
+}
+
 type FindSessionProfileRow struct {
-	ID            uuid.UUID
-	Email         string
-	EmailVerified bool
-	Name          string
-	Grants        json.RawMessage
+	ID              uuid.UUID
+	Email           string
+	EmailVerified   bool
+	Name            string
+	Grants          json.RawMessage
+	ConfiguredAdmin bool
 }
 
 // Groups belong to the session; their grants are resolved against current bindings.
-func (q *Queries) FindSessionProfile(ctx context.Context, tokenHash []byte) (FindSessionProfileRow, error) {
-	row := q.db.QueryRowContext(ctx, findSessionProfile, tokenHash)
+func (q *Queries) FindSessionProfile(ctx context.Context, arg FindSessionProfileParams) (FindSessionProfileRow, error) {
+	row := q.db.QueryRowContext(ctx, findSessionProfile, arg.Issuer, arg.AdminGroup, arg.TokenHash)
 	var i FindSessionProfileRow
 	err := row.Scan(
 		&i.ID,
@@ -64,6 +78,7 @@ func (q *Queries) FindSessionProfile(ctx context.Context, tokenHash []byte) (Fin
 		&i.EmailVerified,
 		&i.Name,
 		&i.Grants,
+		&i.ConfiguredAdmin,
 	)
 	return i, err
 }

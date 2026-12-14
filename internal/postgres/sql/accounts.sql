@@ -23,9 +23,16 @@ SELECT users.id, users.email, users.email_verified, users.name,
            FROM role_bindings AS binding
            WHERE binding.issuer = users.issuer
              AND jsonb_exists(user_sessions.groups, binding.group_name)
-       ), '[]'::jsonb)::jsonb AS grants
+       ), '[]'::jsonb)::jsonb AS grants,
+       CASE
+           WHEN users.issuer = sqlc.arg(issuer)::text AND sqlc.arg(admin_group)::text <> ''
+             AND jsonb_exists(user_sessions.groups, sqlc.arg(admin_group)::text)
+           THEN true
+           ELSE false
+       END AS configured_admin
 FROM users JOIN user_sessions ON user_sessions.user_id = users.id
-WHERE user_sessions.token_hash = $1 AND user_sessions.expires_at > CURRENT_TIMESTAMP;
+WHERE user_sessions.token_hash = sqlc.arg(token_hash) AND user_sessions.expires_at > CURRENT_TIMESTAMP
+  AND (sqlc.arg(issuer)::text = '' OR users.issuer = sqlc.arg(issuer)::text);
 
 -- name: EndUserSession :exec
 DELETE FROM user_sessions WHERE token_hash = $1;

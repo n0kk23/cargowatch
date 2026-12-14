@@ -75,6 +75,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	alerts := alertservice.New(db, postgres.NewAlertStatusStore(registryDB), settings.AlertStatusScanLimit, event.StoreTimeouts{Read: settings.EventStoreTimeouts.Read, Write: settings.AlertStatusTimeout})
 	clusterStore := postgres.NewClusterStore(registryDB)
 	clusters := clusterservice.New(clusterStore, settings.RegistryTimeout)
+	agents := postgres.NewAgentStore(registryDB)
 	api := httpapi.Config{
 		Logger:               logger,
 		HTTPImportToken:      settings.HTTPImportToken,
@@ -95,6 +96,8 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		CheckReady:           db.Check,
 		CheckRegistry:        func(ctx context.Context) error { return postgres.CheckRegistry(ctx, registryDB) },
 		Clusters:             clusters,
+		AgentRegistrar:       agents,
+		AgentRegistryTimeout: settings.RegistryTimeout,
 		ReportStaleIntervals: settings.ReportStaleIntervals,
 		IsClusterEnabled:     clusters.IsClusterEnabled,
 	}
@@ -106,8 +109,10 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		if err != nil {
 			return err
 		}
-		accounts := postgres.NewAccountStore(registryDB)
+		issuer := settings.OIDC.Issuer.String()
+		accounts := postgres.NewAccountStore(registryDB, issuer, settings.OIDCAdminGroup)
 		api.Accounts = accounthandler.New(provider, accountservice.New(accounts), secure)
+		api.RoleBindings = accountservice.NewRoleBindings(accounts, issuer, settings.RegistryTimeout)
 		api.CheckAccounts = accounts.Check
 	}
 
@@ -118,7 +123,6 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	defer broker.close()
 	api.CheckBroker = broker.consumer.Check
 
-	agents := postgres.NewAgentStore(registryDB)
 	transport, err := ingest.Open(ctx, settings.GRPC, ingestservice.New(agents, broker.publisher, settings.IngestAcceptTimeout), agents, logger)
 	if err != nil {
 		return err

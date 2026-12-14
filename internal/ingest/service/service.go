@@ -11,6 +11,7 @@ import (
 var (
 	ErrRegistryUnavailable = errors.New("agent registry unavailable")
 	ErrAgentUnavailable    = errors.New("agent or cluster disabled or missing")
+	ErrAgentAlreadyBound   = errors.New("agent is already registered to another cluster")
 	ErrBatchUnconfirmed    = errors.New("batch publication unconfirmed")
 )
 

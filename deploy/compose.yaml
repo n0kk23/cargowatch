@@ -24,6 +24,7 @@ services:
       CARGOWATCH_OIDC_ISSUER: ${CARGOWATCH_OIDC_ISSUER:-}
       CARGOWATCH_OIDC_CLIENT_ID: ${CARGOWATCH_OIDC_CLIENT_ID:-}
       CARGOWATCH_OIDC_CLIENT_SECRET: ${CARGOWATCH_OIDC_CLIENT_SECRET:-}
+      CARGOWATCH_OIDC_ADMIN_GROUP: ${CARGOWATCH_OIDC_ADMIN_GROUP:-}
       CARGOWATCH_PUBLIC_URL: ${CARGOWATCH_PUBLIC_URL:-}
       CARGOWATCH_GRPC_ADDR: 0.0.0.0:9090
       CARGOWATCH_TLS_DIR: /etc/cargowatch/tls
@@ -42,7 +43,7 @@ services:
 
   migrate:
     image: ${CARGOWATCH_BACKEND_IMAGE:?set backend image}
-    command: [migrate]
+    entrypoint: [/usr/local/bin/cargowatch-migrate]
     depends_on:
       clickhouse:
         condition: service_healthy

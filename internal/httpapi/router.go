@@ -47,7 +47,10 @@ type Config struct {
 	CheckBroker          func(context.Context) error
 	HTTPImportToken      secret.Secret
 	Accounts             *accounthandler.Handler
+	RoleBindings         accounthandler.RoleBindings
 	Clusters             clusterhandler.Registry
+	AgentRegistrar       clusterhandler.AgentRegistrar
+	AgentRegistryTimeout time.Duration
 	ReportStaleIntervals int32
 	IsClusterEnabled     func(context.Context, uuid.UUID) (bool, error)
 }

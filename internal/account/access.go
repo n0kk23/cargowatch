@@ -10,6 +10,8 @@ import (
 
 type Role string
 
+var ErrInvalidRoleBinding = errors.New("invalid role binding")
+
 const (
 	InstallationAdmin Role = "admin"
 	ClusterOperator   Role = "operator"

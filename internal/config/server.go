@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"math"
 	"net"
+	"strings"
 	"time"
+	"unicode"
 
 	"cargowatch/internal/account/keycloak"
 	clusterservice "cargowatch/internal/cluster/service"
@@ -22,6 +24,7 @@ type Server struct {
 	Broker                Broker
 	GRPC                  ingest.Config
 	OIDC                  *keycloak.Config
+	OIDCAdminGroup        string
 	HTTPImportToken       secret.Secret
 	EventStoreTimeouts    event.StoreTimeouts
 	AlertStatusTimeout    time.Duration
@@ -64,6 +67,7 @@ type serverEnv struct {
 	OIDC                  oidcEnv
 	HTTP                  httpEnv
 	AuthEnabled           string           `env:"CARGOWATCH_AUTH_ENABLED" envDefault:"true"`
+	OIDCAdminGroup        string           `env:"CARGOWATCH_OIDC_ADMIN_GROUP"`
 	HTTPImportToken       envSecret        `env:"CARGOWATCH_HTTP_IMPORT_TOKEN"`
 	EventReadTimeout      positiveDuration `env:"CARGOWATCH_EVENT_READ_TIMEOUT"`
 	EventWriteTimeout     positiveDuration `env:"CARGOWATCH_EVENT_WRITE_TIMEOUT"`
@@ -109,6 +113,11 @@ func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 		if err != nil {
 			return Server{}, err
 		}
+		group := settings.OIDCAdminGroup
+		if group != "" && (len(group) == 1 || !strings.HasPrefix(group, "/") ||
+			strings.TrimSpace(group) != group || strings.ContainsFunc(group, unicode.IsControl)) {
+			return Server{}, errors.New("CARGOWATCH_OIDC_ADMIN_GROUP must be a full Keycloak group path")
+		}
 		oidc = &options
 	case "false":
 	default:
@@ -149,6 +158,7 @@ func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 			ReadyTimeout: time.Duration(settings.GRPC.ReadyTimeout),
 		},
 		OIDC:            oidc,
+		OIDCAdminGroup:  settings.OIDCAdminGroup,
 		HTTPImportToken: settings.HTTPImportToken.Secret,
 		EventStoreTimeouts: event.StoreTimeouts{
 			Read:  cmp.Or(time.Duration(settings.EventReadTimeout), event.DefaultReadTimeout),

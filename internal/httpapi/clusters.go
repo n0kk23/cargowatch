@@ -26,4 +26,7 @@ func registerClusterRoutes(router chi.Router, config Config) {
 	admin.Post("/clusters", clusterhandler.Create(config.Clusters))
 	admin.Delete("/clusters/{cluster_id}", clusterhandler.Delete(config.Clusters))
 	update.Patch("/clusters/{cluster_id}", clusterhandler.Update(config.Clusters))
+	if config.AgentRegistrar != nil {
+		admin.Put("/clusters/{cluster_id}/agents/{agent_id}", clusterhandler.RegisterAgent(config.AgentRegistrar, config.AgentRegistryTimeout))
+	}
 }

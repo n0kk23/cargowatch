@@ -15,6 +15,20 @@ type profileResponse struct {
 	Grants        []account.Grant `json:"grants"`
 }
 
+type roleBindingRequest struct {
+	Group     string       `json:"group"`
+	Role      account.Role `json:"role"`
+	ClusterID string       `json:"clusterId"`
+	Namespace string       `json:"namespace"`
+}
+
+type roleBindingResponse struct {
+	Group     string       `json:"group"`
+	Role      account.Role `json:"role"`
+	ClusterID *uuid.UUID   `json:"clusterId"`
+	Namespace string       `json:"namespace,omitempty"`
+}
+
 func currentProfileResponse(profile account.Profile) profileResponse {
 	return profileResponse{
 		AuthEnabled:   true,

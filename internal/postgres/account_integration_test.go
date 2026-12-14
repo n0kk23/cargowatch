@@ -7,11 +7,18 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
+	"time"
 	"uuid"
 
 	"cargowatch/internal/account"
+	accounthandler "cargowatch/internal/account/handler"
 	accountservice "cargowatch/internal/account/service"
+	"cargowatch/internal/httpapi"
 	"cargowatch/internal/postgres"
 	"cargowatch/internal/secret"
 )
@@ -19,7 +26,7 @@ import (
 func checkAccounts(t *testing.T, ctx context.Context, db *sql.DB, firstCluster, secondCluster uuid.UUID) {
 	t.Helper()
 
-	store := postgres.NewAccountStore(db)
+	store := postgres.NewAccountStore(db, "", "")
 	if err := store.Check(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +80,7 @@ func checkAccounts(t *testing.T, ctx context.Context, db *sql.DB, firstCluster, 
 	}
 	anotherIssuer := identity
 	anotherIssuer.Issuer = "https://keycloak.example/realms/another"
-	_, distinctProfile := signIn(anotherIssuer)
+	otherToken, distinctProfile := signIn(anotherIssuer)
 	if distinctProfile.ID == secondProfile.ID || len(distinctProfile.Grants) != 0 {
 		t.Fatalf("identity or grants crossed issuer boundary: %+v", distinctProfile)
 	}
@@ -95,6 +102,20 @@ func checkAccounts(t *testing.T, ctx context.Context, db *sql.DB, firstCluster, 
 	if err != nil || current.IsInstallationAdmin() || current.CanReadCluster(firstCluster) || !current.CanManageCluster(secondCluster) {
 		t.Fatalf("revocation did not take effect for active session: %+v, err=%v", current.Grants, err)
 	}
+	envStore := postgres.NewAccountStore(db, identity.Issuer, group)
+	envService := accountservice.New(envStore)
+	current, err = envService.Profile(ctx, secondToken)
+	if err != nil || !current.IsInstallationAdmin() {
+		t.Fatalf("configured group did not grant admin: %+v, err=%v", current.Grants, err)
+	}
+	previous, err = envService.Profile(ctx, firstToken)
+	if err != nil || previous.IsInstallationAdmin() {
+		t.Fatalf("session without the configured group received admin: %+v, err=%v", previous.Grants, err)
+	}
+	if _, err := envService.Profile(ctx, otherToken); !errors.Is(err, account.ErrSessionNotFound) {
+		t.Fatalf("session from a different issuer returned %v", err)
+	}
+	checkRESTAdministration(t, ctx, db, envService, envStore, identity.Issuer, firstToken, secondToken, firstCluster, secondCluster)
 
 	const namespace = "payments"
 	scopedReader := reader
@@ -136,4 +157,56 @@ func checkAccounts(t *testing.T, ctx context.Context, db *sql.DB, firstCluster, 
 	if _, err := service.Profile(ctx, firstToken); !errors.Is(err, account.ErrSessionNotFound) {
 		t.Fatalf("expired session returned %v", err)
 	}
+}
+
+func checkRESTAdministration(t *testing.T, ctx context.Context, db *sql.DB, sessions *accountservice.Service, store *postgres.AccountStore, issuer string, readerToken, adminToken secret.Secret, firstCluster, secondCluster uuid.UUID) {
+	t.Helper()
+
+	const timeout = 5 * time.Second // time budget for each registry request
+	router := httpapi.New(httpapi.Config{
+		Accounts:             accounthandler.New(nil, sessions, false),
+		RoleBindings:         accountservice.NewRoleBindings(store, issuer, timeout),
+		AgentRegistrar:       postgres.NewAgentStore(db),
+		AgentRegistryTimeout: timeout,
+	})
+	request := func(method, route, body string, token secret.Secret, status int) {
+		t.Helper()
+		req := httptest.NewRequestWithContext(ctx, method, route, strings.NewReader(body))
+		req.AddCookie(&http.Cookie{Name: "cargowatch_session", Value: token.Reveal()})
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, req)
+		if response.Code != status {
+			t.Fatalf("%s %s: status = %d, want %d, body = %s", method, route, response.Code, status, response.Body)
+		}
+	}
+	const rolesPath = "/v1/role-bindings"
+	const group = "/Applications/Pay"
+	const namespace = "payments"
+	body := `{"group":"` + group + `","role":"reader","clusterId":"` + firstCluster.String() + `","namespace":"` + namespace + `"}`
+	request(http.MethodGet, rolesPath, "", readerToken, http.StatusForbidden)
+	request(http.MethodPost, rolesPath, body, readerToken, http.StatusForbidden)
+	request(http.MethodPost, rolesPath, body, adminToken, http.StatusNoContent)
+
+	viewerToken, err := sessions.SignIn(ctx, account.Identity{Issuer: issuer, Subject: "rest-viewer", Groups: []string{group}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewer, err := sessions.Profile(ctx, viewerToken)
+	if err != nil || !viewer.CanReadNamespace(firstCluster, namespace) || viewer.CanReadCluster(firstCluster) {
+		t.Fatalf("REST grant not applied: %+v, err=%v", viewer.Grants, err)
+	}
+	params := url.Values{"group": {group}, "role": {"reader"}, "cluster_id": {firstCluster.String()}, "namespace": {namespace}}
+	request(http.MethodDelete, rolesPath+"?"+params.Encode(), "", adminToken, http.StatusNoContent)
+	viewer, err = sessions.Profile(ctx, viewerToken)
+	if err != nil || viewer.CanReadNamespace(firstCluster, namespace) {
+		t.Fatalf("REST revocation not applied: %+v, err=%v", viewer.Grants, err)
+	}
+
+	const agentID = "7aac1544-cc40-4293-a52a-7b958d5a78ab"
+	firstRegistration := "/v1/clusters/" + firstCluster.String() + "/agents/" + agentID
+	secondRegistration := "/v1/clusters/" + secondCluster.String() + "/agents/" + agentID
+	request(http.MethodPut, firstRegistration, "", readerToken, http.StatusForbidden)
+	request(http.MethodPut, firstRegistration, "", adminToken, http.StatusNoContent)
+	request(http.MethodPut, firstRegistration, "", adminToken, http.StatusNoContent)
+	request(http.MethodPut, secondRegistration, "", adminToken, http.StatusConflict)
 }

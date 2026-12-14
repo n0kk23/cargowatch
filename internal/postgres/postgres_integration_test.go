@@ -222,7 +222,7 @@ func TestPostgresClusterRegistry(t *testing.T) {
 	checkAgent(secondAgent, registeredCluster.ID)
 	checkAgent(ingestservice.AgentID{}, uuid.Nil())
 
-	protected := httpapi.New(httpapi.Config{Clusters: clusters, Accounts: accounthandler.New(nil, accountservice.New(postgres.NewAccountStore(db)), false)})
+	protected := httpapi.New(httpapi.Config{Clusters: clusters, Accounts: accounthandler.New(nil, accountservice.New(postgres.NewAccountStore(db, "", "")), false)})
 	protectedResponse := httptest.NewRecorder()
 	protected.ServeHTTP(protectedResponse, httptest.NewRequest(http.MethodPost, clustersPath, nil))
 	if protectedResponse.Code != http.StatusUnauthorized {
@@ -401,7 +401,7 @@ func TestPostgresClusterRegistry(t *testing.T) {
 	})
 
 	const deleteIssuer = "https://issuer.example/delete"
-	accounts := postgres.NewAccountStore(db)
+	accounts := postgres.NewAccountStore(db, "", "")
 	for _, id := range []uuid.UUID{initialID, registeredCluster.ID} {
 		binding := account.RoleBinding{Group: "/SOC", Grant: account.Grant{Role: account.ClusterReader, ClusterID: &id}}
 		if err := accounts.GrantRole(ctx, deleteIssuer, binding); err != nil {

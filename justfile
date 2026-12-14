@@ -125,7 +125,7 @@ run listen="" *args:
 
 # Apply ClickHouse and PostgreSQL migrations. Args: [timeout]
 migrate timeout="30s":
-    go run ./cmd/cargowatch migrate -timeout {{ quote(timeout) }}
+    go run ./cmd/cargowatch-migrate -timeout {{ quote(timeout) }}
 
 # Start local dependencies and wait for healthchecks. Args: [services...]
 up *services:
