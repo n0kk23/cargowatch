@@ -92,7 +92,7 @@ async fn run(mut args: Args) -> Result<(), RunError> {
     }
 
     let node_name = match &input {
-        Input::WatchPodSecurity(node) => node.clone(),
+        Input::WatchPodImages(node) | Input::WatchPodSecurity(node) => node.clone(),
         _ => std::env::var("CARGOWATCH_NODE_NAME").unwrap_or_default(),
     };
     let ready = Arc::new(Notify::new());
@@ -118,9 +118,11 @@ async fn run(mut args: Args) -> Result<(), RunError> {
         Input::Hubble(path) => hubble::collect(&path, &sender, &ready)
             .await
             .map_err(RunError::from),
-        Input::WatchPodImages(node) => image::watch(&node, &sender, &ready)
-            .await
-            .map_err(RunError::from),
+        Input::WatchPodImages(node) => {
+            image::watch(&node, args.watch_kubelet_image_events, &sender, &ready)
+                .await
+                .map_err(RunError::from)
+        }
         Input::WatchPodSecurity(node) => pod_security::watch(&node, &sender, &ready)
             .await
             .map_err(RunError::from),

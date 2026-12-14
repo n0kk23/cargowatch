@@ -60,6 +60,9 @@ spec:
             - --key=/etc/cargowatch/tls/tls.key
             {{- if eq $name "images" }}
             - "--watch-pod-images=$(CARGOWATCH_NODE_NAME)"
+            {{- if $config.kubeletEvents }}
+            - --watch-kubelet-image-events
+            {{- end }}
             {{- else if eq $name "pod-security" }}
             - "--watch-pod-security=$(CARGOWATCH_NODE_NAME)"
             {{- else }}

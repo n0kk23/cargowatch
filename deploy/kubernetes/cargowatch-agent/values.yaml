@@ -26,6 +26,8 @@ tetragon:
 imageObservations:
   # Watch Pod statuses assigned to each agent's node.
   enabled: false
+  # Also read kubelet pull events and keep observations for the agent's node.
+  kubeletEvents: false
 
 podSecurity:
   # Watch security-relevant fields of Pods assigned to each agent's node.

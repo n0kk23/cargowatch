@@ -77,6 +77,10 @@ pub(crate) struct Args {
     #[arg(long, value_name = "NODE", value_parser = clap::builder::NonEmptyStringValueParser::new(), conflicts_with_all = ["listen", "watch_deployments", "tetragon_export", "hubble_export"])]
     watch_pod_images: Option<String>,
 
+    /// Also observe image pulls, failures and cache hits reported by the kubelet.
+    #[arg(long, requires = "watch_pod_images")]
+    pub(crate) watch_kubelet_image_events: bool,
+
     /// Watch security-relevant settings of Pods assigned to this node.
     #[arg(long, value_name = "NODE", value_parser = parse_node, conflicts_with_all = ["listen", "watch_deployments", "tetragon_export", "hubble_export", "watch_pod_images"])]
     watch_pod_security: Option<String>,

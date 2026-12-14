@@ -1,3 +1,4 @@
+mod kubelet;
 mod pod;
 
 use std::collections::HashMap;
@@ -19,8 +20,10 @@ const IMAGE_BATCH_NAMESPACE: Uuid = Uuid::from_u128(0xe915_a207_380b_4d18_b922_a
 pub(crate) enum WatchError {
     #[error("could not configure the Kubernetes client")]
     Client(#[from] kube::Error),
-    #[error("the Pod watch ended")]
-    Ended,
+    #[error("the Pod image watch ended")]
+    PodWatchEnded,
+    #[error("the kubelet image event watch ended")]
+    KubeletWatchEnded,
     #[error("could not serialize image observations")]
     Serialize(#[from] serde_json::Error),
     #[error(transparent)]
@@ -31,10 +34,36 @@ pub(crate) enum WatchError {
 
 pub(crate) async fn watch<P: Publisher>(
     node: &str,
+    watch_kubelet: bool,
     sender: &Sender<P>,
     ready: &Notify,
 ) -> Result<(), WatchError> {
     let client = Client::try_default().await?;
+    if !watch_kubelet {
+        return watch_pods(client, node, sender, ready).await;
+    }
+
+    let pods_ready = Notify::new();
+    let events_ready = Notify::new();
+    let report_ready = async {
+        tokio::join!(pods_ready.notified(), events_ready.notified());
+        ready.notify_one();
+        Ok(())
+    };
+    tokio::try_join!(
+        watch_pods(client.clone(), node, sender, &pods_ready),
+        Box::pin(kubelet::watch(client, node, sender, &events_ready)),
+        report_ready,
+    )?;
+    Ok(())
+}
+
+async fn watch_pods<P: Publisher>(
+    client: Client,
+    node: &str,
+    sender: &Sender<P>,
+    ready: &Notify,
+) -> Result<(), WatchError> {
     let api = Api::<Pod>::all(client);
     let config = watcher::Config::default().fields(&format!("spec.nodeName={node}"));
     let stream = watcher(api, config).default_backoff();
@@ -87,5 +116,5 @@ pub(crate) async fn watch<P: Publisher>(
             }
         }
     }
-    Err(WatchError::Ended)
+    Err(WatchError::PodWatchEnded)
 }
