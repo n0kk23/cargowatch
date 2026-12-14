@@ -20,6 +20,7 @@ func (record Event) CursorKey() Key {
 
 type Query struct {
 	ClusterID string
+	Namespace string
 	RuleID    string
 	FromUS    int64
 	ThroughUS int64

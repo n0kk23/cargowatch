@@ -42,6 +42,13 @@ type IngestSourceProgress struct {
 	LastProcessedBatchAt time.Time
 }
 
+type KafkaBatchReceipt struct {
+	ClusterID uuid.UUID
+	BatchID   uuid.UUID
+	Processed bool
+	ExpiresAt time.Time
+}
+
 type KubernetesCluster struct {
 	ID                   uuid.UUID
 	IsEnabled            bool
@@ -58,6 +65,7 @@ type RoleBinding struct {
 	GroupName string
 	Role      string
 	ClusterID *uuid.UUID
+	Namespace string
 }
 
 type User struct {

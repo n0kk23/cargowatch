@@ -5,13 +5,16 @@ package kafka
 import (
 	"bytes"
 	"context"
+	"strconv"
 	"testing"
 	"time"
 	"uuid"
 
 	"github.com/testcontainers/testcontainers-go"
 	testkafka "github.com/testcontainers/testcontainers-go/modules/kafka"
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
 	"go.uber.org/zap"
 
 	"cargowatch/internal/ingest/service"
@@ -31,11 +34,13 @@ func TestKafkaDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	broker, err := Open(ctx, connection)
+	broker, err := Open(ctx, connection, TopicsConfig{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(broker.Close)
+	checkRetention(t, ctx, broker.conn, ingestTopic, defaultRetention)
+	checkRetention(t, ctx, broker.conn, quarantineTopic, defaultRetention)
 
 	batch := service.AcceptedBatch{
 		ClusterID: uuid.MustParse("00000000-0000-0000-0000-000000000001"),
@@ -60,14 +65,26 @@ func TestKafkaDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reopened, err := Open(ctx, connection)
+	const quarantineRetention = 24 * time.Hour
+	reopened, err := Open(ctx, connection, TopicsConfig{QuarantineRetention: quarantineRetention}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(reopened.Close)
+	checkRetention(t, ctx, reopened.conn, quarantineTopic, quarantineRetention)
+	checkRetention(t, ctx, reopened.conn, ingestTopic, defaultRetention)
 	reopened.Close()
 
+	unchanged, err := Open(ctx, connection, TopicsConfig{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(unchanged.Close)
+	checkRetention(t, ctx, unchanged.conn, quarantineTopic, quarantineRetention)
+	unchanged.Close()
+
 	config := ConsumerConfig{RecordTimeout: time.Second}
-	consumer, err := OpenConsumer(ctx, connection, config)
+	consumer, err := OpenConsumer(ctx, connection, config, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +118,7 @@ func TestKafkaDelivery(t *testing.T) {
 		t.Fatalf("consume: attempts=%d, err=%v, context=%v", attempts, err, ctx.Err())
 	}
 
-	resumed, err := OpenConsumer(ctx, connection, config)
+	resumed, err := OpenConsumer(ctx, connection, config, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,6 +156,32 @@ func TestKafkaDelivery(t *testing.T) {
 		}
 	}
 	t.Fatalf("missing quarantine reason: %+v", rejected.Headers)
+}
+
+func checkRetention(t *testing.T, ctx context.Context, conn *kgo.Client, topic string, want time.Duration) {
+	t.Helper()
+
+	request := kmsg.NewPtrDescribeConfigsRequest()
+	request.Resources = []kmsg.DescribeConfigsRequestResource{
+		{ResourceType: kmsg.ConfigResourceTypeTopic, ResourceName: topic, ConfigNames: []string{retentionKey}},
+	}
+	response, err := request.RequestWith(ctx, conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(response.Resources) != 1 {
+		t.Fatalf("unexpected Kafka config response for %s", topic)
+	}
+	resource := response.Resources[0]
+	if err := kerr.ErrorForCode(resource.ErrorCode); err != nil {
+		t.Fatal(err)
+	}
+	if len(resource.Configs) != 1 || resource.Configs[0].Value == nil {
+		t.Fatalf("Kafka did not report retention for %s", topic)
+	}
+	if got := *resource.Configs[0].Value; got != strconv.FormatInt(want.Milliseconds(), 10) {
+		t.Fatalf("Kafka retention for %s = %s ms, want %s", topic, got, want)
+	}
 }
 
 func startKafka(t *testing.T, ctx context.Context) string {

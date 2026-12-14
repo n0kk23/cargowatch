@@ -70,6 +70,7 @@ const listClusterAlerts = `-- name: ListClusterAlerts :many
 SELECT cluster_id, event_time_us, source, rule_id, event_key, sequence
 FROM cargowatch_detection_alerts FINAL
 WHERE cluster_id = {arg_cluster:String}
+  AND ({arg_namespace:String} = '' OR namespace = {arg_namespace:String})
   AND event_time_us >= {arg_from:Int64} AND event_time_us <= {arg_through:Int64}
   AND ({arg_rule:String} = '' OR rule_id = {arg_rule:String})
   AND (
@@ -86,6 +87,7 @@ LIMIT {page_limit:UInt64};
 
 type ListClusterAlertsParams struct {
 	ArgCluster     string
+	ArgNamespace   string
 	ArgFrom        int64
 	ArgThrough     int64
 	ArgRule        string
@@ -97,9 +99,19 @@ type ListClusterAlertsParams struct {
 	PageLimit      uint64
 }
 
-func (q *Queries) ListClusterAlerts(ctx context.Context, arg ListClusterAlertsParams) ([]CargowatchDetectionAlert, error) {
+type ListClusterAlertsRow struct {
+	ClusterID   string
+	EventTimeUs int64
+	Source      string
+	RuleID      string
+	EventKey    string
+	Sequence    string
+}
+
+func (q *Queries) ListClusterAlerts(ctx context.Context, arg ListClusterAlertsParams) ([]ListClusterAlertsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listClusterAlerts,
 		sql.Named("arg_cluster", arg.ArgCluster),
+		sql.Named("arg_namespace", arg.ArgNamespace),
 		sql.Named("arg_from", arg.ArgFrom),
 		sql.Named("arg_through", arg.ArgThrough),
 		sql.Named("arg_rule", arg.ArgRule),
@@ -114,9 +126,9 @@ func (q *Queries) ListClusterAlerts(ctx context.Context, arg ListClusterAlertsPa
 		return nil, err
 	}
 	defer rows.Close()
-	items := []CargowatchDetectionAlert{}
+	items := []ListClusterAlertsRow{}
 	for rows.Next() {
-		var i CargowatchDetectionAlert
+		var i ListClusterAlertsRow
 		if err := rows.Scan(
 			&i.ClusterID,
 			&i.EventTimeUs,

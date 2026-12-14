@@ -96,6 +96,29 @@ func checkAccounts(t *testing.T, ctx context.Context, db *sql.DB, firstCluster, 
 		t.Fatalf("revocation did not take effect for active session: %+v, err=%v", current.Grants, err)
 	}
 
+	const namespace = "payments"
+	scopedReader := reader
+	scopedReader.Namespace = namespace
+	anotherReader := scopedReader
+	anotherReader.Namespace = "finance"
+	for _, binding := range []account.RoleBinding{scopedReader, anotherReader, scopedReader} {
+		if err := store.GrantRole(ctx, identity.Issuer, binding); err != nil {
+			t.Fatal(err)
+		}
+	}
+	current, err = service.Profile(ctx, secondToken)
+	if err != nil || len(current.Grants) != 3 || current.CanReadCluster(firstCluster) ||
+		!current.CanReadNamespace(firstCluster, namespace) || !current.CanReadNamespace(firstCluster, anotherReader.Namespace) {
+		t.Fatalf("namespace grants for active session: %+v, err=%v", current.Grants, err)
+	}
+	if err := store.RevokeRole(ctx, identity.Issuer, scopedReader); err != nil {
+		t.Fatal(err)
+	}
+	current, err = service.Profile(ctx, secondToken)
+	if err != nil || current.CanReadNamespace(firstCluster, namespace) || !current.CanReadNamespace(firstCluster, anotherReader.Namespace) {
+		t.Fatalf("revoking one namespace changed another grant: %+v, err=%v", current.Grants, err)
+	}
+
 	if err := service.SignOut(ctx, secondToken); err != nil {
 		t.Fatal(err)
 	}

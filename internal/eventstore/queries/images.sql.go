@@ -25,6 +25,7 @@ const listImageEvents = `-- name: ListImageEvents :many
 SELECT payload
 FROM cargowatch_cluster_image_observations FINAL
 WHERE ({filter_cluster:String} = '' OR cluster_id = {filter_cluster:String})
+  AND ({filter_namespace:String} = '' OR JSONExtractString(payload, 'namespace') = {filter_namespace:String})
   AND ({filter_node:String} = '' OR node = {filter_node:String})
   AND ({filter_pod_uid:String} = '' OR pod_uid = {filter_pod_uid:String})
   AND ({filter_image_id:String} = '' OR image_id = {filter_image_id:String})
@@ -46,23 +47,25 @@ SETTINGS optimize_move_to_prewhere_if_final = 0;
 `
 
 type ListImageEventsParams struct {
-	FilterCluster string
-	FilterNode    string
-	FilterPodUid  string
-	FilterImageID string
-	FilterKind    string
-	HasCursor     uint8
-	CursorUs      int64
-	CursorCluster string
-	CursorNode    string
-	CursorSource  string
-	CursorID      string
-	PageLimit     uint64
+	FilterCluster   string
+	FilterNamespace string
+	FilterNode      string
+	FilterPodUid    string
+	FilterImageID   string
+	FilterKind      string
+	HasCursor       uint8
+	CursorUs        int64
+	CursorCluster   string
+	CursorNode      string
+	CursorSource    string
+	CursorID        string
+	PageLimit       uint64
 }
 
 func (q *Queries) ListImageEvents(ctx context.Context, arg ListImageEventsParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, listImageEvents,
 		sql.Named("filter_cluster", arg.FilterCluster),
+		sql.Named("filter_namespace", arg.FilterNamespace),
 		sql.Named("filter_node", arg.FilterNode),
 		sql.Named("filter_pod_uid", arg.FilterPodUid),
 		sql.Named("filter_image_id", arg.FilterImageID),

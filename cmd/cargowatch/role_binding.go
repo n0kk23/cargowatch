@@ -19,7 +19,7 @@ import (
 )
 
 func roleBinding(args []string, output, diagnostics io.Writer) error {
-	const usage = "usage: cargowatch role-binding list | (grant|revoke -group GROUP -role ROLE [-cluster UUID])"
+	const usage = "usage: cargowatch role-binding list | (grant|revoke -group GROUP -role ROLE [-cluster UUID] [-namespace NAME])"
 	flags := flag.NewFlagSet("role-binding", flag.ContinueOnError)
 	flags.SetOutput(diagnostics)
 	flags.Usage = func() {
@@ -29,6 +29,7 @@ func roleBinding(args []string, output, diagnostics io.Writer) error {
 	group := flags.String("group", "", "exact OIDC group path")
 	role := flags.String("role", "", "admin, operator, or reader")
 	cluster := flags.String("cluster", "", "cluster UUID for operator or reader")
+	namespace := flags.String("namespace", "", "restrict a reader to this Kubernetes namespace")
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
@@ -44,7 +45,7 @@ func roleBinding(args []string, output, diagnostics io.Writer) error {
 		return errors.New(usage)
 	}
 
-	binding := account.RoleBinding{Group: *group, Grant: account.Grant{Role: account.Role(*role)}}
+	binding := account.RoleBinding{Group: *group, Grant: account.Grant{Role: account.Role(*role), Namespace: *namespace}}
 	switch action {
 	case "list":
 		if flags.NFlag() != 0 {

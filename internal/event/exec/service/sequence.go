@@ -82,6 +82,7 @@ func (m *SequenceMatcher) MatchSequences(ctx context.Context, clusterID string, 
 			}
 			sequences = append(sequences, exec.Sequence{
 				AuditKey:    key,
+				Namespace:   search.Namespace,
 				State:       result.State,
 				Reason:      result.Reason,
 				ProcessKeys: keys,

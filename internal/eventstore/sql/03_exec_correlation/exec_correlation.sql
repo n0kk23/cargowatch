@@ -3,6 +3,7 @@ SELECT payload
 FROM cargowatch_cluster_audit_events FINAL
 WHERE cluster_id = {arg_cluster:String}
   AND audit_id = {arg_audit_id:String}
+  AND ({arg_namespace:String} = '' OR namespace = {arg_namespace:String})
 ORDER BY requested_us DESC, multiIf(stage = 'Panic', 0, stage = 'ResponseComplete', 1, stage = 'ResponseStarted', 2, 3)
 LIMIT 1;
 
@@ -26,6 +27,7 @@ SELECT payload
 FROM cargowatch_cluster_runtime_events FINAL
 WHERE cluster_id = {arg_cluster:String}
   AND event_type = 'process_exit'
+  AND namespace = {arg_namespace:String}
   AND occurred_us >= {arg_from:Int64}
   AND exec_id IN {arg_ids:Array(String)}
   AND arrayExists((candidate_node, candidate_id, candidate_start) ->

@@ -74,6 +74,8 @@ WHERE cluster_id = {cluster_id:String}
   AND observed_us BETWEEN {from_us:Int64} AND {through_us:Int64}
   AND ({filter_verdict:String} = '' OR verdict = {filter_verdict:String})
   AND ({filter_protocol:String} = '' OR protocol = {filter_protocol:String})
+  AND (NOT {within_namespace:Bool}
+    OR (source_namespace = {filter_namespace:String} AND destination_namespace = {filter_namespace:String}))
   AND (
     (({filter_namespace:String} = '' OR source_namespace = {filter_namespace:String})
       AND ({filter_pod:String} = '' OR source_pod = {filter_pod:String}))
@@ -92,6 +94,7 @@ type ListNetworkFlowsParams struct {
 	ThroughUs       int64
 	FilterVerdict   string
 	FilterProtocol  string
+	WithinNamespace bool
 	FilterNamespace string
 	FilterPod       string
 	HasCursor       uint8
@@ -107,6 +110,7 @@ func (q *Queries) ListNetworkFlows(ctx context.Context, arg ListNetworkFlowsPara
 		sql.Named("through_us", arg.ThroughUs),
 		sql.Named("filter_verdict", arg.FilterVerdict),
 		sql.Named("filter_protocol", arg.FilterProtocol),
+		sql.Named("within_namespace", arg.WithinNamespace),
 		sql.Named("filter_namespace", arg.FilterNamespace),
 		sql.Named("filter_pod", arg.FilterPod),
 		sql.Named("has_cursor", arg.HasCursor),

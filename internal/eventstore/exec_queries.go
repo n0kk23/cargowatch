@@ -13,10 +13,11 @@ import (
 	"cargowatch/internal/eventstore/queries"
 )
 
-func (db *ClickHouse) FindAccessEvent(ctx context.Context, clusterID, auditID string) (audit.Event, error) {
+func (db *ClickHouse) FindAccessEvent(ctx context.Context, clusterID, auditID, namespace string) (audit.Event, error) {
 	payload, err := db.queries.FindAccessEvent(ctx, queries.FindAccessEventParams{
-		ArgCluster: clusterID,
-		ArgAuditID: auditID,
+		ArgCluster:   clusterID,
+		ArgAuditID:   auditID,
+		ArgNamespace: namespace,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return audit.Event{}, exec.ErrEventNotFound
@@ -56,11 +57,12 @@ func (db *ClickHouse) FindProcessExits(ctx context.Context, clusterID string, ca
 	}
 
 	args := queries.FindProcessExitsParams{
-		ArgCluster: clusterID,
-		ArgFrom:    candidates[0].OccurredAt.UnixMicro(),
-		ArgIds:     make([]string, 0, len(candidates)),
-		ArgNodes:   make([]string, 0, len(candidates)),
-		ArgStarts:  make([]int64, 0, len(candidates)),
+		ArgCluster:   clusterID,
+		ArgNamespace: candidates[0].Namespace,
+		ArgFrom:      candidates[0].OccurredAt.UnixMicro(),
+		ArgIds:       make([]string, 0, len(candidates)),
+		ArgNodes:     make([]string, 0, len(candidates)),
+		ArgStarts:    make([]int64, 0, len(candidates)),
 	}
 	for _, candidate := range candidates {
 		start := candidate.OccurredAt.UnixMicro()

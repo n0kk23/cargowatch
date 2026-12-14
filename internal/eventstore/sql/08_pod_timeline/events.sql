@@ -18,6 +18,8 @@ FROM (
     SELECT observed_us, 'hubble', flow_id, '', '', payload
     FROM cargowatch_network_flows FINAL
     WHERE cluster_id = {arg_cluster:String} AND observed_us BETWEEN {arg_from:Int64} AND {arg_through:Int64}
+      AND (NOT {restrict_flow_namespace:Bool}
+        OR (source_namespace = {arg_namespace:String} AND destination_namespace = {arg_namespace:String}))
       AND ((source_namespace = {arg_namespace:String} AND source_pod = {arg_pod:String})
         OR (destination_namespace = {arg_namespace:String} AND destination_pod = {arg_pod:String}))
     UNION ALL

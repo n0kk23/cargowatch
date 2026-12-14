@@ -10,6 +10,14 @@ import (
 )
 
 func requireClusterRead(next http.Handler) http.Handler {
+	return requireRead(next, false)
+}
+
+func requireNamespaceRead(next http.Handler) http.Handler {
+	return requireRead(next, true)
+}
+
+func requireRead(next http.Handler, allowNamespace bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		params, err := url.ParseQuery(r.URL.RawQuery)
 		ids := params["cluster_id"]
@@ -22,11 +30,22 @@ func requireClusterRead(next http.Handler) http.Handler {
 			httpx.WriteError(w, http.StatusBadRequest, "one valid cluster_id is required")
 			return
 		}
-		if !accounthandler.CurrentUser(r.Context()).CanReadCluster(id) {
-			httpx.WriteError(w, http.StatusForbidden, "cluster access denied")
+		user := accounthandler.CurrentUser(r.Context())
+		if user.CanReadCluster(id) {
+			next.ServeHTTP(w, r)
 			return
 		}
-		next.ServeHTTP(w, r)
+		if allowNamespace {
+			namespace := r.PathValue("namespace")
+			if namespace == "" && len(params["namespace"]) == 1 {
+				namespace = params.Get("namespace")
+			}
+			if user.CanReadNamespace(id, namespace) {
+				next.ServeHTTP(w, r.WithContext(httpx.WithNamespaceScope(r.Context())))
+				return
+			}
+		}
+		httpx.WriteError(w, http.StatusForbidden, "cluster access denied")
 	})
 }
 

@@ -35,11 +35,12 @@ func List(svc Service) http.HandlerFunc {
 func parseListQuery(r *http.Request) (flow.Query, error) {
 	params := r.URL.Query()
 	query := flow.Query{
-		ClusterID: params.Get("cluster_id"),
-		Namespace: params.Get("namespace"),
-		Pod:       params.Get("pod"),
-		Verdict:   flow.Verdict(params.Get("verdict")),
-		Protocol:  flow.Protocol(params.Get("protocol")),
+		ClusterID:       params.Get("cluster_id"),
+		Namespace:       params.Get("namespace"),
+		WithinNamespace: httpx.IsNamespaceScoped(r.Context()),
+		Pod:             params.Get("pod"),
+		Verdict:         flow.Verdict(params.Get("verdict")),
+		Protocol:        flow.Protocol(params.Get("protocol")),
 	}
 	cluster, err := uuid.Parse(query.ClusterID)
 	if err != nil || cluster == uuid.Nil() || cluster.String() != query.ClusterID {

@@ -18,35 +18,45 @@ const (
 	NATS  BrokerType = "nats"
 	Kafka BrokerType = "kafka"
 
-	defaultKafkaStartupTimeout = 15 * time.Second
+	defaultKafkaStartupTimeout  = 15 * time.Second
+	defaultKafkaRequestTimeout  = 5 * time.Second
+	defaultKafkaDuplicateWindow = 2 * time.Minute
+	defaultKafkaCleanupInterval = time.Minute
 )
 
 var errBrokerType = errors.New("choose a broker: set CARGOWATCH_BROKER_TYPE to nats or kafka")
 
 type brokerEnv struct {
-	URL                envSecret        `env:"CARGOWATCH_BROKER_URL,required,notEmpty"`
-	CredentialsPath    envSecret        `env:"CARGOWATCH_BROKER_CREDENTIALS"`
-	StreamMaxBytes     *int64           `env:"CARGOWATCH_BROKER_STREAM_MAX_BYTES"`
-	ConsumerAckWait    positiveDuration `env:"CARGOWATCH_BROKER_CONSUMER_ACK_WAIT"`
-	DuplicateWindow    positiveDuration `env:"CARGOWATCH_BROKER_DUPLICATE_WINDOW"`
-	ConnectTimeout     positiveDuration `env:"CARGOWATCH_BROKER_CONNECT_TIMEOUT"`
-	RequestTimeout     positiveDuration `env:"CARGOWATCH_BROKER_REQUEST_TIMEOUT"`
-	MaxReconnects      *int             `env:"CARGOWATCH_BROKER_MAX_RECONNECTS"`
-	RetryDelay         positiveDuration `env:"CARGOWATCH_BROKER_RETRY_DELAY"`
-	KafkaRecordTimeout positiveDuration `env:"CARGOWATCH_KAFKA_RECORD_TIMEOUT"`
-	KafkaTLSEnabled    bool             `env:"CARGOWATCH_KAFKA_TLS_ENABLED"`
-	KafkaTLSCAFile     string           `env:"CARGOWATCH_KAFKA_TLS_CA_FILE"`
-	KafkaSASLMechanism string           `env:"CARGOWATCH_KAFKA_SASL_MECHANISM"`
-	KafkaSASLUsername  envSecret        `env:"CARGOWATCH_KAFKA_SASL_USERNAME"`
-	KafkaSASLPassword  envSecret        `env:"CARGOWATCH_KAFKA_SASL_PASSWORD"`
+	URL                      envSecret        `env:"CARGOWATCH_BROKER_URL,required,notEmpty"`
+	CredentialsPath          envSecret        `env:"CARGOWATCH_BROKER_CREDENTIALS"`
+	StreamMaxBytes           *int64           `env:"CARGOWATCH_BROKER_STREAM_MAX_BYTES"`
+	ConsumerAckWait          positiveDuration `env:"CARGOWATCH_BROKER_CONSUMER_ACK_WAIT"`
+	DuplicateWindow          positiveDuration `env:"CARGOWATCH_BROKER_DUPLICATE_WINDOW"`
+	ConnectTimeout           positiveDuration `env:"CARGOWATCH_BROKER_CONNECT_TIMEOUT"`
+	RequestTimeout           positiveDuration `env:"CARGOWATCH_BROKER_REQUEST_TIMEOUT"`
+	MaxReconnects            *int             `env:"CARGOWATCH_BROKER_MAX_RECONNECTS"`
+	RetryDelay               positiveDuration `env:"CARGOWATCH_BROKER_RETRY_DELAY"`
+	KafkaRecordTimeout       positiveDuration `env:"CARGOWATCH_KAFKA_RECORD_TIMEOUT"`
+	KafkaIngestRetention     positiveDuration `env:"CARGOWATCH_KAFKA_INGEST_RETENTION"`
+	KafkaQuarantineRetention positiveDuration `env:"CARGOWATCH_KAFKA_QUARANTINE_RETENTION"`
+	KafkaCleanupInterval     positiveDuration `env:"CARGOWATCH_KAFKA_RECEIPT_CLEANUP_INTERVAL"`
+	KafkaTLSEnabled          bool             `env:"CARGOWATCH_KAFKA_TLS_ENABLED"`
+	KafkaTLSCAFile           string           `env:"CARGOWATCH_KAFKA_TLS_CA_FILE"`
+	KafkaSASLMechanism       string           `env:"CARGOWATCH_KAFKA_SASL_MECHANISM"`
+	KafkaSASLUsername        envSecret        `env:"CARGOWATCH_KAFKA_SASL_USERNAME"`
+	KafkaSASLPassword        envSecret        `env:"CARGOWATCH_KAFKA_SASL_PASSWORD"`
 }
 
 type Broker struct {
-	Type                BrokerType
-	NATS                nats.Config
-	Kafka               kafka.ConnectionConfig
-	KafkaConsumer       kafka.ConsumerConfig
-	KafkaStartupTimeout time.Duration
+	Type                 BrokerType
+	NATS                 nats.Config
+	Kafka                kafka.ConnectionConfig
+	KafkaConsumer        kafka.ConsumerConfig
+	KafkaTopics          kafka.TopicsConfig
+	KafkaStartupTimeout  time.Duration
+	KafkaRequestTimeout  time.Duration
+	KafkaDuplicateWindow time.Duration
+	KafkaCleanupInterval time.Duration
 }
 
 func loadBrokerType() (BrokerType, error) {
@@ -83,7 +93,13 @@ func (cfg brokerEnv) config(kind BrokerType) (Broker, error) {
 		if err := connection.Validate(); err != nil {
 			return Broker{}, err
 		}
-		timeout := cmp.Or(time.Duration(cfg.ConnectTimeout), defaultKafkaStartupTimeout)
+		topics := kafka.TopicsConfig{
+			IngestRetention:     time.Duration(cfg.KafkaIngestRetention),
+			QuarantineRetention: time.Duration(cfg.KafkaQuarantineRetention),
+		}
+		if err := topics.Validate(); err != nil {
+			return Broker{}, err
+		}
 		return Broker{
 			Type:  Kafka,
 			Kafka: connection,
@@ -91,7 +107,11 @@ func (cfg brokerEnv) config(kind BrokerType) (Broker, error) {
 				RetryDelay:    time.Duration(cfg.RetryDelay),
 				RecordTimeout: time.Duration(cfg.KafkaRecordTimeout),
 			},
-			KafkaStartupTimeout: timeout,
+			KafkaTopics:          topics,
+			KafkaStartupTimeout:  cmp.Or(time.Duration(cfg.ConnectTimeout), defaultKafkaStartupTimeout),
+			KafkaRequestTimeout:  cmp.Or(time.Duration(cfg.RequestTimeout), defaultKafkaRequestTimeout),
+			KafkaDuplicateWindow: cmp.Or(time.Duration(cfg.DuplicateWindow), defaultKafkaDuplicateWindow),
+			KafkaCleanupInterval: cmp.Or(time.Duration(cfg.KafkaCleanupInterval), defaultKafkaCleanupInterval),
 		}, nil
 	default:
 		return Broker{}, errBrokerType

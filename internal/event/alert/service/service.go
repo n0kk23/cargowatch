@@ -97,10 +97,10 @@ func (s *Service) List(ctx context.Context, query alert.Query) (event.Page[alert
 		}
 		positions[key] = append(positions[key], i)
 	}
-	if err := s.attachFlows(ctx, query.ClusterID, page.Items); err != nil {
+	if err := s.attachFlows(ctx, query.ClusterID, query.Namespace, page.Items); err != nil {
 		return event.Page[alert.Event, alert.Key]{}, err
 	}
-	if err := s.attachPodSecurity(ctx, query.ClusterID, page.Items); err != nil {
+	if err := s.attachPodSecurity(ctx, query.ClusterID, query.Namespace, page.Items); err != nil {
 		return event.Page[alert.Event, alert.Key]{}, err
 	}
 	if len(keys) == 0 {
@@ -114,6 +114,9 @@ func (s *Service) List(ctx context.Context, query alert.Query) (event.Page[alert
 	}
 	for i := range references {
 		record := &references[i]
+		if query.Namespace != "" && (record.Target == nil || record.Target.Namespace != query.Namespace) {
+			continue
+		}
 		for _, position := range positions[record.CursorKey()] {
 			item := &page.Items[position]
 			item.Audit = record
@@ -125,7 +128,7 @@ func (s *Service) List(ctx context.Context, query alert.Query) (event.Page[alert
 	return page, nil
 }
 
-func (s *Service) attachFlows(ctx context.Context, clusterID string, records []alert.Event) error {
+func (s *Service) attachFlows(ctx context.Context, clusterID, namespace string, records []alert.Event) error {
 	positions := make(map[flow.Key][]int)
 	var keys []flow.Key
 	for i, record := range records {
@@ -151,6 +154,9 @@ func (s *Service) attachFlows(ctx context.Context, clusterID string, records []a
 	}
 	for i := range flows {
 		record := &flows[i]
+		if namespace != "" && (record.Source.Namespace != namespace || record.Destination.Namespace != namespace) {
+			continue
+		}
 		for _, position := range positions[record.CursorKey()] {
 			records[position].Flow = record
 		}
@@ -158,7 +164,7 @@ func (s *Service) attachFlows(ctx context.Context, clusterID string, records []a
 	return nil
 }
 
-func (s *Service) attachPodSecurity(ctx context.Context, clusterID string, records []alert.Event) error {
+func (s *Service) attachPodSecurity(ctx context.Context, clusterID, namespace string, records []alert.Event) error {
 	positions := make(map[podsecurity.Key][]int)
 	var keys []podsecurity.Key
 	for i, record := range records {
@@ -184,6 +190,9 @@ func (s *Service) attachPodSecurity(ctx context.Context, clusterID string, recor
 	}
 	for i := range observations {
 		record := &observations[i]
+		if namespace != "" && record.Namespace != namespace {
+			continue
+		}
 		for _, position := range positions[record.CursorKey()] {
 			records[position].PodSecurity = record
 		}

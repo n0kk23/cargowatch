@@ -30,11 +30,12 @@ func (db *ClickHouse) AlertExists(ctx context.Context, clusterID string, key ale
 
 func (db *ClickHouse) ListAlerts(ctx context.Context, query alert.Query) ([]alert.Event, error) {
 	params := queries.ListClusterAlertsParams{
-		ArgCluster: query.ClusterID,
-		ArgFrom:    query.FromUS,
-		ArgThrough: query.ThroughUS,
-		ArgRule:    query.RuleID,
-		PageLimit:  uint64(query.Limit),
+		ArgCluster:   query.ClusterID,
+		ArgNamespace: query.Namespace,
+		ArgFrom:      query.FromUS,
+		ArgThrough:   query.ThroughUS,
+		ArgRule:      query.RuleID,
+		PageLimit:    uint64(query.Limit),
 	}
 	if key := query.After; key != nil {
 		params.HasCursor = 1
@@ -84,7 +85,7 @@ func (db *ClickHouse) InsertAlerts(ctx context.Context, alerts []detection.Alert
 				}
 				sequence = string(payload)
 			}
-			if _, err := statement.ExecContext(ctx, record.ClusterID, record.EventTimeUS, string(record.Source), record.RuleID, string(record.EventKey), sequence); err != nil {
+			if _, err := statement.ExecContext(ctx, record.ClusterID, record.EventTimeUS, string(record.Source), record.RuleID, string(record.EventKey), sequence, record.Namespace); err != nil {
 				return err
 			}
 		}

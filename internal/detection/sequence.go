@@ -49,6 +49,7 @@ func (s *Service) storeSequences(ctx context.Context, clusterID string, audits [
 			RuleID:      PodExecProcessRule,
 			Source:      KubernetesAudit,
 			ClusterID:   clusterID,
+			Namespace:   match.Namespace,
 			EventTimeUS: match.AuditKey.RequestedUS,
 			EventKey:    key,
 			Sequence:    &match,

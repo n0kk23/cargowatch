@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"uuid"
+
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 type Role string
@@ -17,6 +19,7 @@ const (
 type Grant struct {
 	Role      Role       `json:"role"`
 	ClusterID *uuid.UUID `json:"clusterId"`
+	Namespace string     `json:"namespace,omitempty"`
 }
 
 type RoleBinding struct {
@@ -27,6 +30,9 @@ type RoleBinding struct {
 func (b RoleBinding) Validate() error {
 	if strings.TrimSpace(b.Group) == "" || strings.ContainsRune(b.Group, '\x00') {
 		return errors.New("OIDC group is required and must be valid text")
+	}
+	if b.Namespace != "" && (b.Role != ClusterReader || len(validation.IsDNS1123Label(b.Namespace)) != 0) {
+		return errors.New("namespace must be a valid Kubernetes namespace and requires the reader role")
 	}
 	switch b.Role {
 	case InstallationAdmin:
@@ -45,7 +51,7 @@ func (b RoleBinding) Validate() error {
 
 func (p Profile) IsInstallationAdmin() bool {
 	for _, grant := range p.Grants {
-		if grant.Role == InstallationAdmin && grant.ClusterID == nil {
+		if grant.Role == InstallationAdmin && grant.ClusterID == nil && grant.Namespace == "" {
 			return true
 		}
 	}
@@ -60,9 +66,21 @@ func (p Profile) CanManageCluster(id uuid.UUID) bool {
 	return p.IsInstallationAdmin() || p.hasClusterRole(id, ClusterOperator)
 }
 
+func (p Profile) CanReadNamespace(id uuid.UUID, namespace string) bool {
+	if namespace == "" {
+		return false
+	}
+	for _, grant := range p.Grants {
+		if grant.Role == ClusterReader && grant.ClusterID != nil && *grant.ClusterID == id && grant.Namespace == namespace {
+			return true
+		}
+	}
+	return p.CanReadCluster(id)
+}
+
 func (p Profile) hasClusterRole(id uuid.UUID, role Role) bool {
 	for _, grant := range p.Grants {
-		if grant.Role == role && grant.ClusterID != nil && *grant.ClusterID == id {
+		if grant.Role == role && grant.ClusterID != nil && *grant.ClusterID == id && grant.Namespace == "" {
 			return true
 		}
 	}

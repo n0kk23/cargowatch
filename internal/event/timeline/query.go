@@ -15,11 +15,12 @@ type Key struct {
 }
 
 type Query struct {
-	ClusterID string
-	Namespace string
-	Pod       string
-	From      time.Time
-	Through   time.Time
-	After     *Key
-	Limit     int
+	ClusterID             string
+	Namespace             string
+	RestrictFlowNamespace bool
+	Pod                   string
+	From                  time.Time
+	Through               time.Time
+	After                 *Key
+	Limit                 int
 }

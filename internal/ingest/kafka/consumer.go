@@ -31,11 +31,12 @@ type ConsumerConfig struct {
 
 type Consumer struct {
 	conn          *kgo.Client
+	store         BatchStore
 	retryDelay    time.Duration
 	recordTimeout time.Duration
 }
 
-func OpenConsumer(ctx context.Context, connection Connection, config ConsumerConfig) (*Consumer, error) {
+func OpenConsumer(ctx context.Context, connection Connection, config ConsumerConfig, store BatchStore) (*Consumer, error) {
 	conn, err := connection.newClient(
 		kgo.ConsumerGroup(group),
 		kgo.ConsumeTopics(ingestTopic),
@@ -53,6 +54,7 @@ func OpenConsumer(ctx context.Context, connection Connection, config ConsumerCon
 
 	return &Consumer{
 		conn:          conn,
+		store:         store,
 		retryDelay:    cmp.Or(config.RetryDelay, defaultRetryDelay),
 		recordTimeout: cmp.Or(config.RecordTimeout, defaultRecordTimeout),
 	}, nil
@@ -147,10 +149,17 @@ func (c *Consumer) processRecord(ctx context.Context, record *kgo.Record, proces
 		reason = "invalidEnvelope"
 	} else if batch, err := wire.DecodeAcceptedBatch(&envelope); err != nil {
 		reason = "invalidBatch"
-	} else if err := process(ctx, batch); errors.Is(err, event.ErrInvalidPayload) {
-		reason = "invalidBatch"
 	} else {
-		return err
+		var err error
+		if c.store == nil {
+			err = process(ctx, batch)
+		} else {
+			err = c.store.ProcessOnce(ctx, batch, func() error { return process(ctx, batch) })
+		}
+		if !errors.Is(err, event.ErrInvalidPayload) {
+			return err
+		}
+		reason = "invalidBatch"
 	}
 
 	rejected := &kgo.Record{

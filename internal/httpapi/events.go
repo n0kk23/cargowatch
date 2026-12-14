@@ -20,7 +20,12 @@ import (
 )
 
 func registerEventRoutes(router chi.Router, config Config) {
-	router.Get("/alerts", alerthandler.List(config.Alerts))
+	read, write := router, router
+	if config.Accounts != nil {
+		read = read.With(requireNamespaceRead)
+		write = write.With(requireClusterRead)
+	}
+	read.Get("/alerts", alerthandler.List(config.Alerts))
 	if config.AlertStatuses != nil {
 		var actor alerthandler.StatusActor
 		if config.Accounts != nil {
@@ -29,19 +34,19 @@ func registerEventRoutes(router chi.Router, config Config) {
 				return &user.ID, user.CanManageCluster(clusterID)
 			}
 		}
-		router.With(http.NewCrossOriginProtection().Handler).
+		write.With(http.NewCrossOriginProtection().Handler).
 			Patch("/alerts/{alert_id}/status", alerthandler.UpdateStatus(config.AlertStatuses, actor))
 	}
-	router.Get("/events", audithandler.List(config.Audit))
-	router.Get("/events/{audit_id}/runtime", exechandler.Find(config.ExecMatcher))
-	router.Get("/network/flows", flowhandler.List(config.Flows))
-	router.Get("/runtime/events", processhandler.List(config.Runtime))
-	router.Get("/images/events", imagehandler.List(config.Images))
-	router.Get("/deployments/changes", deploymenthandler.List(config.Deployments))
+	read.Get("/events", audithandler.List(config.Audit))
+	read.Get("/events/{audit_id}/runtime", exechandler.Find(config.ExecMatcher))
+	read.Get("/network/flows", flowhandler.List(config.Flows))
+	read.Get("/runtime/events", processhandler.List(config.Runtime))
+	read.Get("/images/events", imagehandler.List(config.Images))
+	read.Get("/deployments/changes", deploymenthandler.List(config.Deployments))
 	if config.PodSecurity != nil {
-		router.Get("/pods/security", podsecurityhandler.List(config.PodSecurity))
+		read.Get("/pods/security", podsecurityhandler.List(config.PodSecurity))
 	}
 	if config.PodTimeline != nil {
-		router.Get("/pods/{namespace}/{pod}/timeline", timelinehandler.List(config.PodTimeline, config.PodHistoryMaxWindow))
+		read.Get("/pods/{namespace}/{pod}/timeline", timelinehandler.List(config.PodTimeline, config.PodHistoryMaxWindow))
 	}
 }

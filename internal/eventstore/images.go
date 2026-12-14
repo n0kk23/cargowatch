@@ -52,12 +52,13 @@ func (db *ClickHouse) ListImages(ctx context.Context, query image.Query) ([]imag
 	}
 
 	params := queries.ListImageEventsParams{
-		FilterCluster: query.ClusterID,
-		FilterNode:    query.Node,
-		FilterPodUid:  query.PodUID,
-		FilterImageID: query.ImageID,
-		FilterKind:    string(query.Kind),
-		PageLimit:     uint64(query.Limit),
+		FilterCluster:   query.ClusterID,
+		FilterNamespace: query.Namespace,
+		FilterNode:      query.Node,
+		FilterPodUid:    query.PodUID,
+		FilterImageID:   query.ImageID,
+		FilterKind:      string(query.Kind),
+		PageLimit:       uint64(query.Limit),
 	}
 	if key := query.After; key != nil {
 		params.HasCursor = 1

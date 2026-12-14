@@ -7,6 +7,7 @@ WHERE ({arg_rule:String} = '' OR rule_id = {arg_rule:String});
 SELECT cluster_id, event_time_us, source, rule_id, event_key, sequence
 FROM cargowatch_detection_alerts FINAL
 WHERE cluster_id = {arg_cluster:String}
+  AND ({arg_namespace:String} = '' OR namespace = {arg_namespace:String})
   AND event_time_us >= {arg_from:Int64} AND event_time_us <= {arg_through:Int64}
   AND ({arg_rule:String} = '' OR rule_id = {arg_rule:String})
   AND (

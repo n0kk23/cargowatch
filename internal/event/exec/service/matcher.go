@@ -28,7 +28,7 @@ type processStore interface {
 
 type Store interface {
 	processStore
-	FindAccessEvent(context.Context, string, string) (audit.Event, error)
+	FindAccessEvent(context.Context, string, string, string) (audit.Event, error)
 	FindProcessExits(context.Context, string, []process.Event) ([]process.Event, error)
 	ListFlows(context.Context, flow.Query) ([]flow.Event, error)
 }
@@ -42,11 +42,11 @@ func New(store Store, networkFlowLimit int) *Matcher {
 	return &Matcher{store: store, networkFlowLimit: networkFlowLimit}
 }
 
-func (m *Matcher) Find(ctx context.Context, clusterID, auditID string) (exec.Result, error) {
+func (m *Matcher) Find(ctx context.Context, clusterID, auditID, namespace string) (exec.Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	access, err := m.store.FindAccessEvent(ctx, clusterID, auditID)
+	access, err := m.store.FindAccessEvent(ctx, clusterID, auditID, namespace)
 	if err != nil {
 		return exec.Result{}, err
 	}
@@ -71,12 +71,13 @@ func (m *Matcher) Find(ctx context.Context, clusterID, auditID string) (exec.Res
 	// Flows describe Pod traffic around the request even when no process was observed.
 	if result.Window != nil {
 		flows, err := m.store.ListFlows(ctx, flow.Query{
-			ClusterID: clusterID,
-			Namespace: access.Target.Namespace,
-			Pod:       access.Target.Name,
-			From:      &result.Window.From,
-			Through:   &result.Window.Through,
-			Limit:     m.networkFlowLimit + 1,
+			ClusterID:       clusterID,
+			Namespace:       access.Target.Namespace,
+			WithinNamespace: namespace != "",
+			Pod:             access.Target.Name,
+			From:            &result.Window.From,
+			Through:         &result.Window.Through,
+			Limit:           m.networkFlowLimit + 1,
 		})
 		if err != nil {
 			return exec.Result{}, err

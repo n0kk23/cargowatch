@@ -30,6 +30,8 @@ FROM (
     SELECT observed_us, 'hubble', flow_id, '', '', payload
     FROM cargowatch_network_flows FINAL
     WHERE cluster_id = {arg_cluster:String} AND observed_us BETWEEN {arg_from:Int64} AND {arg_through:Int64}
+      AND (NOT {restrict_flow_namespace:Bool}
+        OR (source_namespace = {arg_namespace:String} AND destination_namespace = {arg_namespace:String}))
       AND ((source_namespace = {arg_namespace:String} AND source_pod = {arg_pod:String})
         OR (destination_namespace = {arg_namespace:String} AND destination_pod = {arg_pod:String}))
     UNION ALL
@@ -53,18 +55,19 @@ LIMIT {page_limit:UInt64};
 `
 
 type ListPodTimelineParams struct {
-	ArgCluster   string
-	ArgFrom      int64
-	ArgThrough   int64
-	ArgNamespace string
-	ArgPod       string
-	HasCursor    uint8
-	CursorUs     int64
-	CursorSource string
-	CursorID     string
-	CursorNode   string
-	CursorKind   string
-	PageLimit    uint64
+	ArgCluster            string
+	ArgFrom               int64
+	ArgThrough            int64
+	ArgNamespace          string
+	ArgPod                string
+	RestrictFlowNamespace bool
+	HasCursor             uint8
+	CursorUs              int64
+	CursorSource          string
+	CursorID              string
+	CursorNode            string
+	CursorKind            string
+	PageLimit             uint64
 }
 
 type ListPodTimelineRow struct {
@@ -83,6 +86,7 @@ func (q *Queries) ListPodTimeline(ctx context.Context, arg ListPodTimelineParams
 		sql.Named("arg_through", arg.ArgThrough),
 		sql.Named("arg_namespace", arg.ArgNamespace),
 		sql.Named("arg_pod", arg.ArgPod),
+		sql.Named("restrict_flow_namespace", arg.RestrictFlowNamespace),
 		sql.Named("has_cursor", arg.HasCursor),
 		sql.Named("cursor_us", arg.CursorUs),
 		sql.Named("cursor_source", arg.CursorSource),

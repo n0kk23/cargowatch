@@ -49,12 +49,12 @@ func TestKafkaSecureDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	broker, err := Open(ctx, connection)
+	broker, err := Open(ctx, connection, TopicsConfig{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer broker.Close()
-	consumer, err := OpenConsumer(ctx, connection, ConsumerConfig{})
+	consumer, err := OpenConsumer(ctx, connection, ConsumerConfig{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,12 +104,12 @@ func TestKafkaSecureDelivery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			broker, err := Open(ctx, connection)
+			broker, err := Open(ctx, connection, TopicsConfig{}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer broker.Close()
-			consumer, err := OpenConsumer(ctx, connection, ConsumerConfig{})
+			consumer, err := OpenConsumer(ctx, connection, ConsumerConfig{}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -131,7 +131,7 @@ func TestKafkaSecureDelivery(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		broker, err := Open(ctx, connection)
+		broker, err := Open(ctx, connection, TopicsConfig{}, nil)
 		if broker != nil {
 			broker.Close()
 		}
@@ -147,7 +147,7 @@ func TestKafkaSecureDelivery(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		broker, err := Open(ctx, connection)
+		broker, err := Open(ctx, connection, TopicsConfig{}, nil)
 		if broker != nil {
 			broker.Close()
 		}

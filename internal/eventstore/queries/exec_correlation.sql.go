@@ -79,17 +79,19 @@ SELECT payload
 FROM cargowatch_cluster_audit_events FINAL
 WHERE cluster_id = {arg_cluster:String}
   AND audit_id = {arg_audit_id:String}
+  AND ({arg_namespace:String} = '' OR namespace = {arg_namespace:String})
 ORDER BY requested_us DESC, multiIf(stage = 'Panic', 0, stage = 'ResponseComplete', 1, stage = 'ResponseStarted', 2, 3)
 LIMIT 1;
 `
 
 type FindAccessEventParams struct {
-	ArgCluster string
-	ArgAuditID string
+	ArgCluster   string
+	ArgAuditID   string
+	ArgNamespace string
 }
 
 func (q *Queries) FindAccessEvent(ctx context.Context, arg FindAccessEventParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, findAccessEvent, sql.Named("arg_cluster", arg.ArgCluster), sql.Named("arg_audit_id", arg.ArgAuditID))
+	row := q.db.QueryRowContext(ctx, findAccessEvent, sql.Named("arg_cluster", arg.ArgCluster), sql.Named("arg_audit_id", arg.ArgAuditID), sql.Named("arg_namespace", arg.ArgNamespace))
 	var payload string
 	err := row.Scan(&payload)
 	return payload, err
@@ -161,6 +163,7 @@ SELECT payload
 FROM cargowatch_cluster_runtime_events FINAL
 WHERE cluster_id = {arg_cluster:String}
   AND event_type = 'process_exit'
+  AND namespace = {arg_namespace:String}
   AND occurred_us >= {arg_from:Int64}
   AND exec_id IN {arg_ids:Array(String)}
   AND arrayExists((candidate_node, candidate_id, candidate_start) ->
@@ -171,16 +174,18 @@ LIMIT 1 BY node, exec_id;
 `
 
 type FindProcessExitsParams struct {
-	ArgCluster string
-	ArgFrom    int64
-	ArgIds     []string
-	ArgNodes   []string
-	ArgStarts  []int64
+	ArgCluster   string
+	ArgNamespace string
+	ArgFrom      int64
+	ArgIds       []string
+	ArgNodes     []string
+	ArgStarts    []int64
 }
 
 func (q *Queries) FindProcessExits(ctx context.Context, arg FindProcessExitsParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, findProcessExits,
 		sql.Named("arg_cluster", arg.ArgCluster),
+		sql.Named("arg_namespace", arg.ArgNamespace),
 		sql.Named("arg_from", arg.ArgFrom),
 		sql.Named("arg_ids", arg.ArgIds),
 		sql.Named("arg_nodes", arg.ArgNodes),

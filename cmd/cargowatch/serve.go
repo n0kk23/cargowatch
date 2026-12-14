@@ -107,7 +107,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		api.CheckAccounts = accounts.Check
 	}
 
-	broker, err := openBroker(ctx, settings.Broker, logger)
+	broker, err := openBroker(ctx, settings.Broker, registryDB, logger)
 	if err != nil {
 		return err
 	}
@@ -127,6 +127,9 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	logger.Info("Starting CargoWatch gRPC ingest", zap.String("address", settings.GRPC.Address))
 	group.Go(func() error { return transport.Run(groupCtx) })
 	group.Go(func() error { return broker.consumer.Run(groupCtx, process, logger) })
+	if broker.cleanup != nil {
+		group.Go(func() error { return broker.cleanup(groupCtx) })
+	}
 
 	server := http.Server{
 		Addr:              *listen,

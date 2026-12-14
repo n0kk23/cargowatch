@@ -72,6 +72,7 @@ func (s *AccountStore) GrantRole(ctx context.Context, issuer string, binding acc
 		GroupName: binding.Group,
 		Role:      string(binding.Role),
 		ClusterID: binding.ClusterID,
+		Namespace: binding.Namespace,
 	})
 }
 
@@ -81,6 +82,7 @@ func (s *AccountStore) RevokeRole(ctx context.Context, issuer string, binding ac
 		GroupName: binding.Group,
 		Role:      string(binding.Role),
 		ClusterID: binding.ClusterID,
+		Namespace: binding.Namespace,
 	})
 }
 
@@ -94,7 +96,7 @@ func (s *AccountStore) ListRoleBindings(ctx context.Context, issuer string) ([]a
 	for _, row := range rows {
 		bindings = append(bindings, account.RoleBinding{
 			Group: row.GroupName,
-			Grant: account.Grant{Role: account.Role(row.Role), ClusterID: row.ClusterID},
+			Grant: account.Grant{Role: account.Role(row.Role), ClusterID: row.ClusterID, Namespace: row.Namespace},
 		})
 	}
 	return bindings, nil

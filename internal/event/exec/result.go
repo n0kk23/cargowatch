@@ -52,6 +52,7 @@ type SearchWindow struct {
 
 type Sequence struct {
 	AuditKey    audit.Key     `json:"-"`
+	Namespace   string        `json:"-"`
 	State       State         `json:"state"`
 	Reason      Reason        `json:"reason"`
 	ProcessKeys []process.Key `json:"processKeys"`

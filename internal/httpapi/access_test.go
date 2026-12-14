@@ -27,12 +27,14 @@ func TestOIDCClusterAccess(t *testing.T) {
 	clusterPath := clusters + "/" + testClusterID
 	registry := &accessTestRegistry{ids: []uuid.UUID{firstID, secondID}}
 	var auditQueries []string
+	var namespaces []string
 	sessions := &testSessions{}
 	handler := New(Config{
 		Accounts: accounthandler.New(nil, sessions, false),
 		Clusters: registry,
 		Audit: auditservice.New(testReader{list: func(query audit.Query) ([]audit.Event, error) {
 			auditQueries = append(auditQueries, query.ClusterID)
+			namespaces = append(namespaces, query.Namespace)
 			return nil, nil
 		}}),
 	})
@@ -96,6 +98,32 @@ func TestOIDCClusterAccess(t *testing.T) {
 	}
 	if got := request(http.MethodDelete, clusterPath, false).Code; got != http.StatusForbidden {
 		t.Fatalf("reader delete status=%d", got)
+	}
+
+	const namespace = "payments"
+	sessions.grants = []account.Grant{{Role: account.ClusterReader, ClusterID: &firstID, Namespace: namespace}}
+	scopedPath := events + "?cluster_id=" + testClusterID
+	if got := request(http.MethodGet, scopedPath+"&namespace="+namespace, false).Code; got != http.StatusOK ||
+		!slices.Equal(namespaces, []string{"", namespace}) {
+		t.Fatalf("namespace read: status=%d downstream=%v", got, namespaces)
+	}
+	for _, path := range []string{
+		scopedPath,
+		scopedPath + "&namespace=another",
+		scopedPath + "&namespace=" + namespace + "&namespace=another",
+		events + "?cluster_id=" + otherCluster + "&namespace=" + namespace,
+		events + "/audit/runtime?cluster_id=" + testClusterID,
+	} {
+		if got := request(http.MethodGet, path, false).Code; got != http.StatusForbidden {
+			t.Errorf("namespace reader accessed %s, status=%d", path, got)
+		}
+	}
+	if got := request(http.MethodPatch, clusterPath, false).Code; got != http.StatusForbidden {
+		t.Fatalf("namespace reader updated the cluster, status=%d", got)
+	}
+	response = request(http.MethodGet, clusters, false)
+	if err := json.Unmarshal(response.Body.Bytes(), &visible); err != nil || response.Code != http.StatusOK || len(visible) != 0 {
+		t.Fatalf("namespace reader cluster list: status=%d body=%s err=%v", response.Code, response.Body, err)
 	}
 
 	sessions.grants = []account.Grant{{Role: account.ClusterOperator, ClusterID: &firstID}}

@@ -20,6 +20,7 @@ func (event Event) CursorKey() Key {
 
 type Query struct {
 	ClusterID string
+	Namespace string
 	Node      string
 	PodUID    string
 	ImageID   string

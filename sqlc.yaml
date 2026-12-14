@@ -28,6 +28,7 @@ sql:
       - "internal/postgres/sql/accounts.sql"
       - "internal/postgres/sql/readiness.sql"
       - "internal/postgres/sql/alerts.sql"
+      - "internal/postgres/sql/kafka_batches.sql"
     gen:
       go:
         package: "queries"

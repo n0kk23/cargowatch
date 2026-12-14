@@ -14,7 +14,8 @@ import (
 
 const checkAccounts = `-- name: CheckAccounts :exec
 SELECT users.id, users.issuer, users.subject, users.email, users.email_verified, users.name,
-       user_sessions.token_hash, user_sessions.user_id, user_sessions.expires_at, user_sessions.groups
+       user_sessions.token_hash, user_sessions.user_id, user_sessions.expires_at, user_sessions.groups,
+       role_bindings.namespace
 FROM users CROSS JOIN user_sessions CROSS JOIN role_bindings
 LIMIT 0
 `
@@ -36,7 +37,7 @@ func (q *Queries) EndUserSession(ctx context.Context, tokenHash []byte) error {
 const findSessionProfile = `-- name: FindSessionProfile :one
 SELECT users.id, users.email, users.email_verified, users.name,
        COALESCE((
-           SELECT jsonb_agg(jsonb_build_object('role', binding.role, 'clusterId', binding.cluster_id))
+           SELECT jsonb_agg(jsonb_build_object('role', binding.role, 'clusterId', binding.cluster_id, 'namespace', binding.namespace))
            FROM role_bindings AS binding
            WHERE binding.issuer = users.issuer
              AND jsonb_exists(user_sessions.groups, binding.group_name)
@@ -68,9 +69,9 @@ func (q *Queries) FindSessionProfile(ctx context.Context, tokenHash []byte) (Fin
 }
 
 const grantRole = `-- name: GrantRole :exec
-INSERT INTO role_bindings (issuer, group_name, role, cluster_id)
-VALUES ($1, $2, $3, $4)
-ON CONFLICT (issuer, group_name, role, cluster_id) DO NOTHING
+INSERT INTO role_bindings (issuer, group_name, role, cluster_id, namespace)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (issuer, group_name, role, cluster_id, namespace) DO NOTHING
 `
 
 type GrantRoleParams struct {
@@ -78,6 +79,7 @@ type GrantRoleParams struct {
 	GroupName string
 	Role      string
 	ClusterID *uuid.UUID
+	Namespace string
 }
 
 func (q *Queries) GrantRole(ctx context.Context, arg GrantRoleParams) error {
@@ -86,21 +88,23 @@ func (q *Queries) GrantRole(ctx context.Context, arg GrantRoleParams) error {
 		arg.GroupName,
 		arg.Role,
 		arg.ClusterID,
+		arg.Namespace,
 	)
 	return err
 }
 
 const listRoleBindings = `-- name: ListRoleBindings :many
-SELECT group_name, role, cluster_id
+SELECT group_name, role, cluster_id, namespace
 FROM role_bindings
 WHERE issuer = $1
-ORDER BY group_name, role, cluster_id
+ORDER BY group_name, role, cluster_id, namespace
 `
 
 type ListRoleBindingsRow struct {
 	GroupName string
 	Role      string
 	ClusterID *uuid.UUID
+	Namespace string
 }
 
 func (q *Queries) ListRoleBindings(ctx context.Context, issuer string) ([]ListRoleBindingsRow, error) {
@@ -112,7 +116,12 @@ func (q *Queries) ListRoleBindings(ctx context.Context, issuer string) ([]ListRo
 	items := []ListRoleBindingsRow{}
 	for rows.Next() {
 		var i ListRoleBindingsRow
-		if err := rows.Scan(&i.GroupName, &i.Role, &i.ClusterID); err != nil {
+		if err := rows.Scan(
+			&i.GroupName,
+			&i.Role,
+			&i.ClusterID,
+			&i.Namespace,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -130,6 +139,7 @@ const revokeRole = `-- name: RevokeRole :exec
 DELETE FROM role_bindings
 WHERE issuer = $1 AND group_name = $2 AND role = $3
   AND cluster_id IS NOT DISTINCT FROM $4::uuid
+  AND namespace = $5
 `
 
 type RevokeRoleParams struct {
@@ -137,6 +147,7 @@ type RevokeRoleParams struct {
 	GroupName string
 	Role      string
 	ClusterID *uuid.UUID
+	Namespace string
 }
 
 func (q *Queries) RevokeRole(ctx context.Context, arg RevokeRoleParams) error {
@@ -145,6 +156,7 @@ func (q *Queries) RevokeRole(ctx context.Context, arg RevokeRoleParams) error {
 		arg.GroupName,
 		arg.Role,
 		arg.ClusterID,
+		arg.Namespace,
 	)
 	return err
 }

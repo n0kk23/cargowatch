@@ -17,12 +17,13 @@ import (
 
 func (db *ClickHouse) ListPodTimeline(ctx context.Context, query timeline.Query) ([]timeline.Event, error) {
 	params := queries.ListPodTimelineParams{
-		ArgCluster:   query.ClusterID,
-		ArgFrom:      query.From.UnixMicro(),
-		ArgThrough:   query.Through.UnixMicro(),
-		ArgNamespace: query.Namespace,
-		ArgPod:       query.Pod,
-		PageLimit:    uint64(query.Limit),
+		ArgCluster:            query.ClusterID,
+		ArgFrom:               query.From.UnixMicro(),
+		ArgThrough:            query.Through.UnixMicro(),
+		ArgNamespace:          query.Namespace,
+		RestrictFlowNamespace: query.RestrictFlowNamespace,
+		ArgPod:                query.Pod,
+		PageLimit:             uint64(query.Limit),
 	}
 	if cursor := query.After; cursor != nil {
 		params.ArgThrough = min(params.ArgThrough, cursor.OccurredUS)

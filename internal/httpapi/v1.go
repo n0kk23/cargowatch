@@ -23,11 +23,7 @@ func registerV1(router chi.Router, config Config) {
 		})
 	}
 
-	events := read
-	if config.Accounts != nil {
-		events = events.With(requireClusterRead)
-	}
-	registerEventRoutes(events, config)
+	registerEventRoutes(read, config)
 	registerClusterRoutes(read, config)
 	registerIngestRoutes(router, config)
 }

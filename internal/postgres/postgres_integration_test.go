@@ -4,7 +4,9 @@ package postgres_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -31,6 +33,7 @@ import (
 	"cargowatch/internal/httpx"
 	ingestservice "cargowatch/internal/ingest/service"
 	"cargowatch/internal/postgres"
+	"cargowatch/internal/postgres/queries"
 	"cargowatch/internal/secret"
 	"cargowatch/internal/testpayload"
 )
@@ -122,6 +125,9 @@ func TestPostgresClusterRegistry(t *testing.T) {
 		}
 	}
 	checkReady(http.StatusOK)
+	t.Run("Kafka batch receipts", func(t *testing.T) {
+		checkKafkaBatchReceipts(t, ctx, db, initialID)
+	})
 
 	docker, err := testcontainers.NewDockerClientWithOpts(ctx)
 	if err != nil {
@@ -444,4 +450,59 @@ func (denyRegistry) ProtectRegistry(http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 	})
+}
+
+func checkKafkaBatchReceipts(t *testing.T, ctx context.Context, db *sql.DB, clusterID uuid.UUID) {
+	t.Helper()
+
+	const window = time.Minute
+	batchID := uuid.MustParse("00000000-0000-0000-0000-000000000201")
+	batch := ingestservice.AcceptedBatch{
+		ClusterID: clusterID,
+		Batch:     ingestservice.Batch{ID: ingestservice.BatchID(batchID)},
+	}
+	store := postgres.NewKafkaBatchStore(db, window)
+	failed := errors.New("operation failed")
+	fail := func() error { return failed }
+	succeed := func() error { return nil }
+	if duplicate, err := store.PublishOnce(ctx, batch, fail); duplicate || !errors.Is(err, failed) {
+		t.Fatalf("failed publication: duplicate=%t, err=%v", duplicate, err)
+	}
+	if duplicate, err := store.PublishOnce(ctx, batch, succeed); duplicate || err != nil {
+		t.Fatalf("retry publication: duplicate=%t, err=%v", duplicate, err)
+	}
+	reopened := postgres.NewKafkaBatchStore(db, window)
+	if duplicate, err := reopened.PublishOnce(ctx, batch, fail); !duplicate || err != nil {
+		t.Fatalf("repeat publication: duplicate=%t, err=%v", duplicate, err)
+	}
+	otherCluster := batch
+	otherCluster.ClusterID = uuid.MustParse("00000000-0000-0000-0000-000000000202")
+	if duplicate, err := reopened.PublishOnce(ctx, otherCluster, succeed); duplicate || err != nil {
+		t.Fatalf("publish in another cluster: duplicate=%t, err=%v", duplicate, err)
+	}
+	if err := store.ProcessOnce(ctx, batch, fail); !errors.Is(err, failed) {
+		t.Fatalf("first processing attempt: %v", err)
+	}
+	if err := store.ProcessOnce(ctx, batch, succeed); err != nil {
+		t.Fatal(err)
+	}
+	if err := reopened.ProcessOnce(ctx, batch, fail); err != nil {
+		t.Fatalf("repeat processing: %v", err)
+	}
+
+	q := queries.New(db)
+	if err := q.ExpireKafkaBatchAt(ctx, queries.ExpireKafkaBatchAtParams{
+		WindowSeconds: -window.Seconds(),
+		ClusterID:     clusterID,
+		BatchID:       batchID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	const pruneLimit = 10 // receipt rows in one test cleanup
+	if rows, err := q.PruneExpiredKafkaBatches(ctx, pruneLimit); rows != 1 || err != nil {
+		t.Fatalf("prune expired receipts: rows=%d, err=%v", rows, err)
+	}
+	if duplicate, err := reopened.PublishOnce(ctx, batch, succeed); duplicate || err != nil {
+		t.Fatalf("publish after expiry: duplicate=%t, err=%v", duplicate, err)
+	}
 }

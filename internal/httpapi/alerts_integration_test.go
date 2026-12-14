@@ -56,11 +56,13 @@ func verifyAlertFeed(t *testing.T, handler http.Handler, db *eventstore.ClickHou
 		RuleID:      detection.AcceptedPodExecRule,
 		Source:      detection.KubernetesAudit,
 		ClusterID:   clusterID,
+		Namespace:   record.Target.Namespace,
 		EventTimeUS: when.UnixMicro(),
 		EventKey:    key,
 	}
 	sequence := accepted
 	sequence.RuleID = detection.PodExecProcessRule
+	sequence.Namespace = ""
 	sequence.Sequence = &exec.Sequence{State: exec.StateAmbiguous, Reason: exec.ReasonMultipleProcessesInWindow}
 	foreign := accepted
 	foreign.ClusterID = otherCluster
@@ -101,6 +103,15 @@ func verifyAlertFeed(t *testing.T, handler http.Handler, db *eventstore.ClickHou
 		t.Fatalf("unexpected second alert page: %+v", second)
 	}
 	params.Del("cursor")
+	params.Set("namespace", record.Target.Namespace)
+	if scoped := read(); len(scoped.Items) != 1 || scoped.Items[0].RuleID != accepted.RuleID || scoped.NextCursor != "" {
+		t.Fatalf("namespace feed included an alert without scope: %+v", scoped)
+	}
+	params.Set("namespace", "another")
+	if scoped := read(); len(scoped.Items) != 0 || scoped.NextCursor != "" {
+		t.Fatalf("namespace feed included a foreign alert: %+v", scoped)
+	}
+	params.Del("namespace")
 	params.Set("rule_id", detection.AcceptedPodExecRule)
 	if filtered := read(); len(filtered.Items) != 1 || filtered.Items[0].RuleID != detection.AcceptedPodExecRule {
 		t.Fatalf("unexpected filtered alerts: %+v", filtered)

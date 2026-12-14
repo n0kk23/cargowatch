@@ -66,6 +66,7 @@ func parseListQuery(r *http.Request) (image.Query, error) {
 	params := r.URL.Query()
 	query := image.Query{
 		ClusterID: params.Get("cluster_id"),
+		Namespace: params.Get("namespace"),
 		Node:      params.Get("node"),
 		PodUID:    params.Get("pod_uid"),
 		ImageID:   params.Get("image_id"),

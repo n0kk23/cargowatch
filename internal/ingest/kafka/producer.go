@@ -12,29 +12,45 @@ import (
 )
 
 type Broker struct {
-	conn *kgo.Client
+	conn  *kgo.Client
+	store BatchStore
 }
 
-func Open(ctx context.Context, connection Connection) (*Broker, error) {
+type BatchStore interface {
+	PublishOnce(context.Context, service.AcceptedBatch, func() error) (bool, error)
+	ProcessOnce(context.Context, service.AcceptedBatch, func() error) error
+}
+
+func Open(ctx context.Context, connection Connection, topics TopicsConfig, store BatchStore) (*Broker, error) {
+	if err := topics.Validate(); err != nil {
+		return nil, err
+	}
 	conn, err := connection.newClient(kgo.RequiredAcks(kgo.AllISRAcks()))
 	if err != nil {
 		return nil, err
 	}
 
-	if err := prepareTopics(ctx, conn); err != nil {
+	if err := prepareTopics(ctx, conn, topics); err != nil {
 		conn.Close()
 		return nil, err
 	}
 
-	return &Broker{conn: conn}, nil
+	return &Broker{conn: conn, store: store}, nil
 }
 
 func (b *Broker) Close() { b.conn.Close() }
 
 func (b *Broker) Publish(ctx context.Context, batch service.AcceptedBatch) (bool, error) {
+	if b.store != nil {
+		return b.store.PublishOnce(ctx, batch, func() error { return b.publish(ctx, batch) })
+	}
+	return false, b.publish(ctx, batch)
+}
+
+func (b *Broker) publish(ctx context.Context, batch service.AcceptedBatch) error {
 	payload, err := proto.Marshal(wire.EncodeAcceptedBatch(batch))
 	if err != nil {
-		return false, fmt.Errorf("failed to encode batch to proto: %w", err)
+		return fmt.Errorf("failed to encode batch to proto: %w", err)
 	}
 
 	record := &kgo.Record{
@@ -44,8 +60,8 @@ func (b *Broker) Publish(ctx context.Context, batch service.AcceptedBatch) (bool
 	}
 
 	if err := b.conn.ProduceSync(ctx, record).FirstErr(); err != nil {
-		return false, fmt.Errorf("publish to Kafka: %w", safeKafkaError(err))
+		return fmt.Errorf("publish to Kafka: %w", safeKafkaError(err))
 	}
 
-	return false, nil
+	return nil
 }

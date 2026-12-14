@@ -44,10 +44,14 @@ func NewService(engine *Engine, sequences SequenceMatcher, store AlertStore, tim
 
 func (s *Service) DetectAudit(ctx context.Context, clusterID uuid.UUID, records []audit.Event) error {
 	cluster := clusterID.String()
-	err := collect(ctx, s, KubernetesAudit, cluster, records, func(cluster string, record audit.Event) (int64, []Match[audit.Key], error) {
+	err := collect(ctx, s, KubernetesAudit, cluster, records, func(cluster string, record audit.Event) (int64, string, []Match[audit.Key], error) {
 		record.ClusterID = cluster
+		var namespace string
+		if record.Target != nil {
+			namespace = record.Target.Namespace
+		}
 		matches, err := s.engine.MatchAudit(record)
-		return record.CursorKey().RequestedUS, matches, err
+		return record.CursorKey().RequestedUS, namespace, matches, err
 	})
 	if err != nil {
 		return err
@@ -57,10 +61,10 @@ func (s *Service) DetectAudit(ctx context.Context, clusterID uuid.UUID, records 
 
 func (s *Service) DetectProcess(ctx context.Context, clusterID uuid.UUID, records []process.Event) error {
 	cluster := clusterID.String()
-	err := collect(ctx, s, Tetragon, cluster, records, func(cluster string, record process.Event) (int64, []Match[process.Key], error) {
+	err := collect(ctx, s, Tetragon, cluster, records, func(cluster string, record process.Event) (int64, string, []Match[process.Key], error) {
 		record.ClusterID = cluster
 		matches, err := s.engine.MatchProcess(record)
-		return record.CursorKey().OccurredUS, matches, err
+		return record.CursorKey().OccurredUS, record.Namespace, matches, err
 	})
 	if err != nil {
 		return err
@@ -72,10 +76,14 @@ func (s *Service) DetectFlow(ctx context.Context, clusterID uuid.UUID, records [
 	if len(s.engine.flowRules) == 0 {
 		return nil
 	}
-	return collect(ctx, s, Hubble, clusterID.String(), records, func(cluster string, observation flow.Observation) (int64, []Match[flow.Key], error) {
+	return collect(ctx, s, Hubble, clusterID.String(), records, func(cluster string, observation flow.Observation) (int64, string, []Match[flow.Key], error) {
 		record := flow.Event{ClusterID: cluster, Observation: observation}
+		var namespace string
+		if record.Source.Namespace == record.Destination.Namespace {
+			namespace = record.Source.Namespace
+		}
 		matches, err := s.engine.MatchFlow(record)
-		return record.CursorKey().ObservedUS, matches, err
+		return record.CursorKey().ObservedUS, namespace, matches, err
 	})
 }
 
@@ -83,9 +91,9 @@ func (s *Service) DetectPodSecurity(ctx context.Context, record podsecurity.Even
 	if len(s.engine.podSecurityRules) == 0 {
 		return nil
 	}
-	return collect(ctx, s, PodSecurity, record.ClusterID.String(), []podsecurity.Event{record}, func(_ string, record podsecurity.Event) (int64, []Match[podsecurity.Key], error) {
+	return collect(ctx, s, PodSecurity, record.ClusterID.String(), []podsecurity.Event{record}, func(_ string, record podsecurity.Event) (int64, string, []Match[podsecurity.Key], error) {
 		matches, err := s.engine.MatchPodSecurity(record)
-		return record.CursorKey().ObservedAtMicros, matches, err
+		return record.CursorKey().ObservedAtMicros, record.Namespace, matches, err
 	})
 }
 
@@ -95,7 +103,7 @@ func collect[E audit.Event | process.Event | flow.Observation | podsecurity.Even
 	source Source,
 	clusterID string,
 	records []E,
-	match func(string, E) (int64, []Match[K], error),
+	match func(string, E) (int64, string, []Match[K], error),
 ) error {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
@@ -106,7 +114,7 @@ func collect[E audit.Event | process.Event | flow.Observation | podsecurity.Even
 		if ctx.Err() != nil {
 			break
 		}
-		eventTimeUS, matches, err := match(clusterID, record)
+		eventTimeUS, namespace, matches, err := match(clusterID, record)
 		if err != nil {
 			failed++
 			continue
@@ -121,6 +129,7 @@ func collect[E audit.Event | process.Event | flow.Observation | podsecurity.Even
 				RuleID:      result.RuleID,
 				Source:      source,
 				ClusterID:   clusterID,
+				Namespace:   namespace,
 				EventTimeUS: eventTimeUS,
 				EventKey:    key,
 			})

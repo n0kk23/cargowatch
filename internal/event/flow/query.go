@@ -15,13 +15,14 @@ func (record Event) CursorKey() Key {
 }
 
 type Query struct {
-	ClusterID string
-	Namespace string
-	Pod       string
-	Protocol  Protocol
-	Verdict   Verdict
-	From      *time.Time
-	Through   *time.Time
-	After     *Key
-	Limit     int
+	ClusterID       string
+	Namespace       string
+	WithinNamespace bool
+	Pod             string
+	Protocol        Protocol
+	Verdict         Verdict
+	From            *time.Time
+	Through         *time.Time
+	After           *Key
+	Limit           int
 }

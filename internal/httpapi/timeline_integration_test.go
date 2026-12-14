@@ -114,4 +114,24 @@ func verifyPodTimeline(t *testing.T, handler http.Handler, db *eventstore.ClickH
 		}
 		params.Set("cursor", page.NextCursor)
 	}
+
+	sameNamespace := traffic
+	sameNamespace.ID = "00000000-0000-4000-8000-000000000304"
+	sameNamespace.Source.Namespace = namespace
+	if err := db.InsertFlows(t.Context(), []flow.Event{sameNamespace}); err != nil {
+		t.Fatal(err)
+	}
+	params.Del("cursor")
+	const limit = "10"
+	params.Set("limit", limit)
+	response := httptest.NewRecorder()
+	path := testAPIPath + "/pods/" + namespace + "/" + pod + "/timeline?" + params.Encode()
+	request := httptest.NewRequestWithContext(httpx.WithNamespaceScope(t.Context()), http.MethodGet, path, nil)
+	handler.ServeHTTP(response, request)
+	var page httpx.EventPage[timeline.Event]
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &page) != nil ||
+		len(page.Items) != len(expected) || page.Items[len(page.Items)-1].Flow == nil ||
+		page.Items[len(page.Items)-1].Flow.ID != sameNamespace.ID {
+		t.Fatalf("scoped timeline: status = %d, body = %s", response.Code, response.Body)
+	}
 }

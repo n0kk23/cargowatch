@@ -61,6 +61,7 @@ func List(reader Reader) http.HandlerFunc {
 
 		query := alert.Query{
 			ClusterID: clusterID.String(),
+			Namespace: params.Get("namespace"),
 			RuleID:    params.Get("rule_id"),
 			FromUS:    from,
 			ThroughUS: through,

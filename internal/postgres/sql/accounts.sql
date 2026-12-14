@@ -19,7 +19,7 @@ FROM current_user_row;
 -- Groups belong to the session; their grants are resolved against current bindings.
 SELECT users.id, users.email, users.email_verified, users.name,
        COALESCE((
-           SELECT jsonb_agg(jsonb_build_object('role', binding.role, 'clusterId', binding.cluster_id))
+           SELECT jsonb_agg(jsonb_build_object('role', binding.role, 'clusterId', binding.cluster_id, 'namespace', binding.namespace))
            FROM role_bindings AS binding
            WHERE binding.issuer = users.issuer
              AND jsonb_exists(user_sessions.groups, binding.group_name)
@@ -32,22 +32,24 @@ DELETE FROM user_sessions WHERE token_hash = $1;
 
 -- name: CheckAccounts :exec
 SELECT users.id, users.issuer, users.subject, users.email, users.email_verified, users.name,
-       user_sessions.token_hash, user_sessions.user_id, user_sessions.expires_at, user_sessions.groups
+       user_sessions.token_hash, user_sessions.user_id, user_sessions.expires_at, user_sessions.groups,
+       role_bindings.namespace
 FROM users CROSS JOIN user_sessions CROSS JOIN role_bindings
 LIMIT 0;
 
 -- name: GrantRole :exec
-INSERT INTO role_bindings (issuer, group_name, role, cluster_id)
-VALUES ($1, $2, $3, $4)
-ON CONFLICT (issuer, group_name, role, cluster_id) DO NOTHING;
+INSERT INTO role_bindings (issuer, group_name, role, cluster_id, namespace)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (issuer, group_name, role, cluster_id, namespace) DO NOTHING;
 
 -- name: RevokeRole :exec
 DELETE FROM role_bindings
 WHERE issuer = $1 AND group_name = $2 AND role = $3
-  AND cluster_id IS NOT DISTINCT FROM sqlc.narg(cluster_id)::uuid;
+  AND cluster_id IS NOT DISTINCT FROM sqlc.narg(cluster_id)::uuid
+  AND namespace = sqlc.arg(namespace);
 
 -- name: ListRoleBindings :many
-SELECT group_name, role, cluster_id
+SELECT group_name, role, cluster_id, namespace
 FROM role_bindings
 WHERE issuer = $1
-ORDER BY group_name, role, cluster_id;
+ORDER BY group_name, role, cluster_id, namespace;

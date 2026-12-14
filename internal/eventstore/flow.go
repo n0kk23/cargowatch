@@ -46,6 +46,7 @@ func (db *ClickHouse) ListFlows(ctx context.Context, query flow.Query) ([]flow.E
 		FilterVerdict:   string(query.Verdict),
 		FilterProtocol:  string(query.Protocol),
 		FilterNamespace: query.Namespace,
+		WithinNamespace: query.WithinNamespace,
 		FilterPod:       query.Pod,
 		FromUs:          math.MinInt64,
 		ThroughUs:       math.MaxInt64,

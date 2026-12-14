@@ -63,13 +63,14 @@ func List(reader Reader, maxWindow time.Duration) http.HandlerFunc {
 		}
 
 		query := timeline.Query{
-			ClusterID: clusterID.String(),
-			Namespace: namespace,
-			Pod:       pod,
-			From:      from,
-			Through:   through,
-			After:     after,
-			Limit:     limit,
+			ClusterID:             clusterID.String(),
+			Namespace:             namespace,
+			RestrictFlowNamespace: httpx.IsNamespaceScoped(r.Context()),
+			Pod:                   pod,
+			From:                  from,
+			Through:               through,
+			After:                 after,
+			Limit:                 limit,
 		}
 		page, err := reader.List(r.Context(), query)
 		if err != nil {
