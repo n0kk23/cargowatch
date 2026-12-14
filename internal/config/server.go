@@ -40,11 +40,9 @@ type serverEnv struct {
 }
 
 type grpcEnv struct {
-	Address         string           `env:"CARGOWATCH_GRPC_ADDR,required,notEmpty"`
-	CertificatePath string           `env:"CARGOWATCH_GRPC_CERT,required,notEmpty"`
-	KeyPath         envSecret        `env:"CARGOWATCH_GRPC_KEY,required,notEmpty"`
-	ClientCAPath    string           `env:"CARGOWATCH_GRPC_CLIENT_CA,required,notEmpty"`
-	ReadyTimeout    positiveDuration `env:"CARGOWATCH_GRPC_READY_TIMEOUT" envDefault:"5s"`
+	Address      string           `env:"CARGOWATCH_GRPC_ADDR,required,notEmpty"`
+	TLSDirectory string           `env:"CARGOWATCH_TLS_DIR,notEmpty" envDefault:"/etc/cargowatch/tls"`
+	ReadyTimeout positiveDuration `env:"CARGOWATCH_GRPC_READY_TIMEOUT" envDefault:"5s"`
 }
 
 func LoadServer() (Server, error) {
@@ -91,11 +89,9 @@ func (settings serverEnv) config() (Server, error) {
 		Database: database,
 		Broker:   broker,
 		GRPC: ingest.Config{
-			Address:         settings.GRPC.Address,
-			CertificatePath: settings.GRPC.CertificatePath,
-			KeyPath:         settings.GRPC.KeyPath.Secret,
-			ClientCAPath:    settings.GRPC.ClientCAPath,
-			ReadyTimeout:    time.Duration(settings.GRPC.ReadyTimeout),
+			Address:      settings.GRPC.Address,
+			TLSDirectory: settings.GRPC.TLSDirectory,
+			ReadyTimeout: time.Duration(settings.GRPC.ReadyTimeout),
 		},
 		OIDC:                 oidc,
 		DetectionTimeout:     time.Duration(settings.DetectionTimeout),

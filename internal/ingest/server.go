@@ -13,17 +13,14 @@ import (
 
 	"cargowatch/internal/ingest/service"
 	ingestv1 "cargowatch/internal/ingest/v1"
-	"cargowatch/internal/secret"
 )
 
 const maxReceiveBytes = service.MaxPayloadBytes + 1_024 // bytes, including protobuf framing fields
 
 type Config struct {
-	Address         string
-	CertificatePath string
-	KeyPath         secret.Secret
-	ClientCAPath    string
-	ReadyTimeout    time.Duration
+	Address      string
+	TLSDirectory string
+	ReadyTimeout time.Duration
 }
 
 type Server struct {

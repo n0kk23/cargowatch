@@ -58,12 +58,13 @@ func TestStreamDelivery(t *testing.T) {
 	secondCert := ca.client(t, 4, secondAgent)
 
 	dir := t.TempDir()
+	writeFixture(t, dir, serverCertificateFile, serverCert)
+	writeFixture(t, dir, serverKeyFile, serverKey)
+	writeFixture(t, dir, clientCAFile, ca.pem)
 	config := Config{
-		Address:         "127.0.0.1:0",
-		CertificatePath: writeFixture(t, dir, "server.pem", serverCert),
-		KeyPath:         secret.New(writeFixture(t, dir, "server-key.pem", serverKey)),
-		ClientCAPath:    writeFixture(t, dir, "ca.pem", ca.pem),
-		ReadyTimeout:    5 * time.Second,
+		Address:      "127.0.0.1:0",
+		TLSDirectory: dir,
+		ReadyTimeout: 5 * time.Second,
 	}
 
 	brokerURL := "nats://" + brokerEndpoint
@@ -382,12 +383,11 @@ func encodePEM(kind string, der []byte) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: der}))
 }
 
-func writeFixture(t *testing.T, dir, name, content string) string {
+func writeFixture(t *testing.T, dir, name, content string) {
 	t.Helper()
 
 	path := filepath.Join(dir, name)
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return path
 }

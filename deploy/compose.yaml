@@ -26,27 +26,18 @@ services:
       CARGOWATCH_OIDC_CLIENT_SECRET: ${CARGOWATCH_OIDC_CLIENT_SECRET:-}
       CARGOWATCH_PUBLIC_URL: ${CARGOWATCH_PUBLIC_URL:-}
       CARGOWATCH_GRPC_ADDR: 0.0.0.0:9090
-      CARGOWATCH_GRPC_CERT: /run/cargowatch/tls/server.crt
-      CARGOWATCH_GRPC_KEY: /run/cargowatch/tls/server.key
-      CARGOWATCH_GRPC_CLIENT_CA: /run/cargowatch/tls/ca.crt
+      CARGOWATCH_TLS_DIR: /etc/cargowatch/tls
     ports:
       - "${CARGOWATCH_HTTP_BIND:-127.0.0.1:8080}:8080"
       - "${CARGOWATCH_GRPC_BIND:-0.0.0.0:9090}:9090"
     volumes:
-      # The three PEM files must be readable by UID 65532 in the container.
-      - &tls-file
-        type: bind
-        source: ${CARGOWATCH_TLS_DIR:?set directory containing server.crt, server.key and ca.crt}/server.crt
-        target: /run/cargowatch/tls/server.crt
+      # Use a dedicated TLS directory with files readable by UID 65532.
+      - type: bind
+        source: ${CARGOWATCH_TLS_DIR:?set directory containing server.crt, server.key and ca.crt}
+        target: /etc/cargowatch/tls
         read_only: true
         bind:
           create_host_path: false
-      - <<: *tls-file
-        source: ${CARGOWATCH_TLS_DIR:?set TLS directory}/server.key
-        target: /run/cargowatch/tls/server.key
-      - <<: *tls-file
-        source: ${CARGOWATCH_TLS_DIR:?set TLS directory}/ca.crt
-        target: /run/cargowatch/tls/ca.crt
     restart: unless-stopped
 
   migrate:

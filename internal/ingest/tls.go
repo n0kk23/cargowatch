@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"uuid"
 
@@ -20,7 +21,12 @@ import (
 	"cargowatch/internal/secret"
 )
 
-const agentURIPrefix = "urn:cargowatch:agent:"
+const (
+	agentURIPrefix        = "urn:cargowatch:agent:"
+	serverCertificateFile = "server.crt"
+	serverKeyFile         = "server.key"
+	clientCAFile          = "ca.crt"
+)
 
 // ReadAgentIdentity reads the first certificate in a PEM chain. The gRPC
 // handshake verifies certificate trust when the registered agent connects.
@@ -75,18 +81,28 @@ func agentIdentity(cert *x509.Certificate) (service.AgentID, error) {
 }
 
 func loadTLS(config Config) (*tls.Config, error) {
-	serverCert, err := tls.LoadX509KeyPair(config.CertificatePath, config.KeyPath.Reveal())
-	if err != nil {
-		return nil, fmt.Errorf("load ingest server certificate and key: %w", secret.RedactError(err))
+	if config.TLSDirectory == "" {
+		return nil, errors.New("gRPC ingest requires a TLS directory")
 	}
 
-	ca, err := os.ReadFile(config.ClientCAPath)
+	certificatePath := filepath.Join(config.TLSDirectory, serverCertificateFile)
+	keyPath := filepath.Join(config.TLSDirectory, serverKeyFile)
+	serverCert, err := tls.LoadX509KeyPair(certificatePath, keyPath)
+	if err != nil {
+		if pathErr, ok := errors.AsType[*os.PathError](err); ok {
+			return nil, fmt.Errorf("read ingest server certificate or key: %w", pathErr)
+		}
+		return nil, fmt.Errorf("invalid ingest server certificate or key in %q: %w", config.TLSDirectory, secret.RedactError(err))
+	}
+
+	caPath := filepath.Join(config.TLSDirectory, clientCAFile)
+	ca, err := os.ReadFile(caPath)
 	if err != nil {
 		return nil, fmt.Errorf("read ingest client CA: %w", err)
 	}
 	clientCAs := x509.NewCertPool()
 	if !clientCAs.AppendCertsFromPEM(ca) {
-		return nil, errors.New("no ingest client CA certificates found")
+		return nil, fmt.Errorf("no ingest client CA certificates found in %q", caPath)
 	}
 
 	certificates := []tls.Certificate{serverCert}

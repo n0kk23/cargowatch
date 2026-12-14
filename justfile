@@ -60,7 +60,7 @@ dev listen="" *args:
         if "$owns_pid_file"; then
             rm -f -- {{ quote(dev_pid_file) }}
         fi
-        rm -f -- "$dev_dir/pid" "$dev_dir/cargowatch" "$dev_dir/server.crt" "$dev_dir/server.key"
+        rm -f -- "$dev_dir/pid" "$dev_dir/cargowatch" "$dev_dir/server.crt" "$dev_dir/server.key" "$dev_dir/ca.crt"
         rmdir -- "$dev_dir"
     }
     trap cleanup EXIT
@@ -75,14 +75,13 @@ dev listen="" *args:
     fi
     owns_pid_file=true
 
-    # Generate a loopback certificate for this run when no ingest TLS files are configured.
-    if [[ -z "${CARGOWATCH_GRPC_CERT:-}${CARGOWATCH_GRPC_KEY:-}${CARGOWATCH_GRPC_CLIENT_CA:-}" ]]; then
+    # Generate a loopback certificate for this run when no TLS directory was supplied.
+    if [[ -z "${CARGOWATCH_TLS_DIR+x}" ]]; then
         openssl req -x509 -newkey rsa:2048 -nodes -days 30 \
             -subj '/CN=CargoWatch local' -addext 'subjectAltName=IP:127.0.0.1,DNS:localhost,IP:::1' \
             -keyout "$dev_dir/server.key" -out "$dev_dir/server.crt"
-        export CARGOWATCH_GRPC_CERT="$dev_dir/server.crt"
-        export CARGOWATCH_GRPC_KEY="$dev_dir/server.key"
-        export CARGOWATCH_GRPC_CLIENT_CA="$dev_dir/server.crt"
+        cp "$dev_dir/server.crt" "$dev_dir/ca.crt"
+        export CARGOWATCH_TLS_DIR="$dev_dir"
     fi
 
     {{ quote(just_executable()) }} up "${services[@]}"
