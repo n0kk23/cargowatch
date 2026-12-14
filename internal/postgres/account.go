@@ -62,9 +62,13 @@ func (s *AccountStore) FindProfile(ctx context.Context, hash [sha256.Size]byte) 
 	if err := json.Unmarshal(row.Grants, &profile.Grants); err != nil {
 		return account.Profile{}, err
 	}
-	if row.ConfiguredAdmin && !profile.IsInstallationAdmin() {
+	if err := json.Unmarshal(row.Permissions, &profile.RolePermissions); err != nil {
+		return account.Profile{}, err
+	}
+	if row.ConfiguredAdmin && !profile.Can(account.ManageAccess, account.Scope{}) {
 		profile.Grants = append(profile.Grants, account.Grant{Role: account.InstallationAdmin})
 	}
+	profile.ConfiguredAdmin = row.ConfiguredAdmin
 	return profile, nil
 }
 

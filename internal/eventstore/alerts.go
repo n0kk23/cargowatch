@@ -17,13 +17,14 @@ import (
 //go:embed sql/06_detection_alerts/insert.sql
 var alertInsert string
 
-func (db *ClickHouse) AlertExists(ctx context.Context, clusterID string, key alert.Key) (bool, error) {
+func (db *ClickHouse) AlertExists(ctx context.Context, clusterID, namespace string, key alert.Key) (bool, error) {
 	count, err := db.queries.AlertExists(ctx, queries.AlertExistsParams{
-		ArgCluster: clusterID,
-		ArgTime:    key.OccurredUS,
-		ArgSource:  string(key.Source),
-		ArgRule:    key.RuleID,
-		ArgKey:     key.EventKey,
+		ArgCluster:   clusterID,
+		ArgNamespace: namespace,
+		ArgTime:      key.OccurredUS,
+		ArgSource:    string(key.Source),
+		ArgRule:      key.RuleID,
+		ArgKey:       key.EventKey,
 	})
 	return count != 0, err
 }

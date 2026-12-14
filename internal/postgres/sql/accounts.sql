@@ -24,6 +24,7 @@ SELECT users.id, users.email, users.email_verified, users.name,
            WHERE binding.issuer = users.issuer
              AND jsonb_exists(user_sessions.groups, binding.group_name)
        ), '[]'::jsonb)::jsonb AS grants,
+       COALESCE((SELECT jsonb_object_agg(role, permissions) FROM role_permissions), '{}'::jsonb)::jsonb AS permissions,
        CASE
            WHEN users.issuer = sqlc.arg(issuer)::text AND sqlc.arg(admin_group)::text <> ''
              AND jsonb_exists(user_sessions.groups, sqlc.arg(admin_group)::text)
@@ -40,8 +41,8 @@ DELETE FROM user_sessions WHERE token_hash = $1;
 -- name: CheckAccounts :exec
 SELECT users.id, users.issuer, users.subject, users.email, users.email_verified, users.name,
        user_sessions.token_hash, user_sessions.user_id, user_sessions.expires_at, user_sessions.groups,
-       role_bindings.namespace
-FROM users CROSS JOIN user_sessions CROSS JOIN role_bindings
+       role_bindings.namespace, role_permissions.permissions
+FROM users CROSS JOIN user_sessions CROSS JOIN role_bindings CROSS JOIN role_permissions
 LIMIT 0;
 
 -- name: GrantRole :exec
@@ -60,3 +61,10 @@ SELECT group_name, role, cluster_id, namespace
 FROM role_bindings
 WHERE issuer = $1
 ORDER BY group_name, role, cluster_id, namespace;
+
+-- name: ListRolePermissions :many
+SELECT role, permissions FROM role_permissions ORDER BY role;
+
+-- name: ReplaceRolePermissions :exec
+INSERT INTO role_permissions (role, permissions) VALUES ($1, $2)
+ON CONFLICT (role) DO UPDATE SET permissions = EXCLUDED.permissions;

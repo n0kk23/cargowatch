@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode"
 
-	"cargowatch/internal/account/keycloak"
+	"cargowatch/internal/account/oidc"
 	clusterservice "cargowatch/internal/cluster/service"
 	"cargowatch/internal/event"
 	"cargowatch/internal/event/flow"
@@ -23,7 +23,7 @@ type Server struct {
 	Database              Database
 	Broker                Broker
 	GRPC                  ingest.Config
-	OIDC                  *keycloak.Config
+	OIDC                  *oidc.Config
 	OIDCAdminGroup        string
 	HTTPImportToken       secret.Secret
 	EventStoreTimeouts    event.StoreTimeouts
@@ -106,7 +106,7 @@ func LoadServer() (Server, error) {
 }
 
 func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
-	var oidc *keycloak.Config
+	var oidcConfig *oidc.Config
 	switch settings.AuthEnabled {
 	case "true":
 		options, err := settings.OIDC.config()
@@ -114,11 +114,10 @@ func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 			return Server{}, err
 		}
 		group := settings.OIDCAdminGroup
-		if group != "" && (len(group) == 1 || !strings.HasPrefix(group, "/") ||
-			strings.TrimSpace(group) != group || strings.ContainsFunc(group, unicode.IsControl)) {
-			return Server{}, errors.New("CARGOWATCH_OIDC_ADMIN_GROUP must be a full Keycloak group path")
+		if group != "" && (strings.TrimSpace(group) != group || strings.ContainsFunc(group, unicode.IsControl)) {
+			return Server{}, errors.New("CARGOWATCH_OIDC_ADMIN_GROUP must be a valid exact group name")
 		}
-		oidc = &options
+		oidcConfig = &options
 	case "false":
 	default:
 		return Server{}, errors.New("CARGOWATCH_AUTH_ENABLED must be true or false")
@@ -157,7 +156,7 @@ func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 			TLSDirectory: settings.GRPC.TLSDirectory,
 			ReadyTimeout: time.Duration(settings.GRPC.ReadyTimeout),
 		},
-		OIDC:            oidc,
+		OIDC:            oidcConfig,
 		OIDCAdminGroup:  settings.OIDCAdminGroup,
 		HTTPImportToken: settings.HTTPImportToken.Secret,
 		EventStoreTimeouts: event.StoreTimeouts{

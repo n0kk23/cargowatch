@@ -7,7 +7,7 @@ import (
 	"cargowatch/internal/event/alert"
 )
 
-func (s *Service) UpdateStatus(ctx context.Context, clusterID uuid.UUID, key alert.Key, status alert.Status, actor *uuid.UUID) (alert.State, error) {
+func (s *Service) UpdateStatus(ctx context.Context, clusterID uuid.UUID, namespace string, key alert.Key, status alert.Status, actor *uuid.UUID) (alert.State, error) {
 	if status != alert.Acknowledged && status != alert.Resolved {
 		return alert.State{}, alert.ErrStatusConflict
 	}
@@ -18,7 +18,7 @@ func (s *Service) UpdateStatus(ctx context.Context, clusterID uuid.UUID, key ale
 	ctx, cancel := context.WithTimeout(ctx, s.timeouts.Write)
 	defer cancel()
 
-	exists, err := s.store.AlertExists(ctx, clusterID.String(), key)
+	exists, err := s.store.AlertExists(ctx, clusterID.String(), namespace, key)
 	if err != nil {
 		return alert.State{}, err
 	}

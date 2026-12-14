@@ -15,7 +15,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	accounthandler "cargowatch/internal/account/handler"
-	"cargowatch/internal/account/keycloak"
+	"cargowatch/internal/account/oidc"
 	accountservice "cargowatch/internal/account/service"
 	clusterservice "cargowatch/internal/cluster/service"
 	"cargowatch/internal/config"
@@ -105,7 +105,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if settings.OIDC != nil {
-		provider, secure, err := keycloak.New(ctx, *settings.OIDC, accounthandler.CallbackPath)
+		provider, secure, err := oidc.New(ctx, *settings.OIDC, accounthandler.CallbackPath)
 		if err != nil {
 			return err
 		}
@@ -113,6 +113,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		accounts := postgres.NewAccountStore(registryDB, issuer, settings.OIDCAdminGroup)
 		api.Accounts = accounthandler.New(provider, accountservice.New(accounts), secure)
 		api.RoleBindings = accountservice.NewRoleBindings(accounts, issuer, settings.RegistryTimeout)
+		api.RolePermissions = accountservice.NewRolePermissions(accounts, settings.RegistryTimeout)
 		api.CheckAccounts = accounts.Check
 	}
 

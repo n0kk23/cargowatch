@@ -6,11 +6,12 @@ import (
 
 	"k8s.io/apimachinery/pkg/util/validation"
 
+	"cargowatch/internal/account"
 	accounthandler "cargowatch/internal/account/handler"
 	"cargowatch/internal/httpx"
 )
 
-func requireEventScope(authorize, allowNamespace bool) func(http.Handler) http.Handler {
+func requireEventScope(authorize bool, permission account.Permission) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			params, err := url.ParseQuery(r.URL.RawQuery)
@@ -25,25 +26,23 @@ func requireEventScope(authorize, allowNamespace bool) func(http.Handler) http.H
 				return
 			}
 			scope := httpx.EventScope{ClusterID: id, Params: params}
-			if allowNamespace {
-				namespace := params.Get("namespace")
-				if pathNamespace := r.PathValue("namespace"); pathNamespace != "" {
-					if namespace != "" && namespace != pathNamespace {
-						httpx.WriteError(w, http.StatusBadRequest, "namespace conflicts with path")
-						return
-					}
-					namespace = pathNamespace
-				}
-				if len(params["namespace"]) > 1 || namespace != "" && len(validation.IsDNS1123Label(namespace)) != 0 {
-					httpx.WriteError(w, http.StatusBadRequest, "invalid namespace")
+			namespace := params.Get("namespace")
+			if pathNamespace := r.PathValue("namespace"); pathNamespace != "" {
+				if namespace != "" && namespace != pathNamespace {
+					httpx.WriteError(w, http.StatusBadRequest, "namespace conflicts with path")
 					return
 				}
-				scope.Namespace = namespace
+				namespace = pathNamespace
 			}
+			if len(params["namespace"]) > 1 || namespace != "" && len(validation.IsDNS1123Label(namespace)) != 0 {
+				httpx.WriteError(w, http.StatusBadRequest, "invalid namespace")
+				return
+			}
+			scope.Namespace = namespace
 			if authorize {
 				user := accounthandler.CurrentUser(r.Context())
-				if !user.CanReadCluster(id) {
-					if !allowNamespace || !user.CanReadNamespace(id, scope.Namespace) {
+				if !user.Can(permission, account.Scope{ClusterID: id}) {
+					if !user.Can(permission, account.Scope{ClusterID: id, Namespace: namespace}) {
 						httpx.WriteError(w, http.StatusForbidden, "cluster access denied")
 						return
 					}
@@ -55,25 +54,26 @@ func requireEventScope(authorize, allowNamespace bool) func(http.Handler) http.H
 	}
 }
 
-func requireInstallationAdmin(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !accounthandler.CurrentUser(r.Context()).IsInstallationAdmin() {
-			httpx.WriteError(w, http.StatusForbidden, "installation admin required")
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
+func requireInstallationPermission(permission account.Permission) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !accounthandler.CurrentUser(r.Context()).Can(permission, account.Scope{}) {
+				httpx.WriteError(w, http.StatusForbidden, "installation access denied")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
-func requireClusterManage(next http.Handler) http.Handler {
+func requireClusterUpdate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		rawID := r.PathValue("cluster_id")
-		id, ok := httpx.ParseClusterID(rawID)
+		id, ok := httpx.ParseClusterID(r.PathValue("cluster_id"))
 		if !ok {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid cluster_id")
 			return
 		}
-		if !accounthandler.CurrentUser(r.Context()).CanManageCluster(id) {
+		if !accounthandler.CurrentUser(r.Context()).Can(account.UpdateClusters, account.Scope{ClusterID: id}) {
 			httpx.WriteError(w, http.StatusForbidden, "cluster access denied")
 			return
 		}

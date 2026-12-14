@@ -30,7 +30,9 @@ SELECT count() AS found
 FROM (
     SELECT event_key
     FROM cargowatch_detection_alerts FINAL
-    WHERE cluster_id = {arg_cluster:String} AND event_time_us = {arg_time:Int64}
+    WHERE cluster_id = {arg_cluster:String}
+      AND ({arg_namespace:String} = '' OR namespace = {arg_namespace:String})
+      AND event_time_us = {arg_time:Int64}
       AND source = {arg_source:String} AND rule_id = {arg_rule:String} AND event_key = {arg_key:String}
     LIMIT 1
 );

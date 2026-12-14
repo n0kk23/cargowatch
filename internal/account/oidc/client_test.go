@@ -1,4 +1,4 @@
-package keycloak
+package oidc
 
 import (
 	"crypto/ed25519"
@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/coreos/go-oidc/v3/oidc"
+	oidcsdk "github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 	"golang.org/x/oauth2"
@@ -21,8 +21,8 @@ import (
 	"cargowatch/internal/secret"
 )
 
-func TestAuthorizationURLAllowsExistingKeycloakSession(t *testing.T) {
-	client := &Client{oauth: oauth2.Config{
+func TestAuthorizationURLAllowsExistingOIDCSession(t *testing.T) {
+	client := &Client{canRegister: true, oauth: oauth2.Config{
 		ClientID: "cargowatch-web",
 		Endpoint: oauth2.Endpoint{AuthURL: "https://login.example/authorize"},
 	}}
@@ -92,7 +92,7 @@ func TestClientRetriesDiscoveryAndJWKS(t *testing.T) {
 		}
 		token, err := jwt.Signed(signer).Claims(claims).Claims(struct {
 			Nonce  string   `json:"nonce"`
-			Groups []string `json:"cargowatch_groups"`
+			Groups []string `json:"groups"`
 		}{Nonce: "test-nonce", Groups: groups}).Serialize()
 		if err != nil {
 			t.Error(err)
@@ -110,13 +110,19 @@ func TestClientRetriesDiscoveryAndJWKS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, _, err := New(t.Context(), Config{Issuer: *endpoint, ClientID: testClientID, PublicURL: *endpoint}, "/callback")
+	client, _, err := New(t.Context(), Config{Issuer: *endpoint, ClientID: testClientID, PublicURL: *endpoint, GroupsClaim: "groups", GroupsScope: "groups"}, "/callback")
 	if err != nil {
 		t.Fatal(err)
 	}
 	identity, err := client.Exchange(t.Context(), secret.New("test-code"), secret.New("test-nonce"), secret.New("test-verifier"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Contains(client.oauth.Scopes, "groups") {
+		t.Fatal("groups scope missing")
+	}
+	if !client.AuthorizationURL(secret.New("state"), secret.New("nonce"), secret.New("verifier"), true).IsEmpty() {
+		t.Fatal("registration available without provider support")
 	}
 	if !slices.Equal(identity.Groups, groups) {
 		t.Fatalf("unexpected groups: %v", identity.Groups)
@@ -164,8 +170,8 @@ func TestExchangeDoesNotResendAuthorizationCode(t *testing.T) {
 			mux.HandleFunc("GET "+discoveryPath, func(w http.ResponseWriter, r *http.Request) { writeDiscovery(t, w, r) })
 			mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
 				tokenCalls.Add(1)
-				id, secret, ok := r.BasicAuth()
-				if !ok || id != testClientID || secret != "test-secret" {
+				id, clientSecret, ok := r.BasicAuth()
+				if !ok || id != testClientID || clientSecret != "test-secret" {
 					t.Error("expected HTTP Basic client authentication")
 				}
 				w.Header().Set("Location", "/token")
@@ -202,7 +208,7 @@ func TestExchangeDoesNotResendAuthorizationCode(t *testing.T) {
 func writeDiscovery(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	t.Helper()
 	issuer := "http://" + r.Host
-	writeTestJSON(t, w, oidc.ProviderConfig{
+	writeTestJSON(t, w, oidcsdk.ProviderConfig{
 		IssuerURL:  issuer,
 		AuthURL:    issuer + "/authorize",
 		TokenURL:   issuer + "/token",

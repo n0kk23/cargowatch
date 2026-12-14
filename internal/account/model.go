@@ -20,9 +20,11 @@ type Identity struct {
 }
 
 type Profile struct {
-	ID            uuid.UUID
-	Email         string
-	EmailVerified bool
-	Name          string
-	Grants        []Grant
+	ID              uuid.UUID
+	Email           string
+	EmailVerified   bool
+	Name            string
+	Grants          []Grant
+	RolePermissions map[Role][]Permission
+	ConfiguredAdmin bool
 }

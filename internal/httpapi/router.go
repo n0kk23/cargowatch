@@ -48,6 +48,7 @@ type Config struct {
 	HTTPImportToken      secret.Secret
 	Accounts             *accounthandler.Handler
 	RoleBindings         accounthandler.RoleBindings
+	RolePermissions      accounthandler.RolePermissions
 	Clusters             clusterhandler.Registry
 	AgentRegistrar       clusterhandler.AgentRegistrar
 	AgentRegistryTimeout time.Duration

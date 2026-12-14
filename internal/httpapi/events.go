@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"cargowatch/internal/account"
 	accounthandler "cargowatch/internal/account/handler"
 	alerthandler "cargowatch/internal/event/alert/handler"
 	audithandler "cargowatch/internal/event/audit/handler"
@@ -21,18 +22,17 @@ import (
 
 func registerEventRoutes(router chi.Router, config Config) {
 	authorize := config.Accounts != nil
-	read := router.With(requireEventScope(authorize, true))
-	write := router.With(requireEventScope(authorize, false))
+	read := router.With(requireEventScope(authorize, account.ReadEvents))
 	read.Get("/alerts", alerthandler.List(config.Alerts))
 	if config.AlertStatuses != nil {
 		var actor alerthandler.StatusActor
 		if config.Accounts != nil {
-			actor = func(ctx context.Context, clusterID uuid.UUID) (*uuid.UUID, bool) {
+			actor = func(ctx context.Context) *uuid.UUID {
 				user := accounthandler.CurrentUser(ctx)
-				return &user.ID, user.CanManageCluster(clusterID)
+				return &user.ID
 			}
 		}
-		write.With(http.NewCrossOriginProtection().Handler).
+		router.With(requireEventScope(authorize, account.UpdateAlerts), http.NewCrossOriginProtection().Handler).
 			Patch("/alerts/{alert_id}/status", alerthandler.UpdateStatus(config.AlertStatuses, actor))
 	}
 	read.Get("/events", audithandler.List(config.Audit))

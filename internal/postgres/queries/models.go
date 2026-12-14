@@ -69,6 +69,11 @@ type RoleBinding struct {
 	Namespace string
 }
 
+type RolePermission struct {
+	Role        string
+	Permissions json.RawMessage
+}
+
 type User struct {
 	ID            uuid.UUID
 	Issuer        string

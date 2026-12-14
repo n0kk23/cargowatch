@@ -70,8 +70,8 @@ func checkAccounts(t *testing.T, ctx context.Context, db *sql.DB, firstCluster, 
 	}
 
 	current, err := service.Profile(ctx, secondToken)
-	if err != nil || !current.CanReadCluster(firstCluster) || current.CanManageCluster(firstCluster) ||
-		!current.CanReadCluster(secondCluster) || !current.CanManageCluster(secondCluster) || current.IsInstallationAdmin() {
+	if err != nil || !current.Can(account.ReadEvents, account.Scope{ClusterID: firstCluster}) || current.Can(account.UpdateClusters, account.Scope{ClusterID: firstCluster}) ||
+		!current.Can(account.ReadEvents, account.Scope{ClusterID: secondCluster}) || !current.Can(account.UpdateClusters, account.Scope{ClusterID: secondCluster}) || current.Can(account.ManageAccess, account.Scope{}) {
 		t.Fatalf("unexpected cluster grants for active session: %+v, err=%v", current.Grants, err)
 	}
 	previous, err := service.Profile(ctx, firstToken)
@@ -90,7 +90,7 @@ func checkAccounts(t *testing.T, ctx context.Context, db *sql.DB, firstCluster, 
 		t.Fatal(err)
 	}
 	current, err = service.Profile(ctx, secondToken)
-	if err != nil || !current.IsInstallationAdmin() {
+	if err != nil || !current.Can(account.ManageAccess, account.Scope{}) {
 		t.Fatalf("installation grant was not applied: %+v, err=%v", current.Grants, err)
 	}
 	for _, binding := range []account.RoleBinding{admin, reader} {
@@ -99,17 +99,17 @@ func checkAccounts(t *testing.T, ctx context.Context, db *sql.DB, firstCluster, 
 		}
 	}
 	current, err = service.Profile(ctx, secondToken)
-	if err != nil || current.IsInstallationAdmin() || current.CanReadCluster(firstCluster) || !current.CanManageCluster(secondCluster) {
+	if err != nil || current.Can(account.ManageAccess, account.Scope{}) || current.Can(account.ReadEvents, account.Scope{ClusterID: firstCluster}) || !current.Can(account.UpdateClusters, account.Scope{ClusterID: secondCluster}) {
 		t.Fatalf("revocation did not take effect for active session: %+v, err=%v", current.Grants, err)
 	}
 	envStore := postgres.NewAccountStore(db, identity.Issuer, group)
 	envService := accountservice.New(envStore)
 	current, err = envService.Profile(ctx, secondToken)
-	if err != nil || !current.IsInstallationAdmin() {
+	if err != nil || !current.Can(account.ManageAccess, account.Scope{}) {
 		t.Fatalf("configured group did not grant admin: %+v, err=%v", current.Grants, err)
 	}
 	previous, err = envService.Profile(ctx, firstToken)
-	if err != nil || previous.IsInstallationAdmin() {
+	if err != nil || previous.Can(account.ManageAccess, account.Scope{}) {
 		t.Fatalf("session without the configured group received admin: %+v, err=%v", previous.Grants, err)
 	}
 	if _, err := envService.Profile(ctx, otherToken); !errors.Is(err, account.ErrSessionNotFound) {
@@ -128,15 +128,15 @@ func checkAccounts(t *testing.T, ctx context.Context, db *sql.DB, firstCluster, 
 		}
 	}
 	current, err = service.Profile(ctx, secondToken)
-	if err != nil || len(current.Grants) != 3 || current.CanReadCluster(firstCluster) ||
-		!current.CanReadNamespace(firstCluster, namespace) || !current.CanReadNamespace(firstCluster, anotherReader.Namespace) {
+	if err != nil || len(current.Grants) != 3 || current.Can(account.ReadEvents, account.Scope{ClusterID: firstCluster}) ||
+		!current.Can(account.ReadEvents, account.Scope{ClusterID: firstCluster, Namespace: namespace}) || !current.Can(account.ReadEvents, account.Scope{ClusterID: firstCluster, Namespace: anotherReader.Namespace}) {
 		t.Fatalf("namespace grants for active session: %+v, err=%v", current.Grants, err)
 	}
 	if err := store.RevokeRole(ctx, identity.Issuer, scopedReader); err != nil {
 		t.Fatal(err)
 	}
 	current, err = service.Profile(ctx, secondToken)
-	if err != nil || current.CanReadNamespace(firstCluster, namespace) || !current.CanReadNamespace(firstCluster, anotherReader.Namespace) {
+	if err != nil || current.Can(account.ReadEvents, account.Scope{ClusterID: firstCluster, Namespace: namespace}) || !current.Can(account.ReadEvents, account.Scope{ClusterID: firstCluster, Namespace: anotherReader.Namespace}) {
 		t.Fatalf("revoking one namespace changed another grant: %+v, err=%v", current.Grants, err)
 	}
 
@@ -166,6 +166,7 @@ func checkRESTAdministration(t *testing.T, ctx context.Context, db *sql.DB, sess
 	router := httpapi.New(httpapi.Config{
 		Accounts:             accounthandler.New(nil, sessions, false),
 		RoleBindings:         accountservice.NewRoleBindings(store, issuer, timeout),
+		RolePermissions:      accountservice.NewRolePermissions(store, timeout),
 		AgentRegistrar:       postgres.NewAgentStore(db),
 		AgentRegistryTimeout: timeout,
 	})
@@ -192,13 +193,38 @@ func checkRESTAdministration(t *testing.T, ctx context.Context, db *sql.DB, sess
 		t.Fatal(err)
 	}
 	viewer, err := sessions.Profile(ctx, viewerToken)
-	if err != nil || !viewer.CanReadNamespace(firstCluster, namespace) || viewer.CanReadCluster(firstCluster) {
+	if err != nil || !viewer.Can(account.ReadEvents, account.Scope{ClusterID: firstCluster, Namespace: namespace}) || viewer.Can(account.ReadEvents, account.Scope{ClusterID: firstCluster}) {
 		t.Fatalf("REST grant not applied: %+v, err=%v", viewer.Grants, err)
 	}
+	const policiesPath = "/v1/roles"
+	const readerPolicyPath = policiesPath + "/reader/permissions"
+	const adminPolicyPath = policiesPath + "/admin/permissions"
+	const addAlertPermission = `{"permissions":["events.read","clusters.read","alerts.updateStatus"]}`
+	const revokeAlertPermission = `{"permissions":["events.read","clusters.read"]}`
+	request(http.MethodGet, policiesPath, "", viewerToken, http.StatusForbidden)
+	request(http.MethodGet, policiesPath, "", adminToken, http.StatusOK)
+	request(http.MethodPut, readerPolicyPath, addAlertPermission, viewerToken, http.StatusForbidden)
+	request(http.MethodPut, adminPolicyPath, `{"permissions":[]}`, adminToken, http.StatusBadRequest)
+	request(http.MethodPut, readerPolicyPath, `{"permissions":["access.manage"]}`, adminToken, http.StatusBadRequest)
+	request(http.MethodPut, readerPolicyPath, addAlertPermission, adminToken, http.StatusNoContent)
+
+	viewer, err = sessions.Profile(ctx, viewerToken)
+	if err != nil || !viewer.Can(account.UpdateAlerts, account.Scope{ClusterID: firstCluster, Namespace: namespace}) ||
+		viewer.Can(account.UpdateAlerts, account.Scope{ClusterID: firstCluster}) ||
+		viewer.Can(account.UpdateAlerts, account.Scope{ClusterID: secondCluster, Namespace: namespace}) {
+		t.Fatalf("role permission escaped its assigned scope or was missing: %+v, err=%v", viewer, err)
+	}
+
+	request(http.MethodPut, readerPolicyPath, revokeAlertPermission, adminToken, http.StatusNoContent)
+	viewer, err = sessions.Profile(ctx, viewerToken)
+	if err != nil || viewer.Can(account.UpdateAlerts, account.Scope{ClusterID: firstCluster, Namespace: namespace}) {
+		t.Fatalf("role permission was not revoked in the active session: %+v, err=%v", viewer, err)
+	}
+
 	params := url.Values{"group": {group}, "role": {"reader"}, "cluster_id": {firstCluster.String()}, "namespace": {namespace}}
 	request(http.MethodDelete, rolesPath+"?"+params.Encode(), "", adminToken, http.StatusNoContent)
 	viewer, err = sessions.Profile(ctx, viewerToken)
-	if err != nil || viewer.CanReadNamespace(firstCluster, namespace) {
+	if err != nil || viewer.Can(account.ReadEvents, account.Scope{ClusterID: firstCluster, Namespace: namespace}) {
 		t.Fatalf("REST revocation not applied: %+v, err=%v", viewer.Grants, err)
 	}
 

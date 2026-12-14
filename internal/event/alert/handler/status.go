@@ -15,22 +15,17 @@ import (
 const statusRequestBytes = 1_024 // maximum status request body in bytes
 
 type StatusUpdater interface {
-	UpdateStatus(context.Context, uuid.UUID, alert.Key, alert.Status, *uuid.UUID) (alert.State, error)
+	UpdateStatus(context.Context, uuid.UUID, string, alert.Key, alert.Status, *uuid.UUID) (alert.State, error)
 }
 
-type StatusActor func(context.Context, uuid.UUID) (*uuid.UUID, bool)
+type StatusActor func(context.Context) *uuid.UUID
 
 func UpdateStatus(updater StatusUpdater, actorFor StatusActor) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		clusterID := httpx.EventScopeFrom(r.Context()).ClusterID
+		scope := httpx.EventScopeFrom(r.Context())
 		var actor *uuid.UUID
 		if actorFor != nil {
-			var allowed bool
-			actor, allowed = actorFor(r.Context(), clusterID)
-			if !allowed {
-				httpx.WriteError(w, http.StatusForbidden, "cluster operator required")
-				return
-			}
+			actor = actorFor(r.Context())
 		}
 
 		key, err := alert.ID(r.PathValue("alert_id")).Key()
@@ -51,7 +46,7 @@ func UpdateStatus(updater StatusUpdater, actorFor StatusActor) http.HandlerFunc 
 			return
 		}
 
-		state, err := updater.UpdateStatus(r.Context(), clusterID, key, body.Status, actor)
+		state, err := updater.UpdateStatus(r.Context(), scope.ClusterID, scope.Namespace, key, body.Status, actor)
 		switch {
 		case errors.Is(err, alert.ErrAlertNotFound):
 			httpx.WriteError(w, http.StatusNotFound, err.Error())

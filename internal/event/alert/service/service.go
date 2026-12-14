@@ -20,7 +20,7 @@ type Store interface {
 	FindAuditEvents(context.Context, string, []audit.Key) ([]audit.Event, error)
 	FindFlowEvents(context.Context, string, []flow.Key) ([]flow.Event, error)
 	FindPodSecurityEvents(context.Context, string, []podsecurity.Key) ([]podsecurity.Event, error)
-	AlertExists(context.Context, string, alert.Key) (bool, error)
+	AlertExists(context.Context, string, string, alert.Key) (bool, error)
 }
 
 type StatusStore interface {

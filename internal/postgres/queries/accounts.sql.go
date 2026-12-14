@@ -15,8 +15,8 @@ import (
 const checkAccounts = `-- name: CheckAccounts :exec
 SELECT users.id, users.issuer, users.subject, users.email, users.email_verified, users.name,
        user_sessions.token_hash, user_sessions.user_id, user_sessions.expires_at, user_sessions.groups,
-       role_bindings.namespace
-FROM users CROSS JOIN user_sessions CROSS JOIN role_bindings
+       role_bindings.namespace, role_permissions.permissions
+FROM users CROSS JOIN user_sessions CROSS JOIN role_bindings CROSS JOIN role_permissions
 LIMIT 0
 `
 
@@ -42,6 +42,7 @@ SELECT users.id, users.email, users.email_verified, users.name,
            WHERE binding.issuer = users.issuer
              AND jsonb_exists(user_sessions.groups, binding.group_name)
        ), '[]'::jsonb)::jsonb AS grants,
+       COALESCE((SELECT jsonb_object_agg(role, permissions) FROM role_permissions), '{}'::jsonb)::jsonb AS permissions,
        CASE
            WHEN users.issuer = $1::text AND $2::text <> ''
              AND jsonb_exists(user_sessions.groups, $2::text)
@@ -65,6 +66,7 @@ type FindSessionProfileRow struct {
 	EmailVerified   bool
 	Name            string
 	Grants          json.RawMessage
+	Permissions     json.RawMessage
 	ConfiguredAdmin bool
 }
 
@@ -78,6 +80,7 @@ func (q *Queries) FindSessionProfile(ctx context.Context, arg FindSessionProfile
 		&i.EmailVerified,
 		&i.Name,
 		&i.Grants,
+		&i.Permissions,
 		&i.ConfiguredAdmin,
 	)
 	return i, err
@@ -148,6 +151,48 @@ func (q *Queries) ListRoleBindings(ctx context.Context, issuer string) ([]ListRo
 		return nil, err
 	}
 	return items, nil
+}
+
+const listRolePermissions = `-- name: ListRolePermissions :many
+SELECT role, permissions FROM role_permissions ORDER BY role
+`
+
+func (q *Queries) ListRolePermissions(ctx context.Context) ([]RolePermission, error) {
+	rows, err := q.db.QueryContext(ctx, listRolePermissions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RolePermission{}
+	for rows.Next() {
+		var i RolePermission
+		if err := rows.Scan(&i.Role, &i.Permissions); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const replaceRolePermissions = `-- name: ReplaceRolePermissions :exec
+INSERT INTO role_permissions (role, permissions) VALUES ($1, $2)
+ON CONFLICT (role) DO UPDATE SET permissions = EXCLUDED.permissions
+`
+
+type ReplaceRolePermissionsParams struct {
+	Role        string
+	Permissions json.RawMessage
+}
+
+func (q *Queries) ReplaceRolePermissions(ctx context.Context, arg ReplaceRolePermissionsParams) error {
+	_, err := q.db.ExecContext(ctx, replaceRolePermissions, arg.Role, arg.Permissions)
+	return err
 }
 
 const revokeRole = `-- name: RevokeRole :exec

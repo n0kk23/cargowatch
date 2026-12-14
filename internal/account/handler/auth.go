@@ -22,6 +22,7 @@ const (
 	loginLifetime = 10 * time.Minute
 )
 
+// IdentityProvider returns a verified identity or an empty authorization URL for unsupported registration.
 type IdentityProvider interface {
 	AuthorizationURL(state, nonce, verifier secret.Secret, register bool) secret.Secret
 	Exchange(ctx context.Context, code, nonce, verifier secret.Secret) (account.Identity, error)
@@ -55,11 +56,16 @@ func (h *Handler) start(w http.ResponseWriter, r *http.Request, register bool) {
 	state := secret.New(oauth2.GenerateVerifier())
 	nonce := secret.New(oauth2.GenerateVerifier())
 	verifier := secret.New(oauth2.GenerateVerifier())
+	target := h.provider.AuthorizationURL(state, nonce, verifier, register)
+	if target.IsEmpty() {
+		http.NotFound(w, r)
+		return
+	}
+
 	login := secret.New(strings.Join([]string{state.Reveal(), nonce.Reveal(), verifier.Reveal()}, "."))
 	h.setCookie(w, loginCookie, login, int(loginLifetime/time.Second))
 	w.Header().Set("Cache-Control", "no-store")
-	url := h.provider.AuthorizationURL(state, nonce, verifier, register)
-	http.Redirect(w, r, url.Reveal(), http.StatusSeeOther)
+	http.Redirect(w, r, target.Reveal(), http.StatusSeeOther)
 }
 
 func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {

@@ -15,6 +15,15 @@ type profileResponse struct {
 	Grants        []account.Grant `json:"grants"`
 }
 
+type rolePermissionsRequest struct {
+	Permissions []account.Permission `json:"permissions"`
+}
+
+type rolePermissionsResponse struct {
+	Role        account.Role         `json:"role"`
+	Permissions []account.Permission `json:"permissions"`
+}
+
 type roleBindingRequest struct {
 	Group     string       `json:"group"`
 	Role      account.Role `json:"role"`

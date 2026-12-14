@@ -127,8 +127,12 @@ func verifyAlertFeed(t *testing.T, handler http.Handler, db *eventstore.ClickHou
 	if err != nil || acceptedKey.RuleID != detection.AcceptedPodExecRule || acceptedItem.Status != alert.Open {
 		t.Fatalf("unexpected alert identity or status: %+v, error = %v", acceptedItem, err)
 	}
-	if exists, err := db.AlertExists(t.Context(), clusterID, acceptedKey); err != nil || !exists {
+	if exists, err := db.AlertExists(t.Context(), clusterID, record.Target.Namespace, acceptedKey); err != nil || !exists {
 		t.Fatalf("alert key lookup: exists = %v, error = %v", exists, err)
+	}
+
+	if exists, err := db.AlertExists(t.Context(), clusterID, "another", acceptedKey); err != nil || exists {
+		t.Fatalf("alert key lookup crossed namespaces: exists = %v, error = %v", exists, err)
 	}
 
 	const scanLimit = 1 // alerts inspected in each scan
