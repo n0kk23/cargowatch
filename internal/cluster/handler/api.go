@@ -1,11 +1,13 @@
 package handler
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"time"
 	"uuid"
 
 	"cargowatch/internal/cluster"
@@ -35,22 +37,24 @@ func Create(registry Registry) http.HandlerFunc {
 		case err != nil:
 			httpx.WriteError(w, http.StatusServiceUnavailable, "cluster registry unavailable")
 		default:
-			httpx.WriteJSON(w, http.StatusCreated, responseFromCluster(created))
+			httpx.WriteJSON(w, http.StatusCreated, responseFromCluster(created, time.Time{}, defaultReportStaleIntervals))
 		}
 	}
 }
 
-func List(registry Registry, visible func(context.Context, uuid.UUID) bool) http.HandlerFunc {
+func List(registry Registry, visible func(context.Context, uuid.UUID) bool, staleIntervals int32) http.HandlerFunc {
+	staleIntervals = cmp.Or(staleIntervals, defaultReportStaleIntervals)
 	return func(w http.ResponseWriter, r *http.Request) {
 		clusters, err := registry.ListClusters(r.Context())
 		if err != nil {
 			httpx.WriteError(w, http.StatusServiceUnavailable, "cluster registry unavailable")
 			return
 		}
+		now := time.Now()
 		items := make([]clusterResponse, 0, len(clusters))
 		for _, registered := range clusters {
 			if visible == nil || visible(r.Context(), registered.ID) {
-				items = append(items, responseFromCluster(registered))
+				items = append(items, responseFromCluster(registered, now, staleIntervals))
 			}
 		}
 		httpx.WriteJSON(w, http.StatusOK, items)

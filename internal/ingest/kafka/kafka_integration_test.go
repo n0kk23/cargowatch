@@ -5,7 +5,6 @@ package kafka
 import (
 	"bytes"
 	"context"
-	"errors"
 	"testing"
 	"time"
 	"uuid"
@@ -58,7 +57,8 @@ func TestKafkaDelivery(t *testing.T) {
 	}
 	reopened.Close()
 
-	consumer, err := OpenConsumer(ctx, address)
+	config := ConsumerConfig{Addresses: []string{address}, RecordTimeout: time.Second}
+	consumer, err := OpenConsumer(ctx, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestKafkaDelivery(t *testing.T) {
 	attempts := 0
 	runCtx, stop := context.WithCancel(ctx)
 	defer stop()
-	err = consumer.Run(runCtx, func(_ context.Context, received service.AcceptedBatch) error {
+	err = consumer.Run(runCtx, func(recordCtx context.Context, received service.AcceptedBatch) error {
 		if received.Batch.ID == marker.Batch.ID {
 			stop()
 			return context.Canceled
@@ -82,7 +82,8 @@ func TestKafkaDelivery(t *testing.T) {
 		}
 		attempts++
 		if attempts == 1 {
-			return errors.New("temporary processor error")
+			<-recordCtx.Done()
+			return recordCtx.Err()
 		}
 		return nil
 	}, zap.NewNop())
@@ -91,7 +92,7 @@ func TestKafkaDelivery(t *testing.T) {
 		t.Fatalf("consume: attempts=%d, err=%v, context=%v", attempts, err, ctx.Err())
 	}
 
-	resumed, err := OpenConsumer(ctx, address)
+	resumed, err := OpenConsumer(ctx, config)
 	if err != nil {
 		t.Fatal(err)
 	}

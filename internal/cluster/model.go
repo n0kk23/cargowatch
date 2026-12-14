@@ -33,6 +33,7 @@ type Cluster struct {
 	FirstReadyAt         *time.Time
 	LastProcessedBatchAt *time.Time
 	AgentSources         []AgentSource
+	SourceProgress       []SourceProgress
 }
 
 func (c Cluster) Status() Status {
@@ -53,4 +54,9 @@ type AgentSource struct {
 	AgentVersion          string
 	ReportedAt            time.Time
 	ReportIntervalSeconds *int32
+}
+
+type SourceProgress struct {
+	Source               ingestservice.Source
+	LastProcessedBatchAt time.Time
 }

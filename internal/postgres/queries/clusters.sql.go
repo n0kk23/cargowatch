@@ -47,7 +47,7 @@ const deleteCluster = `-- name: DeleteCluster :execrows
 DELETE FROM kubernetes_clusters WHERE id = $1
 `
 
-// Foreign keys cascade to agent registrations, Ready reports, and cluster role bindings.
+// Foreign keys cascade to agent registrations, Ready reports, ingest progress and cluster role bindings.
 func (q *Queries) DeleteCluster(ctx context.Context, id uuid.UUID) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteCluster, id)
 	if err != nil {
@@ -71,8 +71,14 @@ const listClusters = `-- name: ListClusters :many
 SELECT cluster.id, cluster.name, cluster.is_enabled, cluster.version,
        cluster.created_at, cluster.updated_at, cluster.first_ready_at, cluster.last_processed_batch_at,
        report.agent_id, report.node_name, report.source, report.agent_version, report.reported_at,
-       report.report_interval_seconds
+       report.report_interval_seconds,
+       COALESCE(progress.sources, '[]'::jsonb)::text AS source_progress
 FROM kubernetes_clusters AS cluster
+LEFT JOIN LATERAL (
+    SELECT jsonb_agg(to_jsonb(source_progress) - 'cluster_id' ORDER BY source) AS sources
+    FROM ingest_source_progress AS source_progress
+    WHERE source_progress.cluster_id = cluster.id
+) AS progress ON true
 LEFT JOIN ingest_agents AS agent ON agent.cluster_id = cluster.id AND agent.is_enabled
 LEFT JOIN ingest_agent_sources AS report ON report.agent_id = agent.id
 ORDER BY cluster.id, report.agent_id, report.node_name, report.source
@@ -93,6 +99,7 @@ type ListClustersRow struct {
 	AgentVersion          sql.NullString
 	ReportedAt            sql.NullTime
 	ReportIntervalSeconds sql.NullInt32
+	SourceProgress        string
 }
 
 func (q *Queries) ListClusters(ctx context.Context) ([]ListClustersRow, error) {
@@ -119,6 +126,7 @@ func (q *Queries) ListClusters(ctx context.Context) ([]ListClustersRow, error) {
 			&i.AgentVersion,
 			&i.ReportedAt,
 			&i.ReportIntervalSeconds,
+			&i.SourceProgress,
 		); err != nil {
 			return nil, err
 		}
@@ -134,13 +142,25 @@ func (q *Queries) ListClusters(ctx context.Context) ([]ListClustersRow, error) {
 }
 
 const recordProcessedBatch = `-- name: RecordProcessedBatch :exec
-UPDATE kubernetes_clusters
-SET last_processed_batch_at = GREATEST(last_processed_batch_at, statement_timestamp())
-WHERE id = $1
+WITH updated AS (
+    UPDATE kubernetes_clusters
+    SET last_processed_batch_at = GREATEST(last_processed_batch_at, statement_timestamp())
+    WHERE id = $1
+    RETURNING id
+)
+INSERT INTO ingest_source_progress (cluster_id, source, last_processed_batch_at)
+SELECT id, $2, statement_timestamp() FROM updated
+ON CONFLICT (cluster_id, source) DO UPDATE
+SET last_processed_batch_at = GREATEST(ingest_source_progress.last_processed_batch_at, EXCLUDED.last_processed_batch_at)
 `
 
-func (q *Queries) RecordProcessedBatch(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.ExecContext(ctx, recordProcessedBatch, id)
+type RecordProcessedBatchParams struct {
+	ClusterID uuid.UUID
+	Source    string
+}
+
+func (q *Queries) RecordProcessedBatch(ctx context.Context, arg RecordProcessedBatchParams) error {
+	_, err := q.db.ExecContext(ctx, recordProcessedBatch, arg.ClusterID, arg.Source)
 	return err
 }
 

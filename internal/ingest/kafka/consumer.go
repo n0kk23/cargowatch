@@ -1,6 +1,7 @@
 package kafka
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,18 +19,26 @@ import (
 )
 
 const (
-	group         = "cargowatch_ingest"
-	retryDelay    = 2 * time.Second
-	recordTimeout = 30 * time.Second
+	group                = "cargowatch_ingest"
+	defaultRetryDelay    = 2 * time.Second
+	defaultRecordTimeout = 30 * time.Second
 )
 
-type Consumer struct {
-	conn *kgo.Client
+type ConsumerConfig struct {
+	Addresses     []string
+	RetryDelay    time.Duration
+	RecordTimeout time.Duration
 }
 
-func OpenConsumer(ctx context.Context, addr ...string) (*Consumer, error) {
+type Consumer struct {
+	conn          *kgo.Client
+	retryDelay    time.Duration
+	recordTimeout time.Duration
+}
+
+func OpenConsumer(ctx context.Context, config ConsumerConfig) (*Consumer, error) {
 	conn, err := kgo.NewClient(
-		kgo.SeedBrokers(addr...),
+		kgo.SeedBrokers(config.Addresses...),
 		kgo.ConsumerGroup(group),
 		kgo.ConsumeTopics(ingestTopic),
 		kgo.DisableAutoCommit(),
@@ -44,7 +53,11 @@ func OpenConsumer(ctx context.Context, addr ...string) (*Consumer, error) {
 		return nil, fmt.Errorf("failed to ping kafka conn: %w", err)
 	}
 
-	return &Consumer{conn: conn}, nil
+	return &Consumer{
+		conn:          conn,
+		retryDelay:    cmp.Or(config.RetryDelay, defaultRetryDelay),
+		recordTimeout: cmp.Or(config.RecordTimeout, defaultRecordTimeout),
+	}, nil
 }
 
 func (c *Consumer) Close() {
@@ -76,18 +89,27 @@ func (c *Consumer) Run(ctx context.Context, process func(context.Context, servic
 	for ctx.Err() == nil {
 		fetches := c.conn.PollRecords(ctx, 1)
 		record := fetches.RecordIter()
-		var err error
 		if !record.Done() {
-			recordCtx, cancel := context.WithTimeout(ctx, recordTimeout)
-			err = c.handle(recordCtx, record.Next(), process, logger)
+			item := record.Next()
+			recordCtx, cancel := context.WithTimeout(ctx, c.recordTimeout)
+			err := c.handle(recordCtx, item, process, logger)
 			cancel()
+			if err != nil && ctx.Err() == nil {
+				logger.Warn("Kafka will reread uncommitted record",
+					zap.Int32("partition", item.Partition),
+					zap.Int64("offset", item.Offset),
+					zap.Error(err),
+				)
+				// Rewind while the partition still belongs to this consumer.
+				// The next poll can rejoin the group without advancing the offset.
+				c.conn.SetOffsets(map[string]map[int32]kgo.EpochOffset{
+					item.Topic: {item.Partition: {Epoch: item.LeaderEpoch, Offset: item.Offset}},
+				})
+			}
 		}
 		c.conn.AllowRebalance()
 		if ctx.Err() != nil {
 			return nil
-		}
-		if err != nil {
-			return err
 		}
 		if err := fetches.Err(); err != nil {
 			return fmt.Errorf("poll Kafka record: %w", err)
@@ -105,9 +127,12 @@ func (c *Consumer) handle(ctx context.Context, record *kgo.Record, process func(
 			}
 			return nil
 		}
-		logger.Warn("Kafka record processing will be retried", zap.Error(err),
-			zap.Int32("partition", record.Partition), zap.Int64("offset", record.Offset))
-		timer := time.NewTimer(retryDelay)
+		logger.Warn("Kafka record processing will be retried",
+			zap.Error(err),
+			zap.Int32("partition", record.Partition),
+			zap.Int64("offset", record.Offset),
+		)
+		timer := time.NewTimer(c.retryDelay)
 		select {
 		case <-ctx.Done():
 			timer.Stop()

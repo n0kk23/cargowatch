@@ -68,7 +68,7 @@ func TestBrokerEnvSelectsKafkaWithMultipleBootstrapAddresses(t *testing.T) {
 		t.Fatalf("broker type = %q, want Kafka", broker.Type)
 	}
 
-	addresses := broker.KafkaAddresses
+	addresses := broker.Kafka.Addresses
 	if !slices.Equal(addresses, []string{"broker-a.example.test:9092", "broker-b.example.test:9092"}) {
 		t.Fatalf("unexpected Kafka bootstrap addresses: %v", addresses)
 	}

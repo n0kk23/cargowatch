@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"cargowatch/internal/ingest/kafka"
 	"cargowatch/internal/ingest/nats"
 )
 
@@ -23,21 +24,22 @@ const (
 var errBrokerType = errors.New("choose a broker: set CARGOWATCH_BROKER_TYPE to nats or kafka")
 
 type brokerEnv struct {
-	URL             envSecret        `env:"CARGOWATCH_BROKER_URL,required,notEmpty"`
-	CredentialsPath envSecret        `env:"CARGOWATCH_BROKER_CREDENTIALS"`
-	StreamMaxBytes  *int64           `env:"CARGOWATCH_BROKER_STREAM_MAX_BYTES"`
-	ConsumerAckWait positiveDuration `env:"CARGOWATCH_BROKER_CONSUMER_ACK_WAIT"`
-	DuplicateWindow positiveDuration `env:"CARGOWATCH_BROKER_DUPLICATE_WINDOW"`
-	ConnectTimeout  positiveDuration `env:"CARGOWATCH_BROKER_CONNECT_TIMEOUT"`
-	RequestTimeout  positiveDuration `env:"CARGOWATCH_BROKER_REQUEST_TIMEOUT"`
-	MaxReconnects   *int             `env:"CARGOWATCH_BROKER_MAX_RECONNECTS"`
-	RetryDelay      positiveDuration `env:"CARGOWATCH_BROKER_RETRY_DELAY"`
+	URL                envSecret        `env:"CARGOWATCH_BROKER_URL,required,notEmpty"`
+	CredentialsPath    envSecret        `env:"CARGOWATCH_BROKER_CREDENTIALS"`
+	StreamMaxBytes     *int64           `env:"CARGOWATCH_BROKER_STREAM_MAX_BYTES"`
+	ConsumerAckWait    positiveDuration `env:"CARGOWATCH_BROKER_CONSUMER_ACK_WAIT"`
+	DuplicateWindow    positiveDuration `env:"CARGOWATCH_BROKER_DUPLICATE_WINDOW"`
+	ConnectTimeout     positiveDuration `env:"CARGOWATCH_BROKER_CONNECT_TIMEOUT"`
+	RequestTimeout     positiveDuration `env:"CARGOWATCH_BROKER_REQUEST_TIMEOUT"`
+	MaxReconnects      *int             `env:"CARGOWATCH_BROKER_MAX_RECONNECTS"`
+	RetryDelay         positiveDuration `env:"CARGOWATCH_BROKER_RETRY_DELAY"`
+	KafkaRecordTimeout positiveDuration `env:"CARGOWATCH_KAFKA_RECORD_TIMEOUT"`
 }
 
 type Broker struct {
 	Type                BrokerType
 	NATS                nats.Config
-	KafkaAddresses      []string
+	Kafka               kafka.ConsumerConfig
 	KafkaStartupTimeout time.Duration
 }
 
@@ -65,7 +67,15 @@ func (cfg brokerEnv) config(kind BrokerType) (Broker, error) {
 			return Broker{}, err
 		}
 		timeout := cmp.Or(time.Duration(cfg.ConnectTimeout), defaultKafkaStartupTimeout)
-		return Broker{Type: Kafka, KafkaAddresses: addresses, KafkaStartupTimeout: timeout}, nil
+		return Broker{
+			Type: Kafka,
+			Kafka: kafka.ConsumerConfig{
+				Addresses:     addresses,
+				RetryDelay:    time.Duration(cfg.RetryDelay),
+				RecordTimeout: time.Duration(cfg.KafkaRecordTimeout),
+			},
+			KafkaStartupTimeout: timeout,
+		}, nil
 	default:
 		return Broker{}, errBrokerType
 	}

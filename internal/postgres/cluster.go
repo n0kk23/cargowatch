@@ -3,6 +3,9 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"fmt"
+	"time"
 	"uuid"
 
 	"cargowatch/internal/cluster"
@@ -12,6 +15,11 @@ import (
 
 type ClusterStore struct {
 	queries *queries.Queries
+}
+
+type sourceProgressRow struct {
+	Source               ingestservice.Source `json:"source"`
+	LastProcessedBatchAt time.Time            `json:"last_processed_batch_at"`
 }
 
 func NewClusterStore(db *sql.DB) *ClusterStore {
@@ -56,6 +64,13 @@ func (s *ClusterStore) ListClusters(ctx context.Context) ([]cluster.Cluster, err
 			if row.LastProcessedBatchAt.Valid {
 				registered.LastProcessedBatchAt = &row.LastProcessedBatchAt.Time
 			}
+			var progress []sourceProgressRow
+			if err := json.Unmarshal([]byte(row.SourceProgress), &progress); err != nil {
+				return nil, fmt.Errorf("decode cluster ingest progress: %w", err)
+			}
+			for _, source := range progress {
+				registered.SourceProgress = append(registered.SourceProgress, cluster.SourceProgress(source))
+			}
 			clusters = append(clusters, registered)
 		}
 		if row.AgentID != nil {
@@ -77,8 +92,8 @@ func (s *ClusterStore) ListClusters(ctx context.Context) ([]cluster.Cluster, err
 	return clusters, nil
 }
 
-func (s *ClusterStore) RecordProcessedBatch(ctx context.Context, clusterID uuid.UUID) error {
-	return s.queries.RecordProcessedBatch(ctx, clusterID)
+func (s *ClusterStore) RecordProcessedBatch(ctx context.Context, clusterID uuid.UUID, source ingestservice.Source) error {
+	return s.queries.RecordProcessedBatch(ctx, queries.RecordProcessedBatchParams{ClusterID: clusterID, Source: string(source)})
 }
 
 func (s *ClusterStore) SetClusterEnabled(ctx context.Context, clusterID uuid.UUID, isEnabled bool, expectedVersion int64) error {

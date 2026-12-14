@@ -24,6 +24,7 @@ type Server struct {
 	PodHistoryMaxWindow   time.Duration
 	AlertStatusScanLimit  int
 	IngestProgressTimeout time.Duration
+	ReportStaleIntervals  int32
 	PodSecurityDBTimeout  time.Duration
 }
 
@@ -40,6 +41,7 @@ type serverEnv struct {
 	PodHistoryMaxWindow   positiveDuration `env:"CARGOWATCH_POD_HISTORY_MAX_WINDOW" envDefault:"24h"`
 	AlertStatusScanLimit  int              `env:"CARGOWATCH_ALERT_STATUS_SCAN_LIMIT" envDefault:"500"`
 	IngestProgressTimeout positiveDuration `env:"CARGOWATCH_INGEST_PROGRESS_TIMEOUT" envDefault:"1s"`
+	ReportStaleIntervals  *int32           `env:"CARGOWATCH_AGENT_REPORT_STALE_INTERVALS"`
 	PodSecurityDBTimeout  positiveDuration `env:"CARGOWATCH_POD_SECURITY_DB_TIMEOUT" envDefault:"5s"`
 }
 
@@ -94,6 +96,13 @@ func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 	if settings.AlertStatusScanLimit < 1 || settings.AlertStatusScanLimit == math.MaxInt {
 		return Server{}, errors.New("invalid CARGOWATCH_ALERT_STATUS_SCAN_LIMIT")
 	}
+	var staleIntervals int32
+	if settings.ReportStaleIntervals != nil {
+		staleIntervals = *settings.ReportStaleIntervals
+		if staleIntervals < 1 {
+			return Server{}, errors.New("CARGOWATCH_AGENT_REPORT_STALE_INTERVALS must be positive")
+		}
+	}
 
 	return Server{
 		Database: database,
@@ -111,6 +120,7 @@ func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 		PodHistoryMaxWindow:   time.Duration(settings.PodHistoryMaxWindow),
 		AlertStatusScanLimit:  settings.AlertStatusScanLimit,
 		IngestProgressTimeout: time.Duration(settings.IngestProgressTimeout),
+		ReportStaleIntervals:  staleIntervals,
 		PodSecurityDBTimeout:  time.Duration(settings.PodSecurityDBTimeout),
 	}, nil
 }

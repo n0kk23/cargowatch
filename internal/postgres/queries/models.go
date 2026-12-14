@@ -36,6 +36,12 @@ type IngestAgentSource struct {
 	ReportIntervalSeconds sql.NullInt32
 }
 
+type IngestSourceProgress struct {
+	ClusterID            uuid.UUID
+	Source               string
+	LastProcessedBatchAt time.Time
+}
+
 type KubernetesCluster struct {
 	ID                   uuid.UUID
 	IsEnabled            bool

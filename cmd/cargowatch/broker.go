@@ -40,12 +40,12 @@ func openBroker(ctx context.Context, cfg config.Broker, logger *zap.Logger) (bro
 	case config.Kafka:
 		startup, cancel := context.WithTimeout(ctx, cfg.KafkaStartupTimeout)
 		defer cancel()
-		broker, err := kafka.Open(startup, cfg.KafkaAddresses...)
+		broker, err := kafka.Open(startup, cfg.Kafka.Addresses...)
 		if err != nil {
 			return brokerConnection{}, err
 		}
 
-		consumer, err := kafka.OpenConsumer(startup, cfg.KafkaAddresses...)
+		consumer, err := kafka.OpenConsumer(startup, cfg.Kafka)
 		if err != nil {
 			broker.Close()
 			return brokerConnection{}, err

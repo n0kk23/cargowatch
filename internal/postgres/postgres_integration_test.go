@@ -291,12 +291,14 @@ func TestPostgresClusterRegistry(t *testing.T) {
 	report.Source = ingestservice.Hubble
 	interval = fiveMinuteIntervalSeconds
 	recordReady(secondAgent, true)
-	if err := postgres.NewClusterStore(db).RecordProcessedBatch(ctx, registeredCluster.ID); err != nil {
+	if err := postgres.NewClusterStore(db).RecordProcessedBatch(ctx, registeredCluster.ID, ingestservice.Audit); err != nil {
 		t.Fatal(err)
 	}
 	updated := checkCluster(secondCluster, true, 1)
 	if updated.FirstReadyAt == nil || !updated.FirstReadyAt.Equal(*active.FirstReadyAt) ||
 		updated.LastProcessedBatchAt == nil || len(updated.AgentSources) != 2 ||
+		len(updated.SourceProgress) != 1 || updated.SourceProgress[0].Source != ingestservice.Audit ||
+		!updated.SourceProgress[0].LastProcessedBatchAt.Equal(*updated.LastProcessedBatchAt) ||
 		!slices.ContainsFunc(updated.AgentSources, func(source cluster.AgentSource) bool {
 			return source.Source == ingestservice.Tetragon && source.AgentVersion == report.AgentVersion &&
 				source.ReportIntervalSeconds != nil && *source.ReportIntervalSeconds == tenMinuteIntervalSeconds
@@ -307,7 +309,7 @@ func TestPostgresClusterRegistry(t *testing.T) {
 		}) {
 		t.Fatalf("unexpected cluster after repeated Ready: %+v", updated)
 	}
-	if got := checkCluster(firstCluster, true, 1); got.FirstReadyAt != nil || got.LastProcessedBatchAt != nil || got.Name != firstCluster {
+	if got := checkCluster(firstCluster, true, 1); got.FirstReadyAt != nil || got.LastProcessedBatchAt != nil || len(got.SourceProgress) != 0 || got.Name != firstCluster {
 		t.Fatalf("Ready affected a different cluster or changed its name: %+v", got)
 	}
 	request(http.MethodPatch, clustersPath+"/00000000-0000-0000-0000-000000000012", `{"isEnabled":false,"version":1}`, http.StatusNotFound)

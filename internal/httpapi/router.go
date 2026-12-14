@@ -40,28 +40,29 @@ func (RegistryAuthStub) ProtectRegistry(next http.Handler) http.Handler {
 }
 
 type Config struct {
-	Logger              *zap.Logger
-	Alerts              alerthandler.Reader
-	AlertStatuses       alerthandler.StatusUpdater
-	Audit               audithandler.Service
-	AuditReader         auditkubernetes.Reader
-	Runtime             processhandler.Service
-	Flows               flowhandler.Service
-	Images              imagehandler.Service
-	PodSecurity         podsecurityhandler.Reader
-	Deployments         deploymenthandler.Service
-	ExecMatcher         exechandler.Matcher
-	PodTimeline         timelinehandler.Reader
-	PodHistoryMaxWindow time.Duration
-	CheckReady          func(context.Context) error
-	CheckRegistry       func(context.Context) error
-	CheckAccounts       func(context.Context) error
-	CheckBroker         func(context.Context) error
-	Auth                AuthMiddleware
-	Accounts            *accounthandler.Handler
-	Clusters            clusterhandler.Registry
-	RegistryAuth        RegistryAuthMiddleware
-	IsClusterEnabled    func(context.Context, uuid.UUID) (bool, error)
+	Logger               *zap.Logger
+	Alerts               alerthandler.Reader
+	AlertStatuses        alerthandler.StatusUpdater
+	Audit                audithandler.Service
+	AuditReader          auditkubernetes.Reader
+	Runtime              processhandler.Service
+	Flows                flowhandler.Service
+	Images               imagehandler.Service
+	PodSecurity          podsecurityhandler.Reader
+	Deployments          deploymenthandler.Service
+	ExecMatcher          exechandler.Matcher
+	PodTimeline          timelinehandler.Reader
+	PodHistoryMaxWindow  time.Duration
+	CheckReady           func(context.Context) error
+	CheckRegistry        func(context.Context) error
+	CheckAccounts        func(context.Context) error
+	CheckBroker          func(context.Context) error
+	Auth                 AuthMiddleware
+	Accounts             *accounthandler.Handler
+	Clusters             clusterhandler.Registry
+	ReportStaleIntervals int32
+	RegistryAuth         RegistryAuthMiddleware
+	IsClusterEnabled     func(context.Context, uuid.UUID) (bool, error)
 }
 
 func New(config Config) http.Handler {

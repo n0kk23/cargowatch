@@ -25,7 +25,7 @@ func registerClusterRoutes(router chi.Router, config Config) {
 		admin = write.With(requireInstallationAdmin)
 		update = write.With(requireClusterManage)
 	}
-	router.Get("/clusters", clusterhandler.List(config.Clusters, visible))
+	router.Get("/clusters", clusterhandler.List(config.Clusters, visible, config.ReportStaleIntervals))
 	admin.Post("/clusters", clusterhandler.Create(config.Clusters))
 	admin.Delete("/clusters/{cluster_id}", clusterhandler.Delete(config.Clusters))
 	update.Patch("/clusters/{cluster_id}", clusterhandler.Update(config.Clusters))
