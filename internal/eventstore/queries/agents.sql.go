@@ -161,7 +161,7 @@ type WriteReadyParams struct {
 	AgentVersion          string
 	FirstReportedUs       int64
 	ReportedUs            int64
-	ReportIntervalSeconds *int32
+	ReportIntervalSeconds int32
 }
 
 func (q *Queries) WriteReady(ctx context.Context, arg WriteReadyParams) error {

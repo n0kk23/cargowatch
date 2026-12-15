@@ -195,12 +195,12 @@ func checkImageObservationVersions(t *testing.T, db *eventstore.ClickHouse) {
 
 	at := time.Date(2026, 11, 21, 15, 1, 0, 0, time.UTC)
 	first := image.Event{
-		ID:         "containerd://migrated",
+		ID:         "containerd://observed",
 		OccurredAt: at,
 		ClusterID:  testClusterID,
 		Node:       "node",
 		PodUID:     "pod",
-		ImageID:    "sha256:migrated",
+		ImageID:    "sha256:observed",
 		Kind:       image.Used,
 		Source:     image.PodStatus,
 	}
@@ -208,7 +208,7 @@ func checkImageObservationVersions(t *testing.T, db *eventstore.ClickHouse) {
 	previous.Source, previous.ImageID = image.PodLastTermination, ""
 	last := at.Add(time.Minute)
 	pull := image.Event{
-		ID:               "migrated-kubelet-event",
+		ID:               "kubelet-pull-event",
 		OccurredAt:       at,
 		ClusterID:        testClusterID,
 		Node:             "node",
@@ -218,10 +218,10 @@ func checkImageObservationVersions(t *testing.T, db *eventstore.ClickHouse) {
 		ObservationCount: 2,
 		LastObservedAt:   &last,
 	}
-	oldPull := pull
-	oldPull.Node, oldPull.ObservationCount, oldPull.LastObservedAt = "", 1, nil
+	earlierPull := pull
+	earlierPull.Node, earlierPull.ObservationCount, earlierPull.LastObservedAt = "", 1, nil
 
-	if err := db.InsertImages(t.Context(), []image.Event{first, previous, pull, oldPull}); err != nil {
+	if err := db.InsertImages(t.Context(), []image.Event{first, previous, pull, earlierPull}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -230,7 +230,7 @@ func checkImageObservationVersions(t *testing.T, db *eventstore.ClickHouse) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(records) != 2 || records[0].Source != image.PodStatus || records[0].ImageID != "sha256:migrated" ||
+	if len(records) != 2 || records[0].Source != image.PodStatus || records[0].ImageID != first.ImageID ||
 		records[1].Source != image.Kubelet || records[1].Node != "node" || records[1].ObservationCount != 2 ||
 		records[1].LastObservedAt == nil {
 		t.Fatalf("unexpected image observations after version selection: %+v", records)

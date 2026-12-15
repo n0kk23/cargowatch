@@ -30,6 +30,7 @@ const (
 )
 
 type Config struct {
+	Observer        service.DeliveryObserver
 	Namespace       string
 	URL             secret.Secret
 	CredentialsPath secret.Secret
@@ -50,6 +51,7 @@ type resources struct {
 }
 
 type Broker struct {
+	observer        service.DeliveryObserver
 	resources       resources
 	connection      *natsgo.Conn
 	client          jetstream.JetStream
@@ -125,6 +127,7 @@ func Open(ctx context.Context, config Config, logger *zap.Logger) (*Broker, erro
 		return nil, err
 	}
 	return &Broker{
+		observer:        config.Observer,
 		resources:       names,
 		connection:      conn,
 		client:          client,
@@ -162,9 +165,8 @@ func prepareStream(ctx context.Context, client jetstream.JetStream, names resour
 		return fmt.Errorf("JetStream stream %s requires subject %s", names.stream, streamSubject)
 	case config.Duplicates <= 0 && duplicateWindow == 0:
 		return fmt.Errorf("JetStream stream %s requires a positive duplicate window", names.stream)
-	case config.Retention != jetstream.WorkQueuePolicy &&
-		(config.Retention != jetstream.LimitsPolicy || config.DenyDelete):
-		return fmt.Errorf("JetStream stream %s requires WorkQueue or Limits with message deletion", names.stream)
+	case config.Retention != jetstream.WorkQueuePolicy:
+		return fmt.Errorf("JetStream stream %s requires WorkQueue retention", names.stream)
 	}
 
 	if maxBytes != 0 && config.MaxBytes != maxBytes {

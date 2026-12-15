@@ -26,6 +26,8 @@ import (
 )
 
 type Config struct {
+	Metrics              http.Handler
+	MeasureRequests      func(http.Handler) http.Handler
 	Logger               *zap.Logger
 	Alerts               alerthandler.Reader
 	AlertStatuses        alerthandler.StatusUpdater
@@ -58,11 +60,17 @@ type Config struct {
 
 func New(config Config) http.Handler {
 	router := chi.NewRouter()
+	if config.MeasureRequests != nil {
+		router.Use(config.MeasureRequests)
+	}
 	router.Use(middleware.GetHead)
 	router.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
 	router.Get("/readyz", readiness(config))
+	if config.Metrics != nil {
+		router.Get("/metrics", config.Metrics.ServeHTTP)
+	}
 
 	if config.Accounts != nil {
 		router.Get("/auth/register", config.Accounts.Register)

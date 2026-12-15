@@ -15,6 +15,7 @@ import (
 
 type consumer interface {
 	Run(context.Context, func(context.Context, ingestservice.AcceptedBatch) error, *zap.Logger) error
+	Lag(context.Context) (float64, error)
 }
 
 type brokerConnection struct {
@@ -24,9 +25,10 @@ type brokerConnection struct {
 	check     func(context.Context) error
 }
 
-func openBroker(ctx context.Context, cfg config.Broker, db *eventstore.ClickHouse, logger *zap.Logger) (brokerConnection, error) {
+func openBroker(ctx context.Context, cfg config.Broker, db *eventstore.ClickHouse, observer ingestservice.DeliveryObserver, logger *zap.Logger) (brokerConnection, error) {
 	switch cfg.Type {
 	case config.NATS:
+		cfg.NATS.Observer = observer
 		broker, err := nats.Open(ctx, cfg.NATS, logger)
 		if err != nil {
 			return brokerConnection{}, err
@@ -44,6 +46,7 @@ func openBroker(ctx context.Context, cfg config.Broker, db *eventstore.ClickHous
 			check:     consumer.Check,
 		}, nil
 	case config.Kafka:
+		cfg.KafkaConsumer.Observer = observer
 		connection, err := kafka.PrepareConnection(cfg.Kafka)
 		if err != nil {
 			return brokerConnection{}, err

@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -37,13 +36,12 @@ func Create(registry Registry) http.HandlerFunc {
 		case err != nil:
 			httpx.WriteError(w, http.StatusServiceUnavailable, "cluster registry unavailable")
 		default:
-			httpx.WriteJSON(w, http.StatusCreated, responseFromCluster(created, time.Time{}, defaultReportStaleIntervals))
+			httpx.WriteJSON(w, http.StatusCreated, responseFromCluster(created, time.Time{}, 0))
 		}
 	}
 }
 
 func List(registry Registry, visible func(context.Context, uuid.UUID) bool, staleIntervals int32) http.HandlerFunc {
-	staleIntervals = cmp.Or(staleIntervals, defaultReportStaleIntervals)
 	return func(w http.ResponseWriter, r *http.Request) {
 		clusters, err := registry.ListClusters(r.Context())
 		if err != nil {

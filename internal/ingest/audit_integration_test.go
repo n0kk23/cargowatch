@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -21,7 +22,6 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
-	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
@@ -50,14 +50,13 @@ import (
 	"cargowatch/internal/ingest/nats"
 	"cargowatch/internal/ingest/service"
 	ingestv1 "cargowatch/internal/ingest/v1"
-	"cargowatch/internal/ingest/wire"
 	"cargowatch/internal/secret"
 	"cargowatch/internal/testpayload"
 )
 
 const exampleProcessRule = "example-process"
 
-func TestConsumeLegacyStream(t *testing.T) {
+func TestRejectIngestStreamWithoutWorkQueueRetention(t *testing.T) {
 	t.Parallel()
 
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
@@ -76,77 +75,24 @@ func TestConsumeLegacyStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stream, err := client.CreateStream(ctx, jetstream.StreamConfig{
-		Name:       "CARGOWATCH_INGEST_V1",
-		Subjects:   []string{"cargowatch.ingest.v1.*.*"},
-		Retention:  jetstream.LimitsPolicy,
-		Storage:    jetstream.FileStorage,
-		Discard:    jetstream.DiscardNew,
-		MaxMsgs:    1,
-		Duplicates: 2 * time.Minute,
+	_, err = client.CreateStream(ctx, jetstream.StreamConfig{
+		Name:      "CARGOWATCH_INGEST_V1",
+		Subjects:  []string{"cargowatch.ingest.v1.*.*"},
+		Retention: jetstream.LimitsPolicy,
+		Storage:   jetstream.FileStorage,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	broker, err := nats.Open(ctx, nats.Config{URL: secret.New(url)}, zap.NewNop())
-	if err != nil {
-		t.Fatal(err)
+	if err == nil {
+		broker.Close()
+		t.Fatal("accepted an ingest stream without WorkQueue retention")
 	}
-	defer broker.Close()
-
-	batch := service.AcceptedBatch{
-		ClusterID: uuid.MustParse("00000000-0000-0000-0002-000000000001"),
-		Batch: service.Batch{
-			ID:      service.BatchID(uuid.MustParse("00000000-0000-0000-0003-000000000001")),
-			Source:  service.Audit,
-			Payload: []byte(testpayload.Audit(t)),
-		},
+	if !strings.Contains(err.Error(), "requires WorkQueue retention") {
+		t.Fatalf("unexpected ingest stream error: %v", err)
 	}
-	const legacyOrganization = "00000000-0000-0000-0001-000000000001"
-	envelope := wire.EncodeAcceptedBatch(batch)
-	legacyField := protowire.AppendTag(nil, 1, protowire.BytesType)
-	envelope.ProtoReflect().SetUnknown(protowire.AppendString(legacyField, legacyOrganization))
-	payload, err := proto.Marshal(envelope)
-	if err != nil {
-		t.Fatal(err)
-	}
-	subject := "cargowatch.ingest.v1." + legacyOrganization + "." + batch.ClusterID.String()
-	if _, err := client.Publish(ctx, subject, payload); err != nil {
-		t.Fatal(err)
-	}
-	worker, err := broker.OpenConsumer(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	durable, err := stream.Consumer(ctx, "cargowatch_ingest")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	runCtx, stop := context.WithCancel(ctx)
-	done := make(chan error, 1)
-	go func() {
-		done <- worker.Run(runCtx, func(_ context.Context, accepted service.AcceptedBatch) error {
-			if !proto.Equal(wire.EncodeAcceptedBatch(accepted), wire.EncodeAcceptedBatch(batch)) {
-				t.Errorf("unexpected accepted batch: %v", accepted)
-			}
-			return nil
-		}, zap.NewNop())
-	}()
-	defer func() {
-		stop()
-		if err := <-done; err != nil {
-			t.Error(err)
-		}
-	}()
-	waitForStreamMessages(t, ctx, stream, 0)
-	poll(t, ctx, "legacy durable acknowledgment", func() bool {
-		info, err := durable.Info(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return info.Delivered.Stream == 1 && info.NumAckPending == 0
-	})
 }
 
 func checkAuditPersistence(
@@ -199,11 +145,11 @@ func checkAuditPersistence(
 		t.Fatal(err)
 	}
 	core, logs := observer.New(zap.WarnLevel)
-	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db), db, 0, zap.New(core))
+	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db), db, 0, nil, zap.New(core))
 	processes := processservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout})
 	flows := flowservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout})
 	podSecurity := podsecurityservice.New(db, 5*time.Second)
-	processor := NewProcessor(auditservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}), kubernetes.Reader{}, deploymentservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}), processes, flows, imageservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}), podSecurity, detector, zap.NewNop())
+	processor := NewProcessor(auditservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}), kubernetes.Reader{}, deploymentservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}), processes, flows, imageservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}), podSecurity, detector, nil, zap.NewNop())
 	broker, err := nats.Open(ctx, nats.Config{URL: secret.New(brokerURL)}, zap.NewNop())
 	if err != nil {
 		t.Fatal(err)

@@ -35,14 +35,19 @@ func (s *Service) detectSequences(ctx context.Context, clusterID string, audits 
 
 func (s *Service) storeSequences(ctx context.Context, clusterID string, audits []audit.Event, processes []process.Event) error {
 	matches, err := s.sequences.MatchSequences(ctx, clusterID, audits, processes)
-	if err != nil || len(matches) == 0 {
+	if err != nil {
+		s.recordFailure(KubernetesAudit, Correlation, 1)
 		return err
+	}
+	if len(matches) == 0 {
+		return nil
 	}
 
 	alerts := make([]Alert, 0, len(matches))
 	for _, match := range matches {
 		key, err := json.Marshal(match.AuditKey)
 		if err != nil {
+			s.recordFailure(KubernetesAudit, Correlation, 1)
 			return err
 		}
 		alerts = append(alerts, Alert{
@@ -55,5 +60,5 @@ func (s *Service) storeSequences(ctx context.Context, clusterID string, audits [
 			Sequence:    &match,
 		})
 	}
-	return s.store.InsertAlerts(ctx, alerts)
+	return s.insertAlerts(ctx, KubernetesAudit, alerts)
 }

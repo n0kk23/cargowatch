@@ -45,8 +45,8 @@ func (s *streamServer) Ready(ctx context.Context, request *ingestv1.ReadyRequest
 	if len(version) > maxAgentVersionBytes || strings.TrimSpace(version) == "" || strings.ContainsFunc(version, unicode.IsControl) {
 		return nil, status.Error(codes.InvalidArgument, "invalid agent version")
 	}
-	interval := request.ReportIntervalSeconds
-	if interval != nil && *interval <= 0 {
+	interval := request.GetReportIntervalSeconds()
+	if interval <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "report interval must be positive")
 	}
 

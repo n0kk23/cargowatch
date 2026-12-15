@@ -234,12 +234,11 @@ func TestClickHouseClusterRegistry(t *testing.T) {
 		fiveMinuteIntervalSeconds int32 = 300
 		tenMinuteIntervalSeconds  int32 = 600
 	)
-	interval := fiveMinuteIntervalSeconds
 	report := ingestservice.ReadyReport{
 		NodeName:              "worker-01",
 		Source:                ingestservice.Tetragon,
 		AgentVersion:          "0.1.0",
-		ReportIntervalSeconds: &interval,
+		ReportIntervalSeconds: fiveMinuteIntervalSeconds,
 	}
 	recordReady := func(agentID ingestservice.AgentID, want bool) {
 		t.Helper()
@@ -257,17 +256,16 @@ func TestClickHouseClusterRegistry(t *testing.T) {
 		active.AgentSources[0].Source != report.Source ||
 		active.AgentSources[0].AgentVersion != report.AgentVersion ||
 		active.AgentSources[0].ReportedAt.Before(*active.FirstReadyAt) ||
-		active.AgentSources[0].ReportIntervalSeconds == nil ||
-		*active.AgentSources[0].ReportIntervalSeconds != fiveMinuteIntervalSeconds ||
+		active.AgentSources[0].ReportIntervalSeconds != fiveMinuteIntervalSeconds ||
 		active.LastProcessedBatchAt != nil ||
 		!strings.Contains(request(http.MethodGet, clustersPath, "", http.StatusOK).Body.String(), `"status":"active"`) {
 		t.Fatalf("unexpected active cluster: %+v", active)
 	}
 	report.AgentVersion = "0.2.0"
-	interval = tenMinuteIntervalSeconds
+	report.ReportIntervalSeconds = tenMinuteIntervalSeconds
 	recordReady(secondAgent, true)
 	report.Source = ingestservice.Hubble
-	interval = fiveMinuteIntervalSeconds
+	report.ReportIntervalSeconds = fiveMinuteIntervalSeconds
 	recordReady(secondAgent, true)
 	if err := db.RecordProcessedBatch(ctx, registeredCluster.ID, ingestservice.Audit); err != nil {
 		t.Fatal(err)
@@ -279,11 +277,11 @@ func TestClickHouseClusterRegistry(t *testing.T) {
 		!updated.SourceProgress[0].LastProcessedBatchAt.Equal(*updated.LastProcessedBatchAt) ||
 		!slices.ContainsFunc(updated.AgentSources, func(source cluster.AgentSource) bool {
 			return source.Source == ingestservice.Tetragon && source.AgentVersion == report.AgentVersion &&
-				source.ReportIntervalSeconds != nil && *source.ReportIntervalSeconds == tenMinuteIntervalSeconds
+				source.ReportIntervalSeconds == tenMinuteIntervalSeconds
 		}) ||
 		!slices.ContainsFunc(updated.AgentSources, func(source cluster.AgentSource) bool {
 			return source.Source == ingestservice.Hubble &&
-				source.ReportIntervalSeconds != nil && *source.ReportIntervalSeconds == fiveMinuteIntervalSeconds
+				source.ReportIntervalSeconds == fiveMinuteIntervalSeconds
 		}) {
 		t.Fatalf("unexpected cluster after repeated Ready: %+v", updated)
 	}

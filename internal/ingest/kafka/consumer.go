@@ -25,11 +25,13 @@ const (
 )
 
 type ConsumerConfig struct {
+	Observer      service.DeliveryObserver
 	RetryDelay    time.Duration
 	RecordTimeout time.Duration
 }
 
 type Consumer struct {
+	observer      service.DeliveryObserver
 	conn          *kgo.Client
 	store         BatchStore
 	topics        topicNames
@@ -54,6 +56,7 @@ func OpenConsumer(ctx context.Context, connection Connection, config ConsumerCon
 	}
 
 	return &Consumer{
+		observer:      config.Observer,
 		conn:          conn,
 		store:         store,
 		topics:        connection.topics,
@@ -97,6 +100,9 @@ func (c *Consumer) Run(ctx context.Context, process func(context.Context, servic
 			err := c.handle(recordCtx, item, process, logger)
 			cancel()
 			if err != nil && ctx.Err() == nil {
+				if c.observer != nil {
+					c.observer.Retry()
+				}
 				logger.Warn("Kafka will reread uncommitted record",
 					zap.Int32("partition", item.Partition),
 					zap.Int64("offset", item.Offset),
@@ -140,6 +146,9 @@ func (c *Consumer) handle(ctx context.Context, record *kgo.Record, process func(
 			timer.Stop()
 			return fmt.Errorf("process Kafka record: %w", ctx.Err())
 		case <-timer.C:
+			if c.observer != nil {
+				c.observer.Retry()
+			}
 		}
 	}
 }
@@ -152,6 +161,7 @@ func (c *Consumer) processRecord(ctx context.Context, record *kgo.Record, proces
 	} else if batch, err := wire.DecodeAcceptedBatch(&envelope); err != nil {
 		reason = "invalidBatch"
 	} else {
+		batch.PublishedAt = record.Timestamp
 		var err error
 		if c.store == nil {
 			err = process(ctx, batch)
@@ -175,6 +185,9 @@ func (c *Consumer) processRecord(ctx context.Context, record *kgo.Record, proces
 	}
 	if err := c.conn.ProduceSync(ctx, rejected).FirstErr(); err != nil {
 		return fmt.Errorf("publish to Kafka quarantine: %w", safeKafkaError(err))
+	}
+	if c.observer != nil {
+		c.observer.Quarantined()
 	}
 	return nil
 }

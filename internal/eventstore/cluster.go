@@ -117,17 +117,13 @@ func (db *ClickHouse) ListClusters(ctx context.Context) ([]cluster.Cluster, erro
 		if _, enabled := enabledAgents[row.AgentID]; !enabled {
 			continue
 		}
-		var interval *int32
-		if row.ReportIntervalSeconds.Valid {
-			interval = &row.ReportIntervalSeconds.Int32
-		}
 		record.AgentSources = append(record.AgentSources, cluster.AgentSource{
 			AgentID:               agentID,
 			NodeName:              row.NodeName,
 			Source:                ingestservice.Source(row.Source),
 			AgentVersion:          row.AgentVersion,
 			ReportedAt:            time.UnixMicro(row.ReportedUs).UTC(),
-			ReportIntervalSeconds: interval,
+			ReportIntervalSeconds: row.ReportIntervalSeconds,
 		})
 	}
 

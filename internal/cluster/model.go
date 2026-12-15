@@ -1,12 +1,15 @@
 package cluster
 
 import (
+	"cmp"
 	"errors"
 	"time"
 	"uuid"
 
 	ingestservice "cargowatch/internal/ingest/service"
 )
+
+const defaultReportStaleIntervals = 2
 
 var (
 	ErrClusterNotFound = errors.New("cluster not found")
@@ -53,7 +56,14 @@ type AgentSource struct {
 	Source                ingestservice.Source
 	AgentVersion          string
 	ReportedAt            time.Time
-	ReportIntervalSeconds *int32
+	ReportIntervalSeconds int32
+}
+
+func (s AgentSource) ReportStale(now time.Time, intervals int32) bool {
+	// Use Unix seconds to avoid overflowing time.Duration on large intervals.
+	seconds := int64(s.ReportIntervalSeconds) * int64(cmp.Or(intervals, defaultReportStaleIntervals))
+	deadline := time.Unix(s.ReportedAt.Unix()+seconds, int64(s.ReportedAt.Nanosecond()))
+	return !now.Before(deadline)
 }
 
 type SourceProgress struct {

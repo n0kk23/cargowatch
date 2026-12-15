@@ -54,7 +54,7 @@ func TestProcessDeploymentBatch(t *testing.T) {
 	}
 
 	target := &deploymentRecorder{}
-	processor := NewProcessor(nil, kubernetes.Reader{}, target, nil, nil, nil, nil, nil, zap.NewNop())
+	processor := NewProcessor(nil, kubernetes.Reader{}, target, nil, nil, nil, nil, nil, nil, zap.NewNop())
 	if err := processor.Process(t.Context(), accepted); err != nil {
 		t.Fatal(err)
 	}

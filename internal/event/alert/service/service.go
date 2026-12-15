@@ -96,11 +96,10 @@ func (s *Service) List(ctx context.Context, query alert.Query) (event.Page[alert
 
 		var key audit.Key
 		if err := json.Unmarshal([]byte(record.EventKey), &key); err != nil || key.AuditID == "" || key.Stage == "" ||
-			(key.ClusterID != "" && key.ClusterID != query.ClusterID) {
+			key.ClusterID != query.ClusterID {
 			continue
 		}
 		record.AuditID = key.AuditID
-		key.ClusterID = query.ClusterID
 		if _, exists := positions[key]; !exists {
 			keys = append(keys, key)
 		}

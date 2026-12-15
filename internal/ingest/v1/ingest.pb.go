@@ -92,7 +92,7 @@ type ReadyRequest struct {
 	NodeName     string                 `protobuf:"bytes,2,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
 	Source       Source                 `protobuf:"varint,3,opt,name=source,proto3,enum=cargowatch.ingest.v1.Source" json:"source,omitempty"`
 	// The collector's configured interval between successful reports, in seconds.
-	ReportIntervalSeconds *int32 `protobuf:"varint,4,opt,name=report_interval_seconds,json=reportIntervalSeconds,proto3,oneof" json:"report_interval_seconds,omitempty"`
+	ReportIntervalSeconds int32 `protobuf:"varint,4,opt,name=report_interval_seconds,json=reportIntervalSeconds,proto3" json:"report_interval_seconds,omitempty"`
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -149,8 +149,8 @@ func (x *ReadyRequest) GetSource() Source {
 }
 
 func (x *ReadyRequest) GetReportIntervalSeconds() int32 {
-	if x != nil && x.ReportIntervalSeconds != nil {
-		return *x.ReportIntervalSeconds
+	if x != nil {
+		return x.ReportIntervalSeconds
 	}
 	return 0
 }
@@ -274,8 +274,8 @@ func (x *Receipt) GetDuplicate() bool {
 // and the authenticated certificate rather than from batch fields.
 type AcceptedBatch struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	ClusterId     string                 `protobuf:"bytes,2,opt,name=cluster_id,json=clusterId,proto3" json:"cluster_id,omitempty"`
-	Batch         *Batch                 `protobuf:"bytes,3,opt,name=batch,proto3" json:"batch,omitempty"`
+	ClusterId     string                 `protobuf:"bytes,1,opt,name=cluster_id,json=clusterId,proto3" json:"cluster_id,omitempty"`
+	Batch         *Batch                 `protobuf:"bytes,2,opt,name=batch,proto3" json:"batch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -328,24 +328,23 @@ var File_agent_proto_ingest_proto protoreflect.FileDescriptor
 
 const file_agent_proto_ingest_proto_rawDesc = "" +
 	"\n" +
-	"\x18agent/proto/ingest.proto\x12\x14cargowatch.ingest.v1\x1a\x1bgoogle/protobuf/empty.proto\"\xdf\x01\n" +
+	"\x18agent/proto/ingest.proto\x12\x14cargowatch.ingest.v1\x1a\x1bgoogle/protobuf/empty.proto\"\xbe\x01\n" +
 	"\fReadyRequest\x12#\n" +
 	"\ragent_version\x18\x01 \x01(\tR\fagentVersion\x12\x1b\n" +
 	"\tnode_name\x18\x02 \x01(\tR\bnodeName\x124\n" +
-	"\x06source\x18\x03 \x01(\x0e2\x1c.cargowatch.ingest.v1.SourceR\x06source\x12;\n" +
-	"\x17report_interval_seconds\x18\x04 \x01(\x05H\x00R\x15reportIntervalSeconds\x88\x01\x01B\x1a\n" +
-	"\x18_report_interval_seconds\"g\n" +
+	"\x06source\x18\x03 \x01(\x0e2\x1c.cargowatch.ingest.v1.SourceR\x06source\x126\n" +
+	"\x17report_interval_seconds\x18\x04 \x01(\x05R\x15reportIntervalSeconds\"g\n" +
 	"\x05Batch\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x124\n" +
 	"\x06source\x18\x02 \x01(\x0e2\x1c.cargowatch.ingest.v1.SourceR\x06source\x12\x18\n" +
 	"\apayload\x18\x03 \x01(\fR\apayload\"7\n" +
 	"\aReceipt\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
-	"\tduplicate\x18\x02 \x01(\bR\tduplicate\"x\n" +
+	"\tduplicate\x18\x02 \x01(\bR\tduplicate\"a\n" +
 	"\rAcceptedBatch\x12\x1d\n" +
 	"\n" +
-	"cluster_id\x18\x02 \x01(\tR\tclusterId\x121\n" +
-	"\x05batch\x18\x03 \x01(\v2\x1b.cargowatch.ingest.v1.BatchR\x05batchJ\x04\b\x01\x10\x02R\x0forganization_id*\xe2\x01\n" +
+	"cluster_id\x18\x01 \x01(\tR\tclusterId\x121\n" +
+	"\x05batch\x18\x02 \x01(\v2\x1b.cargowatch.ingest.v1.BatchR\x05batch*\xe2\x01\n" +
 	"\x06Source\x12\x16\n" +
 	"\x12SOURCE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17SOURCE_KUBERNETES_AUDIT\x10\x01\x12\x13\n" +
@@ -400,7 +399,6 @@ func file_agent_proto_ingest_proto_init() {
 	if File_agent_proto_ingest_proto != nil {
 		return
 	}
-	file_agent_proto_ingest_proto_msgTypes[0].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

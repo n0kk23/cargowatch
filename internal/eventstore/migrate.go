@@ -31,8 +31,7 @@ func Migrate(ctx context.Context, config Config) error {
 	if err != nil {
 		return fmt.Errorf("migrate ClickHouse: %w", secret.RedactError(err))
 	}
-	// The old migration history shares version numbers with the new baseline.
-	// Verify the registry tables before reporting success.
+	// Migration version numbers alone do not verify that registry tables exist.
 	if err := db.CheckRegistry(ctx); err != nil {
 		return fmt.Errorf("verify registry schema (use a fresh ClickHouse database for the new baseline): %w", secret.RedactError(err))
 	}

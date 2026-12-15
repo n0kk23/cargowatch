@@ -24,19 +24,34 @@ type AlertStore interface {
 	InsertAlerts(context.Context, []Alert) error
 }
 
+type FailureStage string
+
+const (
+	Evaluation  FailureStage = "evaluation"
+	AlertWrite  FailureStage = "alert_write"
+	Correlation FailureStage = "correlation"
+)
+
+type Observer interface {
+	AlertsStored(context.Context, []Alert)
+	DetectionFailed(Source, FailureStage, int)
+}
+
 type Service struct {
 	engine    *Engine
 	sequences SequenceMatcher
 	store     AlertStore
+	observer  Observer
 	timeout   time.Duration
 	logger    *zap.Logger
 }
 
-func NewService(engine *Engine, sequences SequenceMatcher, store AlertStore, timeout time.Duration, logger *zap.Logger) *Service {
+func NewService(engine *Engine, sequences SequenceMatcher, store AlertStore, timeout time.Duration, observer Observer, logger *zap.Logger) *Service {
 	return &Service{
 		engine:    engine,
 		sequences: sequences,
 		store:     store,
+		observer:  observer,
 		timeout:   cmp.Or(timeout, defaultBatchTimeout),
 		logger:    logger,
 	}
@@ -136,6 +151,7 @@ func collect[E audit.Event | process.Event | flow.Observation | podsecurity.Even
 		}
 	}
 	if failed > 0 {
+		s.recordFailure(source, Evaluation, failed)
 		s.logger.Warn(
 			"Detection skipped records after rule or event key errors",
 			zap.String("source", string(source)),
@@ -144,6 +160,7 @@ func collect[E audit.Event | process.Event | flow.Observation | podsecurity.Even
 		)
 	}
 	if err := ctx.Err(); err != nil {
+		s.recordFailure(source, Evaluation, 1)
 		s.logger.Warn(
 			"Detection interrupted",
 			zap.String("source", string(source)),
@@ -156,7 +173,7 @@ func collect[E audit.Event | process.Event | flow.Observation | podsecurity.Even
 		return nil
 	}
 
-	if err := s.store.InsertAlerts(ctx, alerts); err != nil {
+	if err := s.insertAlerts(ctx, source, alerts); err != nil {
 		err = secret.RedactError(err)
 		s.logger.Warn(
 			"Detection alerts could not be stored",
@@ -168,4 +185,21 @@ func collect[E audit.Event | process.Event | flow.Observation | podsecurity.Even
 		return fmt.Errorf("persist detection alerts: %w", err)
 	}
 	return nil
+}
+
+func (s *Service) insertAlerts(ctx context.Context, source Source, alerts []Alert) error {
+	if err := s.store.InsertAlerts(ctx, alerts); err != nil {
+		s.recordFailure(source, AlertWrite, 1)
+		return err
+	}
+	if s.observer != nil {
+		s.observer.AlertsStored(ctx, alerts)
+	}
+	return nil
+}
+
+func (s *Service) recordFailure(source Source, stage FailureStage, count int) {
+	if s.observer != nil {
+		s.observer.DetectionFailed(source, stage, count)
+	}
 }

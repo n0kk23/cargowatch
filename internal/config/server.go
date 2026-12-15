@@ -43,21 +43,25 @@ type Server struct {
 }
 
 type HTTP struct {
-	ReadyTimeout      time.Duration
-	ReadHeaderTimeout time.Duration
-	ReadTimeout       time.Duration
-	WriteTimeout      time.Duration
-	IdleTimeout       time.Duration
-	ShutdownTimeout   time.Duration
+	MetricsEnabled       bool
+	MetricsBrokerTimeout time.Duration
+	ReadyTimeout         time.Duration
+	ReadHeaderTimeout    time.Duration
+	ReadTimeout          time.Duration
+	WriteTimeout         time.Duration
+	IdleTimeout          time.Duration
+	ShutdownTimeout      time.Duration
 }
 
 type httpEnv struct {
-	ReadyTimeout      positiveDuration `env:"CARGOWATCH_READINESS_TIMEOUT" envDefault:"2s"`
-	ReadHeaderTimeout positiveDuration `env:"CARGOWATCH_HTTP_READ_HEADER_TIMEOUT" envDefault:"5s"`
-	ReadTimeout       positiveDuration `env:"CARGOWATCH_HTTP_READ_TIMEOUT" envDefault:"10s"`
-	WriteTimeout      positiveDuration `env:"CARGOWATCH_HTTP_WRITE_TIMEOUT" envDefault:"15s"`
-	IdleTimeout       positiveDuration `env:"CARGOWATCH_HTTP_IDLE_TIMEOUT" envDefault:"30s"`
-	ShutdownTimeout   positiveDuration `env:"CARGOWATCH_HTTP_SHUTDOWN_TIMEOUT" envDefault:"10s"`
+	MetricsEnabled       bool             `env:"CARGOWATCH_METRICS_ENABLED"`
+	MetricsBrokerTimeout positiveDuration `env:"CARGOWATCH_METRICS_BROKER_TIMEOUT" envDefault:"1s"`
+	ReadyTimeout         positiveDuration `env:"CARGOWATCH_READINESS_TIMEOUT" envDefault:"2s"`
+	ReadHeaderTimeout    positiveDuration `env:"CARGOWATCH_HTTP_READ_HEADER_TIMEOUT" envDefault:"5s"`
+	ReadTimeout          positiveDuration `env:"CARGOWATCH_HTTP_READ_TIMEOUT" envDefault:"10s"`
+	WriteTimeout         positiveDuration `env:"CARGOWATCH_HTTP_WRITE_TIMEOUT" envDefault:"15s"`
+	IdleTimeout          positiveDuration `env:"CARGOWATCH_HTTP_IDLE_TIMEOUT" envDefault:"30s"`
+	ShutdownTimeout      positiveDuration `env:"CARGOWATCH_HTTP_SHUTDOWN_TIMEOUT" envDefault:"10s"`
 }
 
 type serverEnv struct {
@@ -167,12 +171,14 @@ func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 		RegistryTimeout:     cmp.Or(time.Duration(settings.RegistryTimeout), clusterservice.DefaultTimeout),
 		IngestAcceptTimeout: cmp.Or(time.Duration(settings.IngestAcceptTimeout), ingestservice.DefaultAcceptTimeout),
 		HTTP: HTTP{
-			ReadyTimeout:      time.Duration(settings.HTTP.ReadyTimeout),
-			ReadHeaderTimeout: time.Duration(settings.HTTP.ReadHeaderTimeout),
-			ReadTimeout:       time.Duration(settings.HTTP.ReadTimeout),
-			WriteTimeout:      time.Duration(settings.HTTP.WriteTimeout),
-			IdleTimeout:       time.Duration(settings.HTTP.IdleTimeout),
-			ShutdownTimeout:   time.Duration(settings.HTTP.ShutdownTimeout),
+			MetricsEnabled:       settings.HTTP.MetricsEnabled,
+			MetricsBrokerTimeout: time.Duration(settings.HTTP.MetricsBrokerTimeout),
+			ReadyTimeout:         time.Duration(settings.HTTP.ReadyTimeout),
+			ReadHeaderTimeout:    time.Duration(settings.HTTP.ReadHeaderTimeout),
+			ReadTimeout:          time.Duration(settings.HTTP.ReadTimeout),
+			WriteTimeout:         time.Duration(settings.HTTP.WriteTimeout),
+			IdleTimeout:          time.Duration(settings.HTTP.IdleTimeout),
+			ShutdownTimeout:      time.Duration(settings.HTTP.ShutdownTimeout),
 		},
 		DetectionTimeout:      time.Duration(settings.DetectionTimeout),
 		DetectionRulesFile:    settings.DetectionRulesFile,

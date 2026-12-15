@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS ingest_agent_sources
     agent_version String,
     first_reported_us Int64,
     reported_us Int64,
-    report_interval_seconds Nullable(Int32)
+    report_interval_seconds Int32
 )
 ENGINE = ReplacingMergeTree
 ORDER BY (cluster_id, agent_id, node_name, source);

@@ -37,16 +37,14 @@ type agentSourceResponse struct {
 	Source                ingestservice.Source `json:"source"`
 	AgentVersion          string               `json:"agentVersion"`
 	ReportedAt            time.Time            `json:"reportedAt"`
-	ReportIntervalSeconds *int32               `json:"reportIntervalSeconds"`
-	ReportStale           *bool                `json:"reportStale"`
+	ReportIntervalSeconds int32                `json:"reportIntervalSeconds"`
+	ReportStale           bool                 `json:"reportStale"`
 }
 
 type sourceProgressResponse struct {
 	Source               ingestservice.Source `json:"source"`
 	LastProcessedBatchAt time.Time            `json:"lastProcessedBatchAt"`
 }
-
-const defaultReportStaleIntervals = 2
 
 func responseFromCluster(registered cluster.Cluster, now time.Time, staleIntervals int32) clusterResponse {
 	name := registered.Name
@@ -55,12 +53,6 @@ func responseFromCluster(registered cluster.Cluster, now time.Time, staleInterva
 	}
 	sources := make([]agentSourceResponse, 0, len(registered.AgentSources))
 	for _, source := range registered.AgentSources {
-		var stale *bool
-		if source.ReportIntervalSeconds != nil {
-			seconds := int64(*source.ReportIntervalSeconds) * int64(staleIntervals)
-			deadline := time.Unix(source.ReportedAt.Unix()+seconds, int64(source.ReportedAt.Nanosecond()))
-			stale = new(!now.Before(deadline))
-		}
 		sources = append(sources, agentSourceResponse{
 			AgentID:               source.AgentID,
 			NodeName:              source.NodeName,
@@ -68,7 +60,7 @@ func responseFromCluster(registered cluster.Cluster, now time.Time, staleInterva
 			AgentVersion:          source.AgentVersion,
 			ReportedAt:            source.ReportedAt,
 			ReportIntervalSeconds: source.ReportIntervalSeconds,
-			ReportStale:           stale,
+			ReportStale:           source.ReportStale(now, staleIntervals),
 		})
 	}
 	progress := make([]sourceProgressResponse, 0, len(registered.SourceProgress))

@@ -64,7 +64,7 @@ fn batch_id(deployment_uid: &str, previous_generation: i64, generation: i64) -> 
     let mut hash = Sha1::new();
     let mut number = itoa::Buffer::new();
 
-    // Hash the UUID namespace followed by the existing UID/previous/generation key.
+    // The key is the deployment UID and the two generation numbers, separated by slashes.
     hash.update(DEPLOYMENT_BATCH_NAMESPACE.as_bytes());
     hash.update(deployment_uid.as_bytes());
     hash.update(b"/");
@@ -85,7 +85,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_batch_preserves_the_previous_uuid_v5_key() -> Result<(), PrepareError> {
+    fn test_batch_id_uses_the_deployment_uid_and_generations() -> Result<(), PrepareError> {
         for (uid, previous, current, key) in [
             ("deployment-uid", 2, 3, "deployment-uid/2/3"),
             (

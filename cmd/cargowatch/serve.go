@@ -35,6 +35,7 @@ import (
 	"cargowatch/internal/httpapi"
 	"cargowatch/internal/ingest"
 	ingestservice "cargowatch/internal/ingest/service"
+	"cargowatch/internal/telemetry"
 )
 
 func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
@@ -112,21 +113,41 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		api.CheckAccounts = accounts.Check
 	}
 
-	broker, err := openBroker(ctx, settings.Broker, db, logger)
+	var metrics *telemetry.Metrics
+	var deliveryObserver ingestservice.DeliveryObserver
+	var eventObserver ingest.EventWriteObserver
+	var detectionObserver detection.Observer
+	if settings.HTTP.MetricsEnabled {
+		metrics = telemetry.New(string(settings.Broker.Type))
+		deliveryObserver, eventObserver, detectionObserver = metrics, metrics, metrics
+	}
+
+	broker, err := openBroker(ctx, settings.Broker, db, deliveryObserver, logger)
 	if err != nil {
 		return err
 	}
 	defer broker.close()
 	api.CheckBroker = broker.check
 
-	transport, err := ingest.Open(ctx, settings.GRPC, ingestservice.New(db, broker.publisher, settings.IngestAcceptTimeout), db, logger)
+	var acceptor ingest.BatchAcceptor = ingestservice.New(db, broker.publisher, settings.IngestAcceptTimeout)
+	if metrics != nil {
+		metrics.RegisterAgentHealth(clusters.ListClusters, settings.ReportStaleIntervals)
+		api.Metrics = metrics.Handler(broker.consumer.Lag, settings.HTTP.MetricsBrokerTimeout)
+		api.MeasureRequests = metrics.MeasureHTTP
+		acceptor = metrics.MeasureAcceptance(acceptor)
+	}
+	transport, err := ingest.Open(ctx, settings.GRPC, acceptor, db, logger)
 	if err != nil {
 		return err
 	}
 
-	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db), db, settings.DetectionTimeout, logger)
-	processor := ingest.NewProcessor(audit, auditReader, deployments, processes, flows, images, podSecurity, detector, logger)
-	process := ingest.TrackProgress(processor.Process, db, settings.IngestProgressTimeout, logger)
+	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db), db, settings.DetectionTimeout, detectionObserver, logger)
+	processor := ingest.NewProcessor(audit, auditReader, deployments, processes, flows, images, podSecurity, detector, eventObserver, logger)
+	process := processor.Process
+	if metrics != nil {
+		process = metrics.MeasureProcessing(process)
+	}
+	process = ingest.TrackProgress(process, db, settings.IngestProgressTimeout, logger)
 	group, groupCtx := errgroup.WithContext(ctx)
 	logger.Info("Starting CargoWatch gRPC ingest", zap.String("address", settings.GRPC.Address))
 	group.Go(func() error { return transport.Run(groupCtx) })

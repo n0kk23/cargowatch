@@ -103,24 +103,21 @@ func TestStreamDelivery(t *testing.T) {
 	}
 
 	readyClient := ingestClient(t, replicaB, roots, firstCert)
+	const reportIntervalSeconds int32 = 300
 	report := &ingestv1.ReadyRequest{
-		AgentVersion: "0.1.0",
-		NodeName:     "worker-01",
-		Source:       ingestv1.Source_SOURCE_TETRAGON,
+		AgentVersion:          "0.1.0",
+		NodeName:              "worker-01",
+		Source:                ingestv1.Source_SOURCE_TETRAGON,
+		ReportIntervalSeconds: reportIntervalSeconds,
 	}
 	if _, err := readyClient.Ready(ctx, report); err != nil {
 		t.Fatalf("Ready with registered certificate: %v", err)
 	}
-	const reportIntervalSeconds int32 = 300
-	report.ReportIntervalSeconds = new(reportIntervalSeconds)
-	if _, err := readyClient.Ready(ctx, report); err != nil {
-		t.Fatalf("Ready with a report interval: %v", err)
-	}
-	report.ReportIntervalSeconds = new(int32)
+	report.ReportIntervalSeconds = 0
 	if _, err := readyClient.Ready(ctx, report); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("Ready with a zero report interval: %v", err)
 	}
-	report.ReportIntervalSeconds = new(reportIntervalSeconds)
+	report.ReportIntervalSeconds = reportIntervalSeconds
 	if _, err := readyClient.Ready(ctx, &ingestv1.ReadyRequest{}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("Ready without a source or version: %v", err)
 	}

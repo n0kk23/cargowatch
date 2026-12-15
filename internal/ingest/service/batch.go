@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"time"
 	"uuid"
 
 	"cargowatch/internal/event"
@@ -37,8 +38,14 @@ type Batch struct {
 }
 
 type AcceptedBatch struct {
-	ClusterID uuid.UUID
-	Batch     Batch
+	ClusterID   uuid.UUID
+	Batch       Batch
+	PublishedAt time.Time // Set by the consumer from broker metadata.
+}
+
+type DeliveryObserver interface {
+	Retry()
+	Quarantined()
 }
 
 func (b Batch) Validate() error {

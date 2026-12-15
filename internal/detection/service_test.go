@@ -35,7 +35,7 @@ func TestProcessDetectionRetriesSequenceFailure(t *testing.T) {
 			return errors.New(privateDetail)
 		}
 		return nil
-	}), 0, zap.NewNop())
+	}), 0, nil, zap.NewNop())
 
 	records := []process.Event{{Type: process.Exec, Namespace: "default", Pod: "pod-a"}}
 	for _, failure := range []string{"sequence lookup", "alert write"} {

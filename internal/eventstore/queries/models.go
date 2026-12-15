@@ -4,10 +4,6 @@
 
 package queries
 
-import (
-	"database/sql"
-)
-
 type IngestAgentSource struct {
 	ClusterID             string
 	AgentID               string
@@ -16,7 +12,7 @@ type IngestAgentSource struct {
 	AgentVersion          string
 	FirstReportedUs       int64
 	ReportedUs            int64
-	ReportIntervalSeconds sql.NullInt32
+	ReportIntervalSeconds int32
 }
 
 type IngestSourceProgress struct {

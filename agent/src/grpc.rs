@@ -135,7 +135,7 @@ impl GrpcPublisher {
             agent_version: env!("CARGO_PKG_VERSION").to_owned(),
             node_name,
             source: proto::Source::from(source).into(),
-            report_interval_seconds: Some(report_interval_seconds),
+            report_interval_seconds,
         };
         let report_interval =
             Duration::from_secs(u64::from(report_interval_seconds.unsigned_abs()));

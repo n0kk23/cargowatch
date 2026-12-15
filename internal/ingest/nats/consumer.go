@@ -34,9 +34,9 @@ const (
 )
 
 type Consumer struct {
+	observer       service.DeliveryObserver
 	resources      resources
 	client         jetstream.JetStream
-	stream         jetstream.Stream
 	consumer       jetstream.Consumer
 	requestTimeout time.Duration
 	retryDelay     time.Duration
@@ -68,9 +68,9 @@ func (p *Broker) OpenConsumer(ctx context.Context) (*Consumer, error) {
 	}
 
 	return &Consumer{
+		observer:       p.observer,
 		resources:      p.resources,
 		client:         p.client,
-		stream:         stream,
 		consumer:       consumer,
 		requestTimeout: p.requestTimeout,
 		retryDelay:     p.retryDelay,
@@ -119,6 +119,14 @@ func (c *Consumer) Check(ctx context.Context) error {
 	return err
 }
 
+func (c *Consumer) Lag(ctx context.Context) (float64, error) {
+	info, err := c.consumer.Info(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return float64(info.NumPending) + float64(info.NumAckPending), nil
+}
+
 func (c *Consumer) Run(ctx context.Context, process func(context.Context, service.AcceptedBatch) error, logger *zap.Logger) error {
 	messages, err := c.consumer.Messages(jetstream.PullMaxMessages(pullBufferMessages), jetstream.WithMessagesErrOnMissingHeartbeat(false))
 	if err != nil {
@@ -143,6 +151,8 @@ func (c *Consumer) Run(ctx context.Context, process func(context.Context, servic
 			logger.Warn("Telemetry processing will be retried", zap.Error(secret.RedactError(err)))
 			if err := msg.NakWithDelay(c.retryDelay); err != nil {
 				logger.Warn("Telemetry retry signal failed", zap.Error(secret.RedactError(err)))
+			} else if c.observer != nil {
+				c.observer.Retry()
 			}
 		}
 	}
@@ -160,10 +170,14 @@ func (c *Consumer) process(ctx context.Context, msg jetstream.Msg, process func(
 		reason = "invalidEnvelope"
 	} else if accepted, err := wire.DecodeAcceptedBatch(&batch); err != nil {
 		reason = "invalidBatch"
-	} else if err := process(ctx, accepted); errors.Is(err, event.ErrInvalidPayload) {
-		reason = "invalidBatch"
-	} else if err != nil {
-		return err
+	} else {
+		accepted.PublishedAt = meta.Timestamp
+		err := process(ctx, accepted)
+		if errors.Is(err, event.ErrInvalidPayload) {
+			reason = "invalidBatch"
+		} else if err != nil {
+			return err
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -175,17 +189,14 @@ func (c *Consumer) process(ctx context.Context, msg jetstream.Msg, process func(
 		if err := c.quarantine(ctx, msg, meta.Sequence.Stream, reason); err != nil {
 			return fmt.Errorf("quarantine telemetry: %w", err)
 		}
+		if c.observer != nil {
+			c.observer.Quarantined()
+		}
 		logger.Warn(
 			"Telemetry batch sent to quarantine",
 			zap.String("reason", reason),
 			zap.Uint64("streamSequence", meta.Sequence.Stream),
 		)
-	}
-	if c.stream.CachedInfo().Config.Retention == jetstream.LimitsPolicy {
-		// Acknowledgments alone do not free space in streams created before work queue retention.
-		if err := c.stream.DeleteMsg(ctx, meta.Sequence.Stream); err != nil && !errors.Is(err, jetstream.ErrMsgNotFound) {
-			return fmt.Errorf("remove processed telemetry: %w", err)
-		}
 	}
 	return msg.DoubleAck(ctx)
 }

@@ -19,7 +19,7 @@ message ReadyRequest {
   string node_name = 2;
   Source source = 3;
   // The collector's configured interval between successful reports, in seconds.
-  optional int32 report_interval_seconds = 4;
+  int32 report_interval_seconds = 4;
 }
 
 enum Source {
@@ -51,8 +51,6 @@ message Receipt {
 // Published only by the backend. Routing identifiers come from the registry
 // and the authenticated certificate rather than from batch fields.
 message AcceptedBatch {
-  reserved 1;
-  reserved "organization_id";
-  string cluster_id = 2;
-  Batch batch = 3;
+  string cluster_id = 1;
+  Batch batch = 2;
 }

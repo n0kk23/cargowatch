@@ -55,6 +55,10 @@ type Detector interface {
 	DetectPodSecurity(context.Context, podsecurity.Event) error
 }
 
+type EventWriteObserver interface {
+	EventsStored(service.AcceptedBatch)
+}
+
 type Processor struct {
 	audit       AuditIngester
 	auditReader kubernetes.Reader
@@ -64,10 +68,11 @@ type Processor struct {
 	images      ImageIngester
 	podSecurity PodSecurityIngester
 	detector    Detector
+	observer    EventWriteObserver
 	logger      *zap.Logger
 }
 
-func NewProcessor(audit AuditIngester, auditReader kubernetes.Reader, deployments DeploymentIngester, processes ProcessIngester, flows FlowIngester, images ImageIngester, podSecurity PodSecurityIngester, detector Detector, logger *zap.Logger) *Processor {
+func NewProcessor(audit AuditIngester, auditReader kubernetes.Reader, deployments DeploymentIngester, processes ProcessIngester, flows FlowIngester, images ImageIngester, podSecurity PodSecurityIngester, detector Detector, observer EventWriteObserver, logger *zap.Logger) *Processor {
 	return &Processor{
 		audit:       audit,
 		auditReader: auditReader,
@@ -77,11 +82,19 @@ func NewProcessor(audit AuditIngester, auditReader kubernetes.Reader, deployment
 		images:      images,
 		podSecurity: podSecurity,
 		detector:    detector,
+		observer:    observer,
 		logger:      logger,
 	}
 }
 
 func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch) error {
+	stored := func(err error) error {
+		if err == nil && p.observer != nil {
+			p.observer.EventsStored(accepted)
+		}
+		return err
+	}
+
 	payload := bytes.NewReader(accepted.Batch.Payload)
 	switch accepted.Batch.Source {
 	case service.Audit:
@@ -89,7 +102,7 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 		if err != nil {
 			return fmt.Errorf("%w: %w", event.ErrInvalidPayload, err)
 		}
-		if err := p.audit.Ingest(ctx, accepted.ClusterID, records); err != nil {
+		if err := stored(p.audit.Ingest(ctx, accepted.ClusterID, records)); err != nil {
 			return err
 		}
 		// Detection reads persisted events. On failure the broker retries the
@@ -103,7 +116,7 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 		if len(batch.Rejected) > 0 && len(batch.Records) == 0 {
 			return event.ErrInvalidPayload
 		}
-		if err := p.processes.Ingest(ctx, accepted.ClusterID, batch.Records); err != nil {
+		if err := stored(p.processes.Ingest(ctx, accepted.ClusterID, batch.Records)); err != nil {
 			return err
 		}
 		if err := p.detector.DetectProcess(ctx, accepted.ClusterID, batch.Records); err != nil {
@@ -125,7 +138,7 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 		if err != nil {
 			return err
 		}
-		if err := p.flows.Ingest(ctx, accepted.ClusterID, records); err != nil {
+		if err := stored(p.flows.Ingest(ctx, accepted.ClusterID, records)); err != nil {
 			return err
 		}
 		return p.detector.DetectFlow(ctx, accepted.ClusterID, records)
@@ -140,7 +153,7 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 		if err := decoder.Decode(&trailing); err != io.EOF {
 			return event.ErrInvalidPayload
 		}
-		return p.deployments.Ingest(ctx, accepted.ClusterID, change)
+		return stored(p.deployments.Ingest(ctx, accepted.ClusterID, change))
 	case service.ImageObservation:
 		snapshot, err := observation.Read(payload)
 		if err != nil {
@@ -150,20 +163,20 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 		if err != nil {
 			return event.ErrInvalidPayload
 		}
-		return p.images.Ingest(ctx, accepted.ClusterID, records)
+		return stored(p.images.Ingest(ctx, accepted.ClusterID, records))
 	case service.PodSecurity:
-		var observation podsecurity.Observation
+		var security podsecurity.Observation
 		decoder := json.NewDecoder(payload)
 		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&observation); err != nil {
+		if err := decoder.Decode(&security); err != nil {
 			return event.ErrInvalidPayload
 		}
 		var trailing json.RawMessage
 		if err := decoder.Decode(&trailing); err != io.EOF {
 			return event.ErrInvalidPayload
 		}
-		record := podsecurity.Event{ID: uuid.UUID(accepted.Batch.ID), ClusterID: accepted.ClusterID, Observation: observation}
-		if err := p.podSecurity.Ingest(ctx, record); err != nil {
+		record := podsecurity.Event{ID: uuid.UUID(accepted.Batch.ID), ClusterID: accepted.ClusterID, Observation: security}
+		if err := stored(p.podSecurity.Ingest(ctx, record)); err != nil {
 			return err
 		}
 		return p.detector.DetectPodSecurity(ctx, record)
