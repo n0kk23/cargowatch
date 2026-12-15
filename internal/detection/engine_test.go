@@ -1,6 +1,7 @@
 package detection_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -9,13 +10,142 @@ import (
 	"testing"
 	"time"
 
+	rbacv1 "k8s.io/api/rbac/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
+	"sigs.k8s.io/randfill"
 
 	"cargowatch/internal/detection"
 	"cargowatch/internal/event/audit"
+	"cargowatch/internal/event/audit/kubernetes"
 	"cargowatch/internal/event/podsecurity"
 	"cargowatch/internal/event/process"
+	"cargowatch/internal/testpayload"
 )
+
+func TestAuditPrivilegeRules(t *testing.T) {
+	engine, err := detection.LoadRules("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const (
+		namespace  = "production"
+		bindingURI = "/apis/rbac.authorization.k8s.io/v1/namespaces/production/rolebindings/demo"
+	)
+	at := time.Date(2026, time.December, 15, 10, 0, 0, 0, time.UTC)
+	filler := randfill.NewWithSeed(1)
+	event := testpayload.NewAuditEvent(filler, "binding", at, at)
+	event.RequestURI = bindingURI
+	event.Verb = "patch"
+	event.ObjectRef = &auditv1.ObjectReference{
+		APIGroup:  rbacv1.GroupName,
+		Resource:  "rolebindings",
+		Namespace: namespace,
+		Name:      "demo",
+	}
+	binding := rbacv1.RoleBinding{
+		TypeMeta: metav1.TypeMeta{APIVersion: rbacv1.SchemeGroupVersion.String(), Kind: "RoleBinding"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        event.ObjectRef.Name,
+			Namespace:   namespace,
+			Annotations: map[string]string{"example.com/private": "discard-me"},
+		},
+		RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "cluster-admin"},
+		Subjects: []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: "User", Name: "alice"}},
+	}
+	ordinaryBinding := binding.DeepCopy()
+	ordinaryBinding.RoleRef.Name = "view"
+	clusterBinding := &rbacv1.ClusterRoleBinding{
+		TypeMeta:   metav1.TypeMeta{APIVersion: rbacv1.SchemeGroupVersion.String(), Kind: "ClusterRoleBinding"},
+		ObjectMeta: metav1.ObjectMeta{Name: event.ObjectRef.Name},
+		RoleRef:    binding.RoleRef,
+		Subjects:   binding.Subjects,
+	}
+
+	for _, test := range []struct {
+		name     string
+		status   int
+		decision audit.AuthorizationDecision
+		response runtime.Object
+		dryRun   bool
+		wantRule string
+	}{
+		{name: "authorization denied",
+			status:   http.StatusForbidden,
+			decision: audit.AuthorizationForbid,
+			wantRule: detection.DeniedAuthorizationRule,
+		},
+		{name: "forbidden after authorization", status: http.StatusForbidden, decision: audit.AuthorizationAllow},
+		{name: "namespaced admin binding",
+			status:   http.StatusOK,
+			response: &binding,
+			wantRule: detection.ClusterAdminBindingRule,
+		},
+		{name: "cluster admin binding",
+			status:   http.StatusCreated,
+			response: clusterBinding,
+			wantRule: detection.ClusterAdminBindingRule,
+		},
+		{name: "ordinary binding", status: http.StatusOK, response: ordinaryBinding},
+		{name: "dry run",
+			status:   http.StatusOK,
+			response: &binding,
+			dryRun:   true,
+		},
+		{name: "response missing", status: http.StatusOK},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			source := event.DeepCopy()
+			source.ResponseStatus = &metav1.Status{Code: int32(test.status)}
+			source.Annotations = map[string]string{"authorization.k8s.io/decision": string(test.decision)}
+			if test.response != nil {
+				source.Level = auditv1.LevelRequestResponse
+				raw, err := json.Marshal(test.response)
+				if err != nil {
+					t.Fatal(err)
+				}
+				source.ResponseObject = &runtime.Unknown{Raw: raw}
+			}
+			if test.response == clusterBinding {
+				source.Verb = "create"
+				source.ObjectRef.Resource = "clusterrolebindings"
+				source.ObjectRef.Namespace = ""
+				source.RequestURI = "/apis/rbac.authorization.k8s.io/v1/clusterrolebindings"
+			}
+			if test.dryRun {
+				source.RequestURI += "?dryRun=" + metav1.DryRunAll
+			}
+			records, err := (kubernetes.Reader{}).Read(strings.NewReader(testpayload.Audit(t, *source)))
+			if err != nil || len(records) != 1 {
+				t.Fatalf("Read() = %v, %v, want one event", records, err)
+			}
+
+			record := records[0]
+			var want []detection.Match[audit.Key]
+			if test.wantRule != "" {
+				want = []detection.Match[audit.Key]{{RuleID: test.wantRule, EventKey: record.CursorKey()}}
+			}
+			matches, err := engine.MatchAudit(record)
+			if err != nil || !slices.Equal(matches, want) {
+				t.Fatalf("MatchAudit() = %v, %v, want %v", matches, err, want)
+			}
+			if test.dryRun && record.RBACBinding != nil {
+				t.Fatal("dry run retained binding")
+			}
+			if test.wantRule == detection.ClusterAdminBindingRule {
+				details := record.RBACBinding
+				if details == nil || details.RoleRef != binding.RoleRef || !slices.Equal(details.Subjects, binding.Subjects) {
+					t.Fatalf("unexpected RBAC binding: %+v", details)
+				}
+				raw, err := json.Marshal(record)
+				if err != nil || strings.Contains(string(raw), "discard-me") {
+					t.Fatalf("event serialization retained response metadata or failed: %v", err)
+				}
+			}
+		})
+	}
+}
 
 func TestPodSecurityRules(t *testing.T) {
 	engine, err := detection.LoadRules(filepath.Join("..", "..", "deploy", "pod-security-rules.yaml"))

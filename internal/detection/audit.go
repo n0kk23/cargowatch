@@ -2,6 +2,7 @@ package detection
 
 import (
 	"github.com/google/cel-go/cel"
+	rbacv1 "k8s.io/api/rbac/v1"
 
 	"cargowatch/internal/event/audit"
 )
@@ -22,6 +23,9 @@ func auditVariables() []cel.EnvOption {
 		cel.Variable("execContainer", cel.StringType),
 		cel.Variable("statusCode", cel.IntType),
 		cel.Variable("outcome", cel.StringType),
+		cel.Variable("authorizationDecision", cel.StringType),
+		cel.Variable("rbacRoleKind", cel.StringType),
+		cel.Variable("rbacRoleName", cel.StringType),
 	}
 }
 
@@ -34,22 +38,29 @@ func (e *Engine) MatchAudit(record audit.Event) ([]Match[audit.Key], error) {
 	if record.Target != nil {
 		target = *record.Target
 	}
+	var role rbacv1.RoleRef
+	if record.RBACBinding != nil {
+		role = record.RBACBinding.RoleRef
+	}
 
 	input, err := cel.NewActivation(map[string]any{
-		"clusterId":           record.ClusterID,
-		"stage":               string(record.Stage),
-		"actor":               record.Actor.Username,
-		"verb":                record.Verb,
-		"hasTarget":           record.Target != nil,
-		"apiGroup":            target.Group,
-		"resource":            target.Resource,
-		"subresource":         target.Subresource,
-		"kubernetesNamespace": target.Namespace,
-		"resourceName":        target.Name,
-		"resourceUid":         target.UID,
-		"execContainer":       record.ExecContainer,
-		"statusCode":          int64(record.StatusCode),
-		"outcome":             string(record.Outcome),
+		"clusterId":             record.ClusterID,
+		"stage":                 string(record.Stage),
+		"actor":                 record.Actor.Username,
+		"verb":                  record.Verb,
+		"hasTarget":             record.Target != nil,
+		"apiGroup":              target.Group,
+		"resource":              target.Resource,
+		"subresource":           target.Subresource,
+		"kubernetesNamespace":   target.Namespace,
+		"resourceName":          target.Name,
+		"resourceUid":           target.UID,
+		"execContainer":         record.ExecContainer,
+		"statusCode":            int64(record.StatusCode),
+		"outcome":               string(record.Outcome),
+		"authorizationDecision": string(record.AuthorizationDecision),
+		"rbacRoleKind":          role.Kind,
+		"rbacRoleName":          role.Name,
 	})
 	if err != nil {
 		return nil, err

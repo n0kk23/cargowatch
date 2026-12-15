@@ -13,6 +13,11 @@ import (
 	"cargowatch/internal/event/audit"
 )
 
+const (
+	authorizationDecisionAnnotation = "authorization.k8s.io/decision"
+	authorizationReasonAnnotation   = "authorization.k8s.io/reason"
+)
+
 func accessEvent(source auditv1.Event, captureExecCommand bool) audit.Event {
 	var impersonated *audit.Identity
 	if user := source.ImpersonatedUser; user != nil {
@@ -52,11 +57,12 @@ func accessEvent(source auditv1.Event, captureExecCommand bool) audit.Event {
 		Target:                target,
 		ExecContainer:         container,
 		ExecOptions:           options,
+		RBACBinding:           rbacBinding(source, code),
 		StatusCode:            code,
 		StatusReason:          statusReason,
 		Outcome:               outcome(source.Stage, code),
-		AuthorizationDecision: source.Annotations["authorization.k8s.io/decision"],
-		AuthorizationReason:   source.Annotations["authorization.k8s.io/reason"],
+		AuthorizationDecision: audit.AuthorizationDecision(source.Annotations[authorizationDecisionAnnotation]),
+		AuthorizationReason:   source.Annotations[authorizationReasonAnnotation],
 	}
 }
 

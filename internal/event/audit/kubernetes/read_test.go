@@ -37,8 +37,8 @@ func TestReadWebhookNormalizesOnlyAuditMetadata(t *testing.T) {
 	completed.ObjectRef = &auditv1.ObjectReference{Resource: "secrets", Namespace: "demo", Name: "example"}
 	completed.ResponseStatus = &metav1.Status{Code: http.StatusForbidden, Reason: metav1.StatusReasonForbidden, Message: "discard-me"}
 	completed.Annotations = map[string]string{
-		"authorization.k8s.io/decision": "forbid",
-		"authorization.k8s.io/reason":   "RBAC denied access",
+		authorizationDecisionAnnotation: string(audit.AuthorizationForbid),
+		authorizationReasonAnnotation:   "RBAC denied access",
 		"example.test/extra":            "discard-me",
 	}
 	completed.RequestURI = "/api/v1?token=discard-me"
@@ -60,7 +60,7 @@ func TestReadWebhookNormalizesOnlyAuditMetadata(t *testing.T) {
 		len(record.SourceIPs) != 1 || record.SourceIPs[0] != "192.0.2.7" ||
 		record.ClientHint != "kubectl" || record.StatusCode != http.StatusForbidden || record.Outcome != audit.OutcomeForbidden ||
 		record.Level != auditv1.LevelMetadata || record.StatusReason != metav1.StatusReasonForbidden ||
-		record.AuthorizationDecision != "forbid" || record.AuthorizationReason != "RBAC denied access" {
+		record.AuthorizationDecision != audit.AuthorizationForbid || record.AuthorizationReason != "RBAC denied access" {
 		t.Errorf("unexpected audit record: %+v", record)
 	}
 

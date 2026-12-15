@@ -5,4 +5,10 @@ kind: Policy
 omitStages:
   - RequestReceived
 rules:
+  - level: RequestResponse
+    verbs: ["create", "update", "patch"]
+    resources:
+      - group: rbac.authorization.k8s.io
+        resources: ["rolebindings", "clusterrolebindings"]
+    omitManagedFields: true
   - level: Metadata

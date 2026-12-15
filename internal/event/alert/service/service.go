@@ -83,6 +83,10 @@ func (s *Service) List(ctx context.Context, query alert.Query) (event.Page[alert
 			record.Title = "Kubernetes accepted a pod exec request"
 		case detection.PodExecProcessRule:
 			record.Title = "Container processes observed near a pod exec request"
+		case detection.DeniedAuthorizationRule:
+			record.Title = "Kubernetes denied API access"
+		case detection.ClusterAdminBindingRule:
+			record.Title = "Kubernetes wrote a binding to cluster-admin"
 		default:
 			record.Title = record.RuleID
 		}
@@ -112,7 +116,7 @@ func (s *Service) List(ctx context.Context, query alert.Query) (event.Page[alert
 		return page, nil
 	}
 
-	// Match the exact stored Audit stage. Both exec rules can reference the same record.
+	// Match the stored Audit stage because the decision can change across stages.
 	references, err := s.store.FindAuditEvents(ctx, query.ClusterID, keys)
 	if err != nil {
 		return event.Page[alert.Event, alert.Key]{}, err
