@@ -2,7 +2,7 @@
 // versions:
 // 	protoc-gen-go v1.36.12
 // 	protoc        v7.36.2
-// source: agent/proto/ingest.proto
+// source: internal/ingest/v1/ingest.proto
 
 package ingestv1
 
@@ -69,11 +69,11 @@ func (x Source) String() string {
 }
 
 func (Source) Descriptor() protoreflect.EnumDescriptor {
-	return file_agent_proto_ingest_proto_enumTypes[0].Descriptor()
+	return file_internal_ingest_v1_ingest_proto_enumTypes[0].Descriptor()
 }
 
 func (Source) Type() protoreflect.EnumType {
-	return &file_agent_proto_ingest_proto_enumTypes[0]
+	return &file_internal_ingest_v1_ingest_proto_enumTypes[0]
 }
 
 func (x Source) Number() protoreflect.EnumNumber {
@@ -82,7 +82,7 @@ func (x Source) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Source.Descriptor instead.
 func (Source) EnumDescriptor() ([]byte, []int) {
-	return file_agent_proto_ingest_proto_rawDescGZIP(), []int{0}
+	return file_internal_ingest_v1_ingest_proto_rawDescGZIP(), []int{0}
 }
 
 // Each collector process reports the single source it has initialized.
@@ -99,7 +99,7 @@ type ReadyRequest struct {
 
 func (x *ReadyRequest) Reset() {
 	*x = ReadyRequest{}
-	mi := &file_agent_proto_ingest_proto_msgTypes[0]
+	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -111,7 +111,7 @@ func (x *ReadyRequest) String() string {
 func (*ReadyRequest) ProtoMessage() {}
 
 func (x *ReadyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_ingest_proto_msgTypes[0]
+	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -124,7 +124,7 @@ func (x *ReadyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadyRequest.ProtoReflect.Descriptor instead.
 func (*ReadyRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_ingest_proto_rawDescGZIP(), []int{0}
+	return file_internal_ingest_v1_ingest_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *ReadyRequest) GetAgentVersion() string {
@@ -168,7 +168,7 @@ type Batch struct {
 
 func (x *Batch) Reset() {
 	*x = Batch{}
-	mi := &file_agent_proto_ingest_proto_msgTypes[1]
+	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -180,7 +180,7 @@ func (x *Batch) String() string {
 func (*Batch) ProtoMessage() {}
 
 func (x *Batch) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_ingest_proto_msgTypes[1]
+	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -193,7 +193,7 @@ func (x *Batch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Batch.ProtoReflect.Descriptor instead.
 func (*Batch) Descriptor() ([]byte, []int) {
-	return file_agent_proto_ingest_proto_rawDescGZIP(), []int{1}
+	return file_internal_ingest_v1_ingest_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *Batch) GetId() string {
@@ -228,7 +228,7 @@ type Receipt struct {
 
 func (x *Receipt) Reset() {
 	*x = Receipt{}
-	mi := &file_agent_proto_ingest_proto_msgTypes[2]
+	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -240,7 +240,7 @@ func (x *Receipt) String() string {
 func (*Receipt) ProtoMessage() {}
 
 func (x *Receipt) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_ingest_proto_msgTypes[2]
+	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -253,7 +253,7 @@ func (x *Receipt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Receipt.ProtoReflect.Descriptor instead.
 func (*Receipt) Descriptor() ([]byte, []int) {
-	return file_agent_proto_ingest_proto_rawDescGZIP(), []int{2}
+	return file_internal_ingest_v1_ingest_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *Receipt) GetId() string {
@@ -282,7 +282,7 @@ type AcceptedBatch struct {
 
 func (x *AcceptedBatch) Reset() {
 	*x = AcceptedBatch{}
-	mi := &file_agent_proto_ingest_proto_msgTypes[3]
+	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -294,7 +294,7 @@ func (x *AcceptedBatch) String() string {
 func (*AcceptedBatch) ProtoMessage() {}
 
 func (x *AcceptedBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_ingest_proto_msgTypes[3]
+	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -307,7 +307,7 @@ func (x *AcceptedBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptedBatch.ProtoReflect.Descriptor instead.
 func (*AcceptedBatch) Descriptor() ([]byte, []int) {
-	return file_agent_proto_ingest_proto_rawDescGZIP(), []int{3}
+	return file_internal_ingest_v1_ingest_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *AcceptedBatch) GetClusterId() string {
@@ -324,11 +324,11 @@ func (x *AcceptedBatch) GetBatch() *Batch {
 	return nil
 }
 
-var File_agent_proto_ingest_proto protoreflect.FileDescriptor
+var File_internal_ingest_v1_ingest_proto protoreflect.FileDescriptor
 
-const file_agent_proto_ingest_proto_rawDesc = "" +
+const file_internal_ingest_v1_ingest_proto_rawDesc = "" +
 	"\n" +
-	"\x18agent/proto/ingest.proto\x12\x14cargowatch.ingest.v1\x1a\x1bgoogle/protobuf/empty.proto\"\xbe\x01\n" +
+	"\x1finternal/ingest/v1/ingest.proto\x12\x14cargowatch.ingest.v1\x1a\x1bgoogle/protobuf/empty.proto\"\xbe\x01\n" +
 	"\fReadyRequest\x12#\n" +
 	"\ragent_version\x18\x01 \x01(\tR\fagentVersion\x12\x1b\n" +
 	"\tnode_name\x18\x02 \x01(\tR\bnodeName\x124\n" +
@@ -358,20 +358,20 @@ const file_agent_proto_ingest_proto_rawDesc = "" +
 	"\x06Stream\x12\x1b.cargowatch.ingest.v1.Batch\x1a\x1d.cargowatch.ingest.v1.Receipt(\x010\x01B(Z&cargowatch/internal/ingest/v1;ingestv1b\x06proto3"
 
 var (
-	file_agent_proto_ingest_proto_rawDescOnce sync.Once
-	file_agent_proto_ingest_proto_rawDescData []byte
+	file_internal_ingest_v1_ingest_proto_rawDescOnce sync.Once
+	file_internal_ingest_v1_ingest_proto_rawDescData []byte
 )
 
-func file_agent_proto_ingest_proto_rawDescGZIP() []byte {
-	file_agent_proto_ingest_proto_rawDescOnce.Do(func() {
-		file_agent_proto_ingest_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_agent_proto_ingest_proto_rawDesc), len(file_agent_proto_ingest_proto_rawDesc)))
+func file_internal_ingest_v1_ingest_proto_rawDescGZIP() []byte {
+	file_internal_ingest_v1_ingest_proto_rawDescOnce.Do(func() {
+		file_internal_ingest_v1_ingest_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_internal_ingest_v1_ingest_proto_rawDesc), len(file_internal_ingest_v1_ingest_proto_rawDesc)))
 	})
-	return file_agent_proto_ingest_proto_rawDescData
+	return file_internal_ingest_v1_ingest_proto_rawDescData
 }
 
-var file_agent_proto_ingest_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_agent_proto_ingest_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
-var file_agent_proto_ingest_proto_goTypes = []any{
+var file_internal_ingest_v1_ingest_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_internal_ingest_v1_ingest_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_internal_ingest_v1_ingest_proto_goTypes = []any{
 	(Source)(0),           // 0: cargowatch.ingest.v1.Source
 	(*ReadyRequest)(nil),  // 1: cargowatch.ingest.v1.ReadyRequest
 	(*Batch)(nil),         // 2: cargowatch.ingest.v1.Batch
@@ -379,7 +379,7 @@ var file_agent_proto_ingest_proto_goTypes = []any{
 	(*AcceptedBatch)(nil), // 4: cargowatch.ingest.v1.AcceptedBatch
 	(*emptypb.Empty)(nil), // 5: google.protobuf.Empty
 }
-var file_agent_proto_ingest_proto_depIdxs = []int32{
+var file_internal_ingest_v1_ingest_proto_depIdxs = []int32{
 	0, // 0: cargowatch.ingest.v1.ReadyRequest.source:type_name -> cargowatch.ingest.v1.Source
 	0, // 1: cargowatch.ingest.v1.Batch.source:type_name -> cargowatch.ingest.v1.Source
 	2, // 2: cargowatch.ingest.v1.AcceptedBatch.batch:type_name -> cargowatch.ingest.v1.Batch
@@ -394,27 +394,27 @@ var file_agent_proto_ingest_proto_depIdxs = []int32{
 	0, // [0:3] is the sub-list for field type_name
 }
 
-func init() { file_agent_proto_ingest_proto_init() }
-func file_agent_proto_ingest_proto_init() {
-	if File_agent_proto_ingest_proto != nil {
+func init() { file_internal_ingest_v1_ingest_proto_init() }
+func file_internal_ingest_v1_ingest_proto_init() {
+	if File_internal_ingest_v1_ingest_proto != nil {
 		return
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
-			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_proto_ingest_proto_rawDesc), len(file_agent_proto_ingest_proto_rawDesc)),
+			RawDescriptor: unsafe.Slice(unsafe.StringData(file_internal_ingest_v1_ingest_proto_rawDesc), len(file_internal_ingest_v1_ingest_proto_rawDesc)),
 			NumEnums:      1,
 			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
-		GoTypes:           file_agent_proto_ingest_proto_goTypes,
-		DependencyIndexes: file_agent_proto_ingest_proto_depIdxs,
-		EnumInfos:         file_agent_proto_ingest_proto_enumTypes,
-		MessageInfos:      file_agent_proto_ingest_proto_msgTypes,
+		GoTypes:           file_internal_ingest_v1_ingest_proto_goTypes,
+		DependencyIndexes: file_internal_ingest_v1_ingest_proto_depIdxs,
+		EnumInfos:         file_internal_ingest_v1_ingest_proto_enumTypes,
+		MessageInfos:      file_internal_ingest_v1_ingest_proto_msgTypes,
 	}.Build()
-	File_agent_proto_ingest_proto = out.File
-	file_agent_proto_ingest_proto_goTypes = nil
-	file_agent_proto_ingest_proto_depIdxs = nil
+	File_internal_ingest_v1_ingest_proto = out.File
+	file_internal_ingest_v1_ingest_proto_goTypes = nil
+	file_internal_ingest_v1_ingest_proto_depIdxs = nil
 }

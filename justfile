@@ -7,7 +7,6 @@
 #   just race=false test
 #   just integration=true test
 #   just skip_golangci=true lint
-#   just agent_release=true agent-build
 #
 # Positional recipe arguments are described in each recipe's comment.
 
@@ -20,7 +19,6 @@ integration := env("CARGOWATCH_TEST_INTEGRATION", "false")
 test_count := env("CARGOWATCH_TEST_COUNT", "")
 test_timeout := env("CARGOWATCH_TEST_TIMEOUT", "")
 skip_golangci := env("CARGOWATCH_SKIP_GOLANGCI", "false")
-agent_release := env("CARGOWATCH_AGENT_RELEASE", "false")
 log_follow := env("CARGOWATCH_LOG_FOLLOW", "true")
 log_tail := env("CARGOWATCH_LOG_TAIL", "200")
 dev_pid_file := "bin/cargowatch-dev.pid"
@@ -163,12 +161,11 @@ build output="bin/cargowatch":
 generate:
     go generate ./...
 
-# Format Go and Rust sources.
+# Format Go sources.
 fmt:
     go fmt ./...
-    cargo fmt --manifest-path agent/Cargo.toml --all
 
-# Check Go and Rust formatting without changing files.
+# Check Go formatting without changing files.
 fmt-check:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -180,44 +177,16 @@ fmt-check:
         exit 1
     fi
 
-    cargo fmt --manifest-path agent/Cargo.toml --all --check
-
-# Run Go vet, golangci-lint and strict Clippy.
+# Run Go vet and golangci-lint.
 lint:
     go vet -tags=integration ./...
     {{ golangci }}
-    cargo clippy --manifest-path agent/Cargo.toml --all-targets --all-features -- -D warnings -D clippy::pedantic
 
 # Run formatting, linting and all tests. Use `just integration=true check` for integration tests.
 check: fmt-check lint
     just race={{ race }} integration={{ integration }} test
-    cargo test --manifest-path agent/Cargo.toml
-
-# Build the Rust agent.
-agent-build:
-    cargo build --manifest-path agent/Cargo.toml {{ if agent_release == "true" { "--release" } else { "" } }}
-
-# Run Rust agent tests. Args: [package] [test-target] [test-binary-args...]
-agent-test package="" target="" *args:
-    cargo test --manifest-path agent/Cargo.toml {{ if package != "" { "--package " + quote(package) } else { "" } }} {{ if target != "" { "--test " + quote(target) } else { "" } }} {{ if args != "" { "-- " + args } else { "" } }}
-
-# Run strict Clippy on every agent target and feature.
-agent-clippy:
-    cargo clippy --manifest-path agent/Cargo.toml --all-targets --all-features -- -D warnings -D clippy::pedantic
-
-# Format Rust agent sources.
-agent-fmt:
-    cargo fmt --manifest-path agent/Cargo.toml --all
-
-# Check Rust agent formatting without changing files.
-agent-fmt-check:
-    cargo fmt --manifest-path agent/Cargo.toml --all --check
 
 # Remove local build output and the Go test cache.
 clean:
     go clean -testcache
     rm -rf bin
-
-# Remove Rust build artifacts as well.
-clean-all: clean
-    cargo clean --manifest-path agent/Cargo.toml

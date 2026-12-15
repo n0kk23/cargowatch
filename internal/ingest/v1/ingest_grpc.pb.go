@@ -2,7 +2,7 @@
 // versions:
 // - protoc-gen-go-grpc v1.6.2
 // - protoc             v7.36.2
-// source: agent/proto/ingest.proto
+// source: internal/ingest/v1/ingest.proto
 
 package ingestv1
 
@@ -155,5 +155,5 @@ var Ingest_ServiceDesc = grpc.ServiceDesc{
 			ClientStreams: true,
 		},
 	},
-	Metadata: "agent/proto/ingest.proto",
+	Metadata: "internal/ingest/v1/ingest.proto",
 }
