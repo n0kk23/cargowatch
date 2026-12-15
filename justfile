@@ -34,12 +34,31 @@ dev listen="" *args:
     #!/usr/bin/env bash
     set -euo pipefail
 
+    if [[ -z "${CARGOWATCH_BROKER_TYPE:-}" ]]; then
+        if [[ ! -t 0 ]]; then
+            printf '%s\n' 'Set CARGOWATCH_BROKER_TYPE to nats or kafka (example: CARGOWATCH_BROKER_TYPE=nats just dev).' >&2
+            exit 1
+        fi
+        if ! IFS= read -r -p 'Choose a broker (nats or kafka): ' CARGOWATCH_BROKER_TYPE; then
+            printf '\n%s\n' 'Broker selection cancelled.' >&2
+            exit 1
+        fi
+    fi
+
     services=(clickhouse)
-    case "${CARGOWATCH_BROKER_TYPE:-}" in
+    case "$CARGOWATCH_BROKER_TYPE" in
         nats) services+=(broker) ;;
-        kafka) services+=(kafka) ;;
-        *) printf '%s\n' 'Choose a broker: set CARGOWATCH_BROKER_TYPE to nats or kafka' >&2; exit 1 ;;
+        kafka)
+            services+=(kafka)
+            # The bundled .env URL is for NATS. Use the Compose listener for local Kafka.
+            case "${CARGOWATCH_BROKER_URL:-}" in
+                ''|nats://*) export CARGOWATCH_BROKER_URL=kafka://localhost:9092 ;;
+            esac
+            ;;
+        *) printf '%s\n' 'Invalid broker type. Choose nats or kafka.' >&2; exit 1 ;;
     esac
+    export CARGOWATCH_BROKER_TYPE
+
     case "${CARGOWATCH_AUTH_ENABLED:-true}" in
         true) services+=(keycloak) ;;
         false) ;;
