@@ -24,6 +24,8 @@ type ClickHouse struct {
 	// state from a preceding read, since MergeTree provides no row-level CAS.
 	registryWrites *semaphore.Weighted
 	kafkaInFlight  sync.Map
+	stateVersions  *semaphore.Weighted
+	stateVersion   uint64
 }
 
 // Config holds driver options prepared by ParseDSN. The options can contain credentials.
@@ -53,7 +55,12 @@ func ParseDSN(dsn secret.Secret) (Config, error) {
 
 func Open(config Config) *ClickHouse {
 	conn := clickhouse.OpenDB(config.options)
-	return &ClickHouse{conn: conn, queries: queries.New(conn), registryWrites: semaphore.NewWeighted(1)}
+	return &ClickHouse{
+		conn:           conn,
+		queries:        queries.New(conn),
+		registryWrites: semaphore.NewWeighted(1),
+		stateVersions:  semaphore.NewWeighted(1),
+	}
 }
 
 func (db *ClickHouse) Close() error {

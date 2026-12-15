@@ -23,15 +23,16 @@ WHERE issuer = sqlc.arg(issuer) AND active
 ORDER BY group_name, role, cluster_id, namespace;
 
 -- name: WriteRoleBinding :exec
-INSERT INTO role_bindings (issuer, group_name, role, cluster_id, namespace, active) VALUES (?, ?, ?, ?, ?, ?);
+INSERT INTO role_bindings (issuer, group_name, role, cluster_id, namespace, active, version) VALUES (?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListRolePermissions :many
 SELECT role, permissions FROM role_permissions FINAL ORDER BY role;
 
 -- name: ReplaceRolePermissions :exec
-INSERT INTO role_permissions (role, permissions) VALUES (?, ?);
+INSERT INTO role_permissions (role, permissions, version) VALUES (?, ?, ?);
 
 -- name: CheckAccounts :exec
-SELECT user_sessions.groups, role_bindings.namespace, role_permissions.permissions
+SELECT user_sessions.groups, user_sessions.version, role_bindings.namespace, role_bindings.version,
+       role_permissions.permissions, role_permissions.version
 FROM user_sessions CROSS JOIN role_bindings CROSS JOIN role_permissions
 LIMIT 0;

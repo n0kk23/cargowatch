@@ -41,7 +41,17 @@ func (db *ClickHouse) RegisterAgent(ctx context.Context, agentID ingestservice.A
 		return err
 	}
 
-	return db.queries.WriteAgent(ctx, queries.WriteAgentParams{AgentID: agent, ClusterID: clusterID.String(), IsEnabled: true})
+	version, err := db.reserveStateVersions(ctx, 1)
+	if err != nil {
+		return err
+	}
+
+	return db.queries.WriteAgent(ctx, queries.WriteAgentParams{
+		AgentID:   agent,
+		ClusterID: clusterID.String(),
+		IsEnabled: true,
+		Version:   version,
+	})
 }
 
 func (db *ClickHouse) FindEnabledAgentCluster(ctx context.Context, agentID ingestservice.AgentID) (uuid.UUID, error) {
@@ -80,6 +90,11 @@ func (db *ClickHouse) RecordAgentReady(ctx context.Context, agentID ingestservic
 		return false, err
 	}
 
+	version, err := db.reserveStateVersions(ctx, 1)
+	if err != nil {
+		return false, err
+	}
+
 	err = db.queries.WriteReady(ctx, queries.WriteReadyParams{
 		ClusterID:             key.ClusterID,
 		AgentID:               key.AgentID,
@@ -89,6 +104,7 @@ func (db *ClickHouse) RecordAgentReady(ctx context.Context, agentID ingestservic
 		FirstReportedUs:       first,
 		ReportedUs:            now.UnixMicro(),
 		ReportIntervalSeconds: report.ReportIntervalSeconds,
+		Version:               version,
 	})
 	return err == nil, err
 }

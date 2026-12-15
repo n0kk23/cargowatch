@@ -5,7 +5,7 @@ WHERE cluster_id = sqlc.arg(cluster_id)
   AND has(splitByChar(',', CAST(sqlc.arg(digests) AS String)), alert_digest);
 
 -- name: WriteAlertStatus :exec
-INSERT INTO alert_statuses (cluster_id, alert_digest, status, changed_us, actor) VALUES (?, ?, ?, ?, ?);
+INSERT INTO alert_statuses (cluster_id, alert_digest, status, changed_us, actor, version) VALUES (?, ?, ?, ?, ?, ?);
 
 -- name: CheckAlertStatuses :exec
-SELECT status, changed_us, actor FROM alert_statuses LIMIT 0;
+SELECT status, changed_us, actor, version FROM alert_statuses LIMIT 0;

@@ -4,24 +4,8 @@
 
 package queries
 
-type IngestAgentSource struct {
-	ClusterID             string
-	AgentID               string
-	NodeName              string
-	Source                string
-	AgentVersion          string
-	FirstReportedUs       int64
-	ReportedUs            int64
-	ReportIntervalSeconds int32
-}
-
 type IngestSourceProgress struct {
 	ClusterID   string
 	Source      string
 	ProcessedUs int64
-}
-
-type RolePermission struct {
-	Role        string
-	Permissions string
 }

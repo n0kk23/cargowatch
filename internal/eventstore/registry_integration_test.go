@@ -77,6 +77,9 @@ func TestClickHouseClusterRegistry(t *testing.T) {
 	if err := eventstore.Migrate(ctx, database); err != nil {
 		t.Fatal(err)
 	}
+	if err := eventstore.Migrate(ctx, database); err != nil {
+		t.Fatal(err)
+	}
 	checkReady(http.StatusOK)
 
 	sqlDB, err := sql.Open("clickhouse", dsn)
@@ -317,7 +320,15 @@ func TestClickHouseClusterRegistry(t *testing.T) {
 
 	request(http.MethodPatch, firstClusterPath, `{"isEnabled":true,"version":2}`, http.StatusNoContent)
 	checkAgent(firstAgent, initialID)
-	if err := q.WriteAgent(ctx, queries.WriteAgentParams{AgentID: uuid.UUID(firstAgent).String(), ClusterID: initialID.String()}); err != nil {
+	version, err := q.LatestStateVersion(ctx)
+	if err != nil || version == nil {
+		t.Fatalf("read latest state version: %v", err)
+	}
+	if err := q.WriteAgent(ctx, queries.WriteAgentParams{
+		AgentID:   uuid.UUID(firstAgent).String(),
+		ClusterID: initialID.String(),
+		Version:   *version + 1,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.RegisterAgent(ctx, firstAgent, initialID); err != nil {
@@ -404,6 +415,9 @@ func TestClickHouseClusterRegistry(t *testing.T) {
 	if len(bindings) != 1 || bindings[0].ClusterID == nil || *bindings[0].ClusterID != initialID {
 		t.Fatalf("expected only the other cluster's role binding, got %+v", bindings)
 	}
+	t.Run("revocation survives stale inserts and merges", func(t *testing.T) {
+		checkRevocations(t, ctx, db, database, sqlDB, initialID)
+	})
 }
 
 type auditHistory struct {

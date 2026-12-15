@@ -100,15 +100,26 @@ FROM ingest_agent_sources FINAL
 ORDER BY cluster_id, agent_id, node_name, source;
 `
 
-func (q *Queries) ListReadyReports(ctx context.Context) ([]IngestAgentSource, error) {
+type ListReadyReportsRow struct {
+	ClusterID             string
+	AgentID               string
+	NodeName              string
+	Source                string
+	AgentVersion          string
+	FirstReportedUs       int64
+	ReportedUs            int64
+	ReportIntervalSeconds int32
+}
+
+func (q *Queries) ListReadyReports(ctx context.Context) ([]ListReadyReportsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listReadyReports)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []IngestAgentSource{}
+	items := []ListReadyReportsRow{}
 	for rows.Next() {
-		var i IngestAgentSource
+		var i ListReadyReportsRow
 		if err := rows.Scan(
 			&i.ClusterID,
 			&i.AgentID,
@@ -133,24 +144,30 @@ func (q *Queries) ListReadyReports(ctx context.Context) ([]IngestAgentSource, er
 }
 
 const writeAgent = `-- name: WriteAgent :exec
-INSERT INTO ingest_agents (agent_id, cluster_id, is_enabled) VALUES (?, ?, ?);
+INSERT INTO ingest_agents (agent_id, cluster_id, is_enabled, version) VALUES (?, ?, ?, ?);
 `
 
 type WriteAgentParams struct {
 	AgentID   string
 	ClusterID string
 	IsEnabled bool
+	Version   uint64
 }
 
 func (q *Queries) WriteAgent(ctx context.Context, arg WriteAgentParams) error {
-	_, err := q.db.ExecContext(ctx, writeAgent, arg.AgentID, arg.ClusterID, arg.IsEnabled)
+	_, err := q.db.ExecContext(ctx, writeAgent,
+		arg.AgentID,
+		arg.ClusterID,
+		arg.IsEnabled,
+		arg.Version,
+	)
 	return err
 }
 
 const writeReady = `-- name: WriteReady :exec
 INSERT INTO ingest_agent_sources
-    (cluster_id, agent_id, node_name, source, agent_version, first_reported_us, reported_us, report_interval_seconds)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+    (cluster_id, agent_id, node_name, source, agent_version, first_reported_us, reported_us, report_interval_seconds, version)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 `
 
 type WriteReadyParams struct {
@@ -162,6 +179,7 @@ type WriteReadyParams struct {
 	FirstReportedUs       int64
 	ReportedUs            int64
 	ReportIntervalSeconds int32
+	Version               uint64
 }
 
 func (q *Queries) WriteReady(ctx context.Context, arg WriteReadyParams) error {
@@ -174,6 +192,7 @@ func (q *Queries) WriteReady(ctx context.Context, arg WriteReadyParams) error {
 		arg.FirstReportedUs,
 		arg.ReportedUs,
 		arg.ReportIntervalSeconds,
+		arg.Version,
 	)
 	return err
 }

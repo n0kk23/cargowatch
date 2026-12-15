@@ -5,6 +5,8 @@ package eventstore_test
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -14,13 +16,103 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/ClickHouse/clickhouse-go/v2"
+
 	"cargowatch/internal/account"
 	accounthandler "cargowatch/internal/account/handler"
 	accountservice "cargowatch/internal/account/service"
 	"cargowatch/internal/eventstore"
+	"cargowatch/internal/eventstore/queries"
 	"cargowatch/internal/httpapi"
 	"cargowatch/internal/secret"
 )
+
+func checkRevocations(t *testing.T, ctx context.Context, db *eventstore.ClickHouse, config eventstore.Config, conn *sql.DB, clusterID uuid.UUID) {
+	t.Helper()
+
+	exec := func(query string) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("SYSTEM STOP MERGES user_sessions")
+	exec("SYSTEM STOP MERGES role_bindings")
+	// Keep deliberately repeated writes as separate parts even with deduplication enabled.
+	replayCtx := clickhouse.Context(ctx, clickhouse.WithSettings(clickhouse.Settings{"insert_deduplicate": 0}))
+
+	const issuer = "https://issuer.example/revocation"
+	const group = "/Revocation"
+	hash := sha256.Sum256([]byte("session-to-revoke"))
+	session := queries.StartUserSessionParams{
+		TokenHash: hex.EncodeToString(hash[:]),
+		UserID:    "00000000-0000-0000-0000-000000000301",
+		Issuer:    issuer,
+		Groups:    []string{group},
+		ExpiresUs: time.Date(2099, time.January, 1, 0, 0, 0, 0, time.UTC).UnixMicro(),
+	}
+	binding := account.RoleBinding{Group: group, Grant: account.Grant{Role: account.ClusterReader, ClusterID: &clusterID}}
+	q := queries.New(conn)
+	if err := q.StartUserSession(ctx, session); err != nil {
+		t.Fatal(err)
+	}
+	store := eventstore.NewAccountStore(db, issuer, "")
+	if err := store.GrantRole(ctx, issuer, binding); err != nil {
+		t.Fatal(err)
+	}
+	scope := account.Scope{ClusterID: clusterID}
+	if profile, err := store.FindProfile(ctx, hash); err != nil || !profile.Can(account.ReadEvents, scope) {
+		t.Fatalf("initial session grant: %+v, err=%v", profile.Grants, err)
+	}
+	grantVersion, err := q.LatestStateVersion(ctx)
+	if err != nil || grantVersion == nil {
+		t.Fatalf("read latest state version: %v", err)
+	}
+
+	// A reopened store must allocate versions above the previously persisted grant.
+	reopened := eventstore.Open(config)
+	defer func() { _ = reopened.Close() }()
+	store = eventstore.NewAccountStore(reopened, issuer, "")
+	if err := store.RevokeRole(ctx, issuer, binding); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.WriteRoleBinding(replayCtx, queries.WriteRoleBindingParams{
+		Issuer:    issuer,
+		GroupName: group,
+		Role:      string(binding.Role),
+		ClusterID: clusterID.String(),
+		Active:    true,
+		Version:   *grantVersion,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if profile, err := store.FindProfile(ctx, hash); err != nil || profile.Can(account.ReadEvents, scope) {
+		t.Fatalf("stale grant after revoke: %+v, err=%v", profile.Grants, err)
+	}
+
+	if err := store.EndSession(ctx, hash); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.StartUserSession(replayCtx, session); err != nil {
+		t.Fatal(err)
+	}
+	checkRevoked := func() {
+		t.Helper()
+		if _, err := store.FindProfile(ctx, hash); !errors.Is(err, account.ErrSessionNotFound) {
+			t.Fatalf("stale session after revoke: %v", err)
+		}
+		if bindings, err := store.ListRoleBindings(ctx, issuer); err != nil || len(bindings) != 0 {
+			t.Fatalf("stale role after revoke: %+v, err=%v", bindings, err)
+		}
+	}
+	checkRevoked()
+
+	exec("SYSTEM START MERGES user_sessions")
+	exec("SYSTEM START MERGES role_bindings")
+	exec("OPTIMIZE TABLE user_sessions FINAL")
+	exec("OPTIMIZE TABLE role_bindings FINAL")
+	checkRevoked()
+}
 
 func checkAccounts(t *testing.T, ctx context.Context, db *eventstore.ClickHouse, firstCluster, secondCluster uuid.UUID) {
 	t.Helper()

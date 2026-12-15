@@ -48,7 +48,7 @@ func (q *Queries) AlertExists(ctx context.Context, arg AlertExistsParams) (uint6
 
 const checkDetectionAlerts = `-- name: CheckDetectionAlerts :one
 SELECT count() AS row_count
-FROM (SELECT cluster_id, namespace, sequence FROM cargowatch_detection_alerts LIMIT 0);
+FROM (SELECT cluster_id, namespace, sequence, version FROM cargowatch_detection_alerts LIMIT 0);
 `
 
 func (q *Queries) CheckDetectionAlerts(ctx context.Context) (uint64, error) {

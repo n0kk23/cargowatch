@@ -10,7 +10,7 @@ import (
 )
 
 const checkAlertStatuses = `-- name: CheckAlertStatuses :exec
-SELECT status, changed_us, actor FROM alert_statuses LIMIT 0;
+SELECT status, changed_us, actor, version FROM alert_statuses LIMIT 0;
 `
 
 func (q *Queries) CheckAlertStatuses(ctx context.Context) error {
@@ -66,7 +66,7 @@ func (q *Queries) ListAlertStatuses(ctx context.Context, arg ListAlertStatusesPa
 }
 
 const writeAlertStatus = `-- name: WriteAlertStatus :exec
-INSERT INTO alert_statuses (cluster_id, alert_digest, status, changed_us, actor) VALUES (?, ?, ?, ?, ?);
+INSERT INTO alert_statuses (cluster_id, alert_digest, status, changed_us, actor, version) VALUES (?, ?, ?, ?, ?, ?);
 `
 
 type WriteAlertStatusParams struct {
@@ -75,6 +75,7 @@ type WriteAlertStatusParams struct {
 	Status      string
 	ChangedUs   int64
 	Actor       string
+	Version     uint64
 }
 
 func (q *Queries) WriteAlertStatus(ctx context.Context, arg WriteAlertStatusParams) error {
@@ -84,6 +85,7 @@ func (q *Queries) WriteAlertStatus(ctx context.Context, arg WriteAlertStatusPara
 		arg.Status,
 		arg.ChangedUs,
 		arg.Actor,
+		arg.Version,
 	)
 	return err
 }

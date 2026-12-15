@@ -6,7 +6,8 @@ CREATE TABLE IF NOT EXISTS alert_statuses
     alert_digest String,
     status String,
     changed_us Int64,
-    actor String
+    actor String,
+    version UInt64
 )
-ENGINE = ReplacingMergeTree
+ENGINE = ReplacingMergeTree(version)
 ORDER BY (cluster_id, alert_digest);

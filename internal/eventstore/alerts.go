@@ -76,8 +76,13 @@ func (db *ClickHouse) InsertAlerts(ctx context.Context, alerts []detection.Alert
 		return nil
 	}
 
+	firstVersion, err := db.reserveStateVersions(ctx, uint64(len(alerts)))
+	if err != nil {
+		return err
+	}
+
 	return db.writeBatch(ctx, alertInsert, func(statement *sql.Stmt) error {
-		for _, record := range alerts {
+		for index, record := range alerts {
 			sequence := ""
 			if record.Sequence != nil {
 				payload, err := json.Marshal(record.Sequence)
@@ -86,7 +91,8 @@ func (db *ClickHouse) InsertAlerts(ctx context.Context, alerts []detection.Alert
 				}
 				sequence = string(payload)
 			}
-			if _, err := statement.ExecContext(ctx, record.ClusterID, record.EventTimeUS, string(record.Source), record.RuleID, string(record.EventKey), sequence, record.Namespace); err != nil {
+			version := firstVersion + uint64(index)
+			if _, err := statement.ExecContext(ctx, record.ClusterID, record.EventTimeUS, string(record.Source), record.RuleID, string(record.EventKey), sequence, record.Namespace, version); err != nil {
 				return err
 			}
 		}

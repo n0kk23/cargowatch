@@ -7,7 +7,8 @@ CREATE TABLE IF NOT EXISTS role_bindings
     role String,
     cluster_id String,
     namespace String,
-    active Bool
+    active Bool,
+    version UInt64
 )
-ENGINE = ReplacingMergeTree
+ENGINE = ReplacingMergeTree(version)
 ORDER BY (issuer, group_name, role, cluster_id, namespace);

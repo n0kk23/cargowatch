@@ -2,7 +2,7 @@
 SELECT cluster_id FROM ingest_agents FINAL WHERE agent_id = sqlc.arg(agent_id);
 
 -- name: WriteAgent :exec
-INSERT INTO ingest_agents (agent_id, cluster_id, is_enabled) VALUES (?, ?, ?);
+INSERT INTO ingest_agents (agent_id, cluster_id, is_enabled, version) VALUES (?, ?, ?, ?);
 
 -- name: FindFirstReady :one
 SELECT first_reported_us FROM ingest_agent_sources FINAL
@@ -11,8 +11,8 @@ WHERE cluster_id = sqlc.arg(cluster_id) AND agent_id = sqlc.arg(agent_id)
 
 -- name: WriteReady :exec
 INSERT INTO ingest_agent_sources
-    (cluster_id, agent_id, node_name, source, agent_version, first_reported_us, reported_us, report_interval_seconds)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+    (cluster_id, agent_id, node_name, source, agent_version, first_reported_us, reported_us, report_interval_seconds, version)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListReadyReports :many
 SELECT cluster_id, agent_id, node_name, source, agent_version, first_reported_us, reported_us, report_interval_seconds

@@ -61,12 +61,18 @@ func (db *ClickHouse) SetAlertStatus(ctx context.Context, id uuid.UUID, digest s
 		return alert.State{}, alert.ErrStatusConflict
 	}
 
+	version, err := db.reserveStateVersions(ctx, 1)
+	if err != nil {
+		return alert.State{}, err
+	}
+
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	row := queries.WriteAlertStatusParams{
 		ClusterID:   id.String(),
 		AlertDigest: digest,
 		Status:      string(status),
 		ChangedUs:   now.UnixMicro(),
+		Version:     version,
 	}
 	if actor != nil {
 		row.Actor = actor.String()

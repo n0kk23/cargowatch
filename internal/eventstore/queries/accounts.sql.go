@@ -10,7 +10,8 @@ import (
 )
 
 const checkAccounts = `-- name: CheckAccounts :exec
-SELECT user_sessions.groups, role_bindings.namespace, role_permissions.permissions
+SELECT user_sessions.groups, user_sessions.version, role_bindings.namespace, role_bindings.version,
+       role_permissions.permissions, role_permissions.version
 FROM user_sessions CROSS JOIN role_bindings CROSS JOIN role_permissions
 LIMIT 0;
 `
@@ -122,15 +123,20 @@ const listRolePermissions = `-- name: ListRolePermissions :many
 SELECT role, permissions FROM role_permissions FINAL ORDER BY role;
 `
 
-func (q *Queries) ListRolePermissions(ctx context.Context) ([]RolePermission, error) {
+type ListRolePermissionsRow struct {
+	Role        string
+	Permissions string
+}
+
+func (q *Queries) ListRolePermissions(ctx context.Context) ([]ListRolePermissionsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listRolePermissions)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []RolePermission{}
+	items := []ListRolePermissionsRow{}
 	for rows.Next() {
-		var i RolePermission
+		var i ListRolePermissionsRow
 		if err := rows.Scan(&i.Role, &i.Permissions); err != nil {
 			return nil, err
 		}
@@ -146,16 +152,17 @@ func (q *Queries) ListRolePermissions(ctx context.Context) ([]RolePermission, er
 }
 
 const replaceRolePermissions = `-- name: ReplaceRolePermissions :exec
-INSERT INTO role_permissions (role, permissions) VALUES (?, ?);
+INSERT INTO role_permissions (role, permissions, version) VALUES (?, ?, ?);
 `
 
 type ReplaceRolePermissionsParams struct {
 	Role        string
 	Permissions string
+	Version     uint64
 }
 
 func (q *Queries) ReplaceRolePermissions(ctx context.Context, arg ReplaceRolePermissionsParams) error {
-	_, err := q.db.ExecContext(ctx, replaceRolePermissions, arg.Role, arg.Permissions)
+	_, err := q.db.ExecContext(ctx, replaceRolePermissions, arg.Role, arg.Permissions, arg.Version)
 	return err
 }
 
@@ -190,7 +197,7 @@ func (q *Queries) StartUserSession(ctx context.Context, arg StartUserSessionPara
 }
 
 const writeRoleBinding = `-- name: WriteRoleBinding :exec
-INSERT INTO role_bindings (issuer, group_name, role, cluster_id, namespace, active) VALUES (?, ?, ?, ?, ?, ?);
+INSERT INTO role_bindings (issuer, group_name, role, cluster_id, namespace, active, version) VALUES (?, ?, ?, ?, ?, ?, ?);
 `
 
 type WriteRoleBindingParams struct {
@@ -200,6 +207,7 @@ type WriteRoleBindingParams struct {
 	ClusterID string
 	Namespace string
 	Active    bool
+	Version   uint64
 }
 
 func (q *Queries) WriteRoleBinding(ctx context.Context, arg WriteRoleBindingParams) error {
@@ -210,6 +218,7 @@ func (q *Queries) WriteRoleBinding(ctx context.Context, arg WriteRoleBindingPara
 		arg.ClusterID,
 		arg.Namespace,
 		arg.Active,
+		arg.Version,
 	)
 	return err
 }

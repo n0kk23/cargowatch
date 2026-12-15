@@ -10,7 +10,7 @@ import (
 )
 
 const checkRegistry = `-- name: CheckRegistry :exec
-SELECT kubernetes_clusters.id, ingest_agents.agent_id, ingest_agent_sources.reported_us, ingest_source_progress.processed_us
+SELECT kubernetes_clusters.id, ingest_agents.version, ingest_agent_sources.reported_us, ingest_agent_sources.version, ingest_source_progress.processed_us
 FROM kubernetes_clusters CROSS JOIN ingest_agents CROSS JOIN ingest_agent_sources CROSS JOIN ingest_source_progress
 LIMIT 0;
 `

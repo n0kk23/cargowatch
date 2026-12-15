@@ -127,12 +127,18 @@ func (s *AccountStore) RevokeRole(ctx context.Context, issuer string, binding ac
 }
 
 func (s *AccountStore) writeRoleBinding(ctx context.Context, issuer string, binding account.RoleBinding, active bool) error {
+	version, err := s.db.reserveStateVersions(ctx, 1)
+	if err != nil {
+		return err
+	}
+
 	row := queries.WriteRoleBindingParams{
 		Issuer:    issuer,
 		GroupName: binding.Group,
 		Role:      string(binding.Role),
 		Namespace: binding.Namespace,
 		Active:    active,
+		Version:   version,
 	}
 	if binding.ClusterID != nil {
 		row.ClusterID = binding.ClusterID.String()
@@ -184,5 +190,10 @@ func (s *AccountStore) ReplaceRolePermissions(ctx context.Context, policy accoun
 		return err
 	}
 
-	return s.db.queries.ReplaceRolePermissions(ctx, queries.ReplaceRolePermissionsParams{Role: string(policy.Role), Permissions: string(data)})
+	version, err := s.db.reserveStateVersions(ctx, 1)
+	if err != nil {
+		return err
+	}
+
+	return s.db.queries.ReplaceRolePermissions(ctx, queries.ReplaceRolePermissionsParams{Role: string(policy.Role), Permissions: string(data), Version: version})
 }
