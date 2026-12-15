@@ -36,7 +36,7 @@ dev listen="" *args:
     #!/usr/bin/env bash
     set -euo pipefail
 
-    services=(clickhouse postgres)
+    services=(clickhouse)
     case "${CARGOWATCH_BROKER_TYPE:-}" in
         nats) services+=(broker) ;;
         kafka) services+=(kafka) ;;
@@ -123,7 +123,7 @@ dev-stop:
 run listen="" *args:
     go run ./cmd/cargowatch {{ if listen != "" { "-listen " + quote(listen) } else { "" } }} {{ args }}
 
-# Apply ClickHouse and PostgreSQL migrations. Args: [timeout]
+# Apply ClickHouse migrations. Args: [timeout]
 migrate timeout="30s":
     go run ./cmd/cargowatch-migrate -timeout {{ quote(timeout) }}
 

@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"sync"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"golang.org/x/sync/semaphore"
 
 	"cargowatch/internal/eventstore/queries"
 	"cargowatch/internal/secret"
@@ -17,6 +19,11 @@ import (
 type ClickHouse struct {
 	conn    *sql.DB
 	queries *queries.Queries
+
+	// One backend owns the registry. Serialize conditional writes that depend on
+	// state from a preceding read, since MergeTree provides no row-level CAS.
+	registryWrites *semaphore.Weighted
+	kafkaInFlight  sync.Map
 }
 
 // Config holds driver options prepared by ParseDSN. The options can contain credentials.
@@ -33,13 +40,20 @@ func ParseDSN(dsn secret.Secret) (Config, error) {
 		return Config{}, errors.New("invalid ClickHouse DSN")
 	}
 
+	if options.Settings == nil {
+		options.Settings = make(clickhouse.Settings)
+	}
+	// Registry writes must be visible when the statement returns.
+	options.Settings["async_insert"] = 0
+	options.Settings["optimize_move_to_prewhere_if_final"] = 0
+
 	options.Logger = slog.New(slog.DiscardHandler)
 	return Config{options: options}, nil
 }
 
 func Open(config Config) *ClickHouse {
 	conn := clickhouse.OpenDB(config.options)
-	return &ClickHouse{conn: conn, queries: queries.New(conn)}
+	return &ClickHouse{conn: conn, queries: queries.New(conn), registryWrites: semaphore.NewWeighted(1)}
 }
 
 func (db *ClickHouse) Close() error {

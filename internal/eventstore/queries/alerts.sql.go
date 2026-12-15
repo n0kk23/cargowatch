@@ -58,30 +58,6 @@ func (q *Queries) CheckDetectionAlerts(ctx context.Context) (uint64, error) {
 	return row_count, err
 }
 
-const insertLegacyDetectionAlert = `-- name: InsertLegacyDetectionAlert :exec
-INSERT INTO cargowatch_detection_alerts (cluster_id, event_time_us, source, rule_id, event_key)
-VALUES ({arg_cluster:String}, {arg_time:Int64}, {arg_source:String}, {arg_rule:String}, {arg_key:String});
-`
-
-type InsertLegacyDetectionAlertParams struct {
-	ArgCluster string
-	ArgTime    int64
-	ArgSource  string
-	ArgRule    string
-	ArgKey     string
-}
-
-func (q *Queries) InsertLegacyDetectionAlert(ctx context.Context, arg InsertLegacyDetectionAlertParams) error {
-	_, err := q.db.ExecContext(ctx, insertLegacyDetectionAlert,
-		sql.Named("arg_cluster", arg.ArgCluster),
-		sql.Named("arg_time", arg.ArgTime),
-		sql.Named("arg_source", arg.ArgSource),
-		sql.Named("arg_rule", arg.ArgRule),
-		sql.Named("arg_key", arg.ArgKey),
-	)
-	return err
-}
-
 const listClusterAlerts = `-- name: ListClusterAlerts :many
 SELECT cluster_id, event_time_us, source, rule_id, event_key, sequence
 FROM cargowatch_detection_alerts FINAL

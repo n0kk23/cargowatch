@@ -15,7 +15,6 @@ import (
 
 	"cargowatch/internal/config"
 	"cargowatch/internal/eventstore"
-	"cargowatch/internal/postgres"
 )
 
 func main() {
@@ -38,7 +37,7 @@ func main() {
 func migrate(ctx context.Context, args []string, diagnostics io.Writer) error {
 	flags := flag.NewFlagSet("cargowatch-migrate", flag.ContinueOnError)
 	flags.SetOutput(diagnostics)
-	timeout := flags.Duration("timeout", 30*time.Second, "maximum time for both database migrations")
+	timeout := flags.Duration("timeout", 30*time.Second, "maximum time for ClickHouse migrations")
 
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -57,8 +56,5 @@ func migrate(ctx context.Context, args []string, diagnostics io.Writer) error {
 
 	ctx, cancel := context.WithTimeout(ctx, *timeout)
 	defer cancel()
-	if err := eventstore.Migrate(ctx, settings.ClickHouse); err != nil {
-		return err
-	}
-	return postgres.Migrate(ctx, settings.Postgres)
+	return eventstore.Migrate(ctx, settings.ClickHouse)
 }

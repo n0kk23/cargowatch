@@ -35,7 +35,6 @@ import (
 	"cargowatch/internal/httpapi"
 	"cargowatch/internal/ingest"
 	ingestservice "cargowatch/internal/ingest/service"
-	"cargowatch/internal/postgres"
 )
 
 func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
@@ -69,13 +68,9 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	deployments := deploymentservice.New(db, settings.EventStoreTimeouts)
 	processes := processservice.New(db, settings.EventStoreTimeouts)
 	flows := flowservice.New(db, settings.EventStoreTimeouts)
-	registryDB := postgres.Open(settings.Database.Postgres)
-	defer func() { _ = registryDB.Close() }()
 
-	alerts := alertservice.New(db, postgres.NewAlertStatusStore(registryDB), settings.AlertStatusScanLimit, event.StoreTimeouts{Read: settings.EventStoreTimeouts.Read, Write: settings.AlertStatusTimeout})
-	clusterStore := postgres.NewClusterStore(registryDB)
-	clusters := clusterservice.New(clusterStore, settings.RegistryTimeout)
-	agents := postgres.NewAgentStore(registryDB)
+	alerts := alertservice.New(db, db, settings.AlertStatusScanLimit, event.StoreTimeouts{Read: settings.EventStoreTimeouts.Read, Write: settings.AlertStatusTimeout})
+	clusters := clusterservice.New(db, settings.RegistryTimeout)
 	api := httpapi.Config{
 		Logger:               logger,
 		HTTPImportToken:      settings.HTTPImportToken,
@@ -94,9 +89,9 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		PodTimeline:          timelineservice.New(db, settings.EventStoreTimeouts.Read),
 		PodHistoryMaxWindow:  settings.PodHistoryMaxWindow,
 		CheckReady:           db.Check,
-		CheckRegistry:        func(ctx context.Context) error { return postgres.CheckRegistry(ctx, registryDB) },
+		CheckRegistry:        db.CheckRegistry,
 		Clusters:             clusters,
-		AgentRegistrar:       agents,
+		AgentRegistrar:       db,
 		AgentRegistryTimeout: settings.RegistryTimeout,
 		ReportStaleIntervals: settings.ReportStaleIntervals,
 		IsClusterEnabled:     clusters.IsClusterEnabled,
@@ -110,35 +105,32 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 			return err
 		}
 		issuer := settings.OIDC.Issuer.String()
-		accounts := postgres.NewAccountStore(registryDB, issuer, settings.OIDCAdminGroup)
+		accounts := eventstore.NewAccountStore(db, issuer, settings.OIDCAdminGroup)
 		api.Accounts = accounthandler.New(provider, accountservice.New(accounts), secure)
 		api.RoleBindings = accountservice.NewRoleBindings(accounts, issuer, settings.RegistryTimeout)
 		api.RolePermissions = accountservice.NewRolePermissions(accounts, settings.RegistryTimeout)
 		api.CheckAccounts = accounts.Check
 	}
 
-	broker, err := openBroker(ctx, settings.Broker, registryDB, logger)
+	broker, err := openBroker(ctx, settings.Broker, db, logger)
 	if err != nil {
 		return err
 	}
 	defer broker.close()
-	api.CheckBroker = broker.consumer.Check
+	api.CheckBroker = broker.check
 
-	transport, err := ingest.Open(ctx, settings.GRPC, ingestservice.New(agents, broker.publisher, settings.IngestAcceptTimeout), agents, logger)
+	transport, err := ingest.Open(ctx, settings.GRPC, ingestservice.New(db, broker.publisher, settings.IngestAcceptTimeout), db, logger)
 	if err != nil {
 		return err
 	}
 
 	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db), db, settings.DetectionTimeout, logger)
 	processor := ingest.NewProcessor(audit, auditReader, deployments, processes, flows, images, podSecurity, detector, logger)
-	process := ingest.TrackProgress(processor.Process, clusterStore, settings.IngestProgressTimeout, logger)
+	process := ingest.TrackProgress(processor.Process, db, settings.IngestProgressTimeout, logger)
 	group, groupCtx := errgroup.WithContext(ctx)
 	logger.Info("Starting CargoWatch gRPC ingest", zap.String("address", settings.GRPC.Address))
 	group.Go(func() error { return transport.Run(groupCtx) })
 	group.Go(func() error { return broker.consumer.Run(groupCtx, process, logger) })
-	if broker.cleanup != nil {
-		group.Go(func() error { return broker.cleanup(groupCtx) })
-	}
 
 	server := http.Server{
 		Addr:              *listen,

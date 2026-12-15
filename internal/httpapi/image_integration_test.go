@@ -5,7 +5,6 @@ package httpapi
 import (
 	"bytes"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -191,9 +190,7 @@ func checkImageAudit(
 	}
 }
 
-const migrationOrganization = "image-migration"
-
-func seedPreviousImageObservations(t *testing.T, db *sql.DB) {
+func checkImageObservationVersions(t *testing.T, db *eventstore.ClickHouse) {
 	t.Helper()
 
 	at := time.Date(2026, 11, 21, 15, 1, 0, 0, time.UTC)
@@ -224,24 +221,9 @@ func seedPreviousImageObservations(t *testing.T, db *sql.DB) {
 	oldPull := pull
 	oldPull.Node, oldPull.ObservationCount, oldPull.LastObservedAt = "", 1, nil
 
-	for _, record := range []image.Event{first, previous, pull, oldPull} {
-		raw, err := json.Marshal(record)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = db.ExecContext(t.Context(), `INSERT INTO cargowatch_image_events
-			(organization_id, occurred_us, cluster_id, node, source, event_id, pod_uid, image_id, event_kind, payload)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			migrationOrganization, record.OccurredAt.UnixMicro(), record.ClusterID, record.Node, string(record.Source),
-			record.ID, record.PodUID, record.ImageID, string(record.Kind), string(raw))
-		if err != nil {
-			t.Fatal(err)
-		}
+	if err := db.InsertImages(t.Context(), []image.Event{first, previous, pull, oldPull}); err != nil {
+		t.Fatal(err)
 	}
-}
-
-func checkMigratedImageObservations(t *testing.T, db *eventstore.ClickHouse) {
-	t.Helper()
 
 	query := image.Query{ClusterID: testClusterID, Limit: 10}
 	records, err := db.ListImages(t.Context(), query)
@@ -251,6 +233,6 @@ func checkMigratedImageObservations(t *testing.T, db *eventstore.ClickHouse) {
 	if len(records) != 2 || records[0].Source != image.PodStatus || records[0].ImageID != "sha256:migrated" ||
 		records[1].Source != image.Kubelet || records[1].Node != "node" || records[1].ObservationCount != 2 ||
 		records[1].LastObservedAt == nil {
-		t.Fatalf("unexpected migrated image observations: %+v", records)
+		t.Fatalf("unexpected image observations after version selection: %+v", records)
 	}
 }

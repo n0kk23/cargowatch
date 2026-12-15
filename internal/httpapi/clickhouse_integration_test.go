@@ -24,7 +24,6 @@ import (
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
 	"sigs.k8s.io/randfill"
 
-	"cargowatch/internal/detection"
 	"cargowatch/internal/event"
 	alertservice "cargowatch/internal/event/alert/service"
 	auditservice "cargowatch/internal/event/audit/service"
@@ -35,7 +34,6 @@ import (
 	processservice "cargowatch/internal/event/process/service"
 	timelineservice "cargowatch/internal/event/timeline/service"
 	"cargowatch/internal/eventstore"
-	"cargowatch/internal/eventstore/queries"
 	"cargowatch/internal/httpx"
 	"cargowatch/internal/secret"
 	"cargowatch/internal/testpayload"
@@ -70,65 +68,10 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	}
 	db := eventstore.Open(database)
 	t.Cleanup(func() { _ = db.Close() })
-	previous, err := sql.Open("clickhouse", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = previous.Close() })
-	provider, err := goose.NewProvider(goose.DialectClickHouse, previous, os.DirFS("../eventstore/sql/migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(ctx, 3); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = provider.Close() })
 	if err := db.Check(ctx); err == nil {
-		t.Fatal("unexpected readiness on the old schema")
+		t.Fatal("unexpected readiness before the initial migration")
 	}
 
-	if _, err := provider.UpTo(ctx, 4); err != nil {
-		t.Fatal(err)
-	}
-	seedPreviousImageObservations(t, previous)
-	if err := db.Check(ctx); err == nil {
-		t.Fatal("unexpected readiness before the cluster-scoped migration")
-	}
-	if _, err := provider.UpTo(ctx, 6); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Check(ctx); err == nil {
-		t.Fatal("unexpected readiness before the deployment change migration")
-	}
-
-	const previousMigration = 8
-	if _, err := provider.UpTo(ctx, previousMigration); err != nil {
-		t.Fatal(err)
-	}
-	const existingRule = "existing-rule"
-	if err := queries.New(previous).InsertLegacyDetectionAlert(ctx, queries.InsertLegacyDetectionAlertParams{
-		ArgCluster: "migration-cluster",
-		ArgTime:    1,
-		ArgSource:  string(detection.KubernetesAudit),
-		ArgRule:    existingRule,
-		ArgKey:     "{}",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	const beforeNetworkFlows = 9
-	if _, err := provider.UpTo(ctx, beforeNetworkFlows); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Check(ctx); err == nil {
-		t.Fatal("unexpected readiness before the network flow migration")
-	}
-	const latestMigration = 11
-	if _, err := provider.UpTo(ctx, latestMigration-1); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Check(ctx); err == nil {
-		t.Fatal("unexpected readiness before the Pod security migration")
-	}
 	for range 2 {
 		if err := eventstore.Migrate(ctx, database); err != nil {
 			t.Fatal(err)
@@ -139,23 +82,21 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = migrationDB.Close() })
-	checkMigrationVersions := func() {
+	migrations := os.DirFS("../eventstore/sql/migrations")
+	provider, err := goose.NewProvider(goose.DialectClickHouse, migrationDB, migrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const lastBaselineVersion = 16
+	checkMigrationVersion := func() {
 		t.Helper()
-		var versions uint64
-		if err := migrationDB.QueryRowContext(ctx,
-			"SELECT count() FROM goose_db_version WHERE version_id BETWEEN 1 AND ?", latestMigration,
-		).Scan(&versions); err != nil {
-			t.Fatal(err)
-		}
-		if versions != latestMigration {
-			t.Fatalf("recorded migration versions = %d, want %d", versions, latestMigration)
+
+		version, err := provider.GetDBVersion(ctx)
+		if err != nil || version != lastBaselineVersion {
+			t.Fatalf("applied migration version = %d, want %d, error = %v", version, lastBaselineVersion, err)
 		}
 	}
-	checkMigrationVersions()
-	existingAlerts, err := queries.New(migrationDB).ListDetectionAlerts(ctx, queries.ListDetectionAlertsParams{ArgRule: existingRule})
-	if err != nil || len(existingAlerts) != 1 || existingAlerts[0].Sequence != "" {
-		t.Fatalf("existing alerts = %+v, error = %v", existingAlerts, err)
-	}
+	checkMigrationVersion()
 	if err := db.Check(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +109,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 		CheckReady:  db.Check,
 	}
 	handler := New(config)
-	checkMigratedImageObservations(t, db)
+	checkImageObservationVersions(t, db)
 	checkDeploymentChanges(t, deploymentservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}))
 	for _, path := range []string{"/healthz", "/readyz", testAPIPath + "/events?cluster_id=" + testClusterID, testAPIPath + "/runtime/events?cluster_id=" + testClusterID, testAPIPath + "/images/events?cluster_id=" + testClusterID} {
 		response := httptest.NewRecorder()
@@ -209,14 +150,15 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 			t.Fatalf("ingest status = %d, body = %q", response.Code, response.Body)
 		}
 	}
-	// Recreate the state of an existing installation with event data and no Goose metadata.
-	if _, err := migrationDB.ExecContext(ctx, "DROP TABLE goose_db_version"); err != nil {
+	// Replay the DDL with event data present, as after an interrupted migration.
+	replay, err := goose.NewProvider(goose.DialectClickHouse, migrationDB, migrations, goose.WithDisableVersioning(true))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := eventstore.Migrate(ctx, database); err != nil {
+	if _, err := replay.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	checkMigrationVersions()
+	checkMigrationVersion()
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}

@@ -37,8 +37,7 @@ type State struct {
 	StatusChangedBy *uuid.UUID `json:"statusChangedBy,omitempty"`
 }
 
-// ID carries the exact ClickHouse key for lookups. PostgreSQL indexes its digest
-// so large source keys do not exceed the PostgreSQL index entry size.
+// ID carries the exact event key for lookups. Status rows use its fixed-size digest.
 type ID string
 
 func (k Key) ID() ID {

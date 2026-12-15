@@ -12,6 +12,11 @@ sql:
       - "internal/eventstore/sql/07_network_flows/flows.sql"
       - "internal/eventstore/sql/08_pod_timeline/events.sql"
       - "internal/eventstore/sql/09_pod_security/security.sql"
+      - "internal/eventstore/sql/10_cluster_registry/agents.sql"
+      - "internal/eventstore/sql/10_cluster_registry/clusters.sql"
+      - "internal/eventstore/sql/11_accounts/accounts.sql"
+      - "internal/eventstore/sql/12_alert_statuses/statuses.sql"
+      - "internal/eventstore/sql/13_kafka_receipts/receipts.sql"
     gen:
       go:
         package: "queries"
@@ -20,27 +25,3 @@ sql:
         emit_empty_slices: true
         omit_unused_structs: true
         query_parameter_limit: 0
-  - engine: "postgresql"
-    schema: "internal/postgres/sql/migrations"
-    queries:
-      - "internal/postgres/sql/clusters.sql"
-      - "internal/postgres/sql/agents.sql"
-      - "internal/postgres/sql/accounts.sql"
-      - "internal/postgres/sql/readiness.sql"
-      - "internal/postgres/sql/alerts.sql"
-      - "internal/postgres/sql/kafka_batches.sql"
-    gen:
-      go:
-        package: "queries"
-        out: "internal/postgres/queries"
-        sql_package: "database/sql"
-        emit_empty_slices: true
-        overrides:
-          - db_type: "uuid"
-            go_type: "uuid.UUID"
-          - db_type: "uuid"
-            nullable: true
-            go_type:
-              import: "uuid"
-              type: "UUID"
-              pointer: true

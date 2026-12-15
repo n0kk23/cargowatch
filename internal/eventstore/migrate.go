@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 
-	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/pressly/goose/v3"
 
 	"cargowatch/internal/secret"
@@ -20,10 +19,10 @@ func Migrate(ctx context.Context, config Config) error {
 	if err != nil {
 		return err
 	}
-	conn := clickhouse.OpenDB(config.options)
-	provider, err := goose.NewProvider(goose.DialectClickHouse, conn, migrations)
+	db := Open(config)
+	provider, err := goose.NewProvider(goose.DialectClickHouse, db.conn, migrations)
 	if err != nil {
-		_ = conn.Close()
+		_ = db.Close()
 		return err
 	}
 	defer func() { _ = provider.Close() }()
@@ -31,6 +30,11 @@ func Migrate(ctx context.Context, config Config) error {
 	_, err = provider.Up(ctx)
 	if err != nil {
 		return fmt.Errorf("migrate ClickHouse: %w", secret.RedactError(err))
+	}
+	// The old migration history shares version numbers with the new baseline.
+	// Verify the registry tables before reporting success.
+	if err := db.CheckRegistry(ctx); err != nil {
+		return fmt.Errorf("verify registry schema (use a fresh ClickHouse database for the new baseline): %w", secret.RedactError(err))
 	}
 	return nil
 }

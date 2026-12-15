@@ -25,7 +25,6 @@ func TestLoadServerRequiresBrokerChoice(t *testing.T) {
 func TestServerOIDCDependsOnAuthSetting(t *testing.T) {
 	options := env.Options{Environment: map[string]string{
 		"CARGOWATCH_CLICKHOUSE_DSN": "clickhouse://db.example.test:9000/cargowatch",
-		"CARGOWATCH_POSTGRES_DSN":   "postgres://app@db.example.test:5432/cargowatch?sslmode=disable",
 		"CARGOWATCH_BROKER_URL":     "nats://broker.example.test:4222",
 		"CARGOWATCH_GRPC_ADDR":      "127.0.0.1:50051",
 	}}

@@ -23,7 +23,6 @@ const (
 	defaultKafkaStartupTimeout  = 15 * time.Second
 	defaultKafkaRequestTimeout  = 5 * time.Second
 	defaultKafkaDuplicateWindow = 2 * time.Minute
-	defaultKafkaCleanupInterval = time.Minute
 )
 
 var errBrokerType = errors.New("choose a broker: set CARGOWATCH_BROKER_TYPE to nats or kafka")
@@ -42,7 +41,6 @@ type brokerEnv struct {
 	KafkaRecordTimeout       positiveDuration `env:"CARGOWATCH_KAFKA_RECORD_TIMEOUT"`
 	KafkaIngestRetention     positiveDuration `env:"CARGOWATCH_KAFKA_INGEST_RETENTION"`
 	KafkaQuarantineRetention positiveDuration `env:"CARGOWATCH_KAFKA_QUARANTINE_RETENTION"`
-	KafkaCleanupInterval     positiveDuration `env:"CARGOWATCH_KAFKA_RECEIPT_CLEANUP_INTERVAL"`
 	KafkaTLSEnabled          bool             `env:"CARGOWATCH_KAFKA_TLS_ENABLED"`
 	KafkaTLSCAFile           string           `env:"CARGOWATCH_KAFKA_TLS_CA_FILE"`
 	KafkaSASLMechanism       string           `env:"CARGOWATCH_KAFKA_SASL_MECHANISM"`
@@ -59,7 +57,6 @@ type Broker struct {
 	KafkaStartupTimeout  time.Duration
 	KafkaRequestTimeout  time.Duration
 	KafkaDuplicateWindow time.Duration
-	KafkaCleanupInterval time.Duration
 }
 
 func loadBrokerType() (BrokerType, error) {
@@ -118,7 +115,6 @@ func (cfg brokerEnv) config(kind BrokerType) (Broker, error) {
 			KafkaStartupTimeout:  cmp.Or(time.Duration(cfg.ConnectTimeout), defaultKafkaStartupTimeout),
 			KafkaRequestTimeout:  cmp.Or(time.Duration(cfg.RequestTimeout), defaultKafkaRequestTimeout),
 			KafkaDuplicateWindow: cmp.Or(time.Duration(cfg.DuplicateWindow), defaultKafkaDuplicateWindow),
-			KafkaCleanupInterval: cmp.Or(time.Duration(cfg.KafkaCleanupInterval), defaultKafkaCleanupInterval),
 		}, nil
 	default:
 		return Broker{}, errBrokerType
