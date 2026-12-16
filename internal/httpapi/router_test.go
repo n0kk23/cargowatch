@@ -16,7 +16,7 @@ import (
 	"cargowatch/internal/secret"
 )
 
-const testHTTPImportToken = "integration-import-token"
+const testHTTPImportToken = "integration-import-token-for-tests"
 
 var testImportToken = secret.New(testHTTPImportToken)
 

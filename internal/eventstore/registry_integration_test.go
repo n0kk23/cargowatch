@@ -129,7 +129,7 @@ func TestClickHouseClusterRegistry(t *testing.T) {
 	firstCluster := initialID.String()
 
 	const clustersPath = "/v1/clusters"
-	const importToken = "integration-import-token"
+	const importToken = "integration-import-token-for-tests"
 	router := httpapi.New(httpapi.Config{
 		Clusters:         clusters,
 		HTTPImportToken:  secret.New(importToken),

@@ -22,6 +22,52 @@ func TestLoadServerRequiresBrokerChoice(t *testing.T) {
 	}
 }
 
+func TestServerImportTokenLength(t *testing.T) {
+	const tokenEnv = "CARGOWATCH_HTTP_IMPORT_TOKEN"
+
+	options := env.Options{Environment: map[string]string{
+		"CARGOWATCH_CLICKHOUSE_DSN": "clickhouse://db.example.test:9000/cargowatch",
+		"CARGOWATCH_BROKER_URL":     "nats://broker.example.test:4222",
+		"CARGOWATCH_GRPC_ADDR":      "127.0.0.1:50051",
+		"CARGOWATCH_AUTH_ENABLED":   "false",
+	}}
+	for _, tc := range []struct {
+		name    string
+		token   string
+		wantErr bool
+	}{
+		{name: "empty"},
+		{name: "short", token: strings.Repeat("t", minHTTPImportTokenBytes-1), wantErr: true},
+		{name: "minimum", token: strings.Repeat("t", minHTTPImportTokenBytes)},
+		{name: "longer", token: strings.Repeat("t", minHTTPImportTokenBytes+1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			options.Environment[tokenEnv] = tc.token
+			settings, err := parseEnv[serverEnv](options)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			server, err := settings.config(NATS)
+			if tc.wantErr {
+				if err == nil || !strings.Contains(err.Error(), tokenEnv) {
+					t.Fatalf("config error = %v, want token length error", err)
+				}
+				if strings.Contains(err.Error(), tc.token) {
+					t.Fatal("config error contains the import token")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if server.HTTPImportToken.Reveal() != tc.token {
+				t.Fatal("unexpected HTTP import token")
+			}
+		})
+	}
+}
+
 func TestServerOIDCDependsOnAuthSetting(t *testing.T) {
 	options := env.Options{Environment: map[string]string{
 		"CARGOWATCH_CLICKHOUSE_DSN": "clickhouse://db.example.test:9000/cargowatch",

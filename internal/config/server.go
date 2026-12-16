@@ -19,6 +19,8 @@ import (
 	"cargowatch/internal/secret"
 )
 
+const minHTTPImportTokenBytes = 32 // minimum length in bytes when HTTP import is enabled
+
 type Server struct {
 	Database              Database
 	Broker                Broker
@@ -149,6 +151,12 @@ func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 	if settings.AlertStatusScanLimit < 1 || settings.AlertStatusScanLimit == math.MaxInt {
 		return Server{}, errors.New("invalid CARGOWATCH_ALERT_STATUS_SCAN_LIMIT")
 	}
+
+	importToken := settings.HTTPImportToken.Secret
+	if !importToken.IsEmpty() && len(importToken.Reveal()) < minHTTPImportTokenBytes {
+		return Server{}, fmt.Errorf("CARGOWATCH_HTTP_IMPORT_TOKEN must be at least %d bytes", minHTTPImportTokenBytes)
+	}
+
 	var staleIntervals int32
 	if settings.ReportStaleIntervals != nil {
 		staleIntervals = *settings.ReportStaleIntervals
@@ -167,7 +175,7 @@ func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 		},
 		OIDC:            oidcConfig,
 		OIDCAdminGroup:  settings.OIDCAdminGroup,
-		HTTPImportToken: settings.HTTPImportToken.Secret,
+		HTTPImportToken: importToken,
 		EventStoreTimeouts: event.StoreTimeouts{
 			Read:  cmp.Or(time.Duration(settings.EventReadTimeout), event.DefaultReadTimeout),
 			Write: cmp.Or(time.Duration(settings.EventWriteTimeout), event.DefaultWriteTimeout),
