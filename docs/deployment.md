@@ -50,7 +50,7 @@ docker compose --env-file /srv/cargowatch/installation.env -f deploy/compose.yam
 curl --fail --silent --show-error http://127.0.0.1:8080/readyz
 ```
 
-The `migrate` service applies the ClickHouse schema and exits with code 0 before the backend starts. ClickHouse and JetStream data are stored in named volumes. If readiness fails, inspect the service logs.
+The `migrate` service runs the standalone migration application from the backend image. Compose waits for it to exit successfully before starting the backend. When deploying outside Compose, run one migrator per database before starting the backend replicas. For local development, `just dev` runs migrations automatically and `just migrate` applies them to an already running ClickHouse instance. ClickHouse and JetStream data are stored in named volumes. If readiness fails, inspect the service logs.
 
 ```sh
 docker compose --env-file /srv/cargowatch/installation.env -f deploy/compose.yaml logs --tail=100 migrate cargowatch clickhouse broker

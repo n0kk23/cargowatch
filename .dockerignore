@@ -3,5 +3,8 @@
 !go.sum
 !cmd/
 !cmd/**
+!deploy/
+!deploy/migrate/
+!deploy/migrate/**
 !internal/
 !internal/**

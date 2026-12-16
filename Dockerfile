@@ -9,11 +9,14 @@ COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
 COPY cmd/ cmd/
+COPY deploy/migrate/ deploy/migrate/
 COPY internal/ internal/
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
-    go build -mod=readonly -trimpath -o /out/ ./cmd/cargowatch ./cmd/cargowatch-migrate
+    go build -mod=readonly -trimpath -o /out/cargowatch ./cmd/cargowatch && \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go build -mod=readonly -trimpath -o /out/cargowatch-migrate ./deploy/migrate
 
 FROM debian:bookworm-slim AS debian
 COPY --link --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt

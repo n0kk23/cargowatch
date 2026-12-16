@@ -65,19 +65,24 @@ func openBroker(ctx context.Context, cfg config.Broker, db *eventstore.ClickHous
 			broker.Close()
 			return brokerConnection{}, err
 		}
+
+		closeConn := func() {
+			consumer.Close()
+			broker.Close()
+		}
+
+		check := func(ctx context.Context) error {
+			if err := store.Check(ctx); err != nil {
+				return err
+			}
+			return consumer.Check(ctx)
+		}
+
 		return brokerConnection{
 			publisher: broker,
 			consumer:  consumer,
-			close: func() {
-				consumer.Close()
-				broker.Close()
-			},
-			check: func(ctx context.Context) error {
-				if err := store.Check(ctx); err != nil {
-					return err
-				}
-				return consumer.Check(ctx)
-			},
+			close:     closeConn,
+			check:     check,
 		}, nil
 	default:
 		return brokerConnection{}, errors.New("unsupported broker type")
