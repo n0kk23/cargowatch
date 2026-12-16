@@ -166,7 +166,7 @@ func (c *Consumer) processRecord(ctx context.Context, record *kgo.Record, proces
 		if c.store == nil {
 			err = process(ctx, batch)
 		} else {
-			err = c.store.ProcessOnce(ctx, batch, func(attempt context.Context) error { return process(attempt, batch) })
+			err = c.store.ProcessWithReceipt(ctx, batch, func(attempt context.Context) error { return process(attempt, batch) })
 		}
 		switch {
 		case errors.Is(err, event.ErrInvalidPayload):

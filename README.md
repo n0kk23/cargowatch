@@ -54,6 +54,6 @@ flowchart TB
 2. CargoWatch queues accepted batches in NATS JetStream or Apache Kafka. The Go backend processes them asynchronously, normalizes events, evaluates detection rules, and stores events and alerts in ClickHouse.
 3. Analysts use the REST API to investigate events and review alerts. CargoWatch uses OIDC for sign-in and applies role permissions at the installation, cluster, or namespace level.
 
-A single backend can monitor multiple clusters from outside Kubernetes. The backend, broker, and ClickHouse run on the operator's infrastructure.
+CargoWatch can monitor multiple clusters from outside Kubernetes. The backend, broker, and ClickHouse run on the operator's infrastructure. ClickHouse Keeper coordinates changes to shared installation state.
 
 [Deployment guide](docs/deployment.md)

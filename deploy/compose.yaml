@@ -58,6 +58,7 @@ services:
       CLICKHOUSE_PASSWORD: ${CARGOWATCH_CLICKHOUSE_PASSWORD:?set ClickHouse password}
     volumes:
       - clickhouse-data:/var/lib/clickhouse
+      - ./clickhouse/keeper.xml:/etc/clickhouse-server/config.d/keeper.xml:ro
     healthcheck:
       test: [CMD-SHELL, 'clickhouse-client --user "$$CLICKHOUSE_USER" --password "$$CLICKHOUSE_PASSWORD" --database "$$CLICKHOUSE_DB" --query "SELECT 1"']
       interval: 5s

@@ -6,11 +6,8 @@ CREATE TABLE IF NOT EXISTS ingest_agent_sources
     agent_id String,
     node_name String,
     source String,
-    agent_version String,
-    first_reported_us Int64,
-    reported_us Int64,
-    report_interval_seconds Int32,
-    version UInt64
+    first_reported_us SimpleAggregateFunction(min, Int64),
+    report SimpleAggregateFunction(max, Tuple(Int64, String, Int32))
 )
-ENGINE = ReplacingMergeTree(version)
+ENGINE = AggregatingMergeTree
 ORDER BY (cluster_id, agent_id, node_name, source);

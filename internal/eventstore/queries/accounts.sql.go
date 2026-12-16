@@ -75,7 +75,7 @@ SELECT group_name, role, cluster_id, namespace
 FROM role_bindings FINAL
 WHERE issuer = ? AND active
   AND (cluster_id = '' OR cluster_id IN (
-      SELECT id FROM kubernetes_clusters FINAL WHERE NOT is_deleted
+      SELECT id FROM kubernetes_clusters WHERE NOT is_deleted
   ))
 ORDER BY group_name, role, cluster_id, namespace;
 `

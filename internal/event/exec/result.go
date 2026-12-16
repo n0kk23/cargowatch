@@ -58,3 +58,8 @@ type Sequence struct {
 	ProcessKeys []process.Key `json:"processKeys"`
 	Truncated   bool          `json:"truncated,omitempty"`
 }
+
+type SequenceMatches struct {
+	Sequences []Sequence
+	Version   uint64
+}

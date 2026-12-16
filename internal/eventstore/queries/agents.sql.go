@@ -7,83 +7,52 @@ package queries
 
 import (
 	"context"
+	"database/sql"
 )
 
 const findAgentCluster = `-- name: FindAgentCluster :one
-SELECT cluster_id FROM ingest_agents FINAL WHERE agent_id = ?;
+SELECT cluster_id, is_enabled, version FROM ingest_agents WHERE agent_id = ?;
 `
 
 type FindAgentClusterParams struct {
 	AgentID string
 }
 
-func (q *Queries) FindAgentCluster(ctx context.Context, arg FindAgentClusterParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, findAgentCluster, arg.AgentID)
-	var cluster_id string
-	err := row.Scan(&cluster_id)
-	return cluster_id, err
-}
-
-const findEnabledAgentCluster = `-- name: FindEnabledAgentCluster :one
-SELECT cluster_id FROM ingest_agents FINAL
-WHERE agent_id = ? AND is_enabled AND cluster_id IN (
-    SELECT id FROM kubernetes_clusters FINAL WHERE is_enabled AND NOT is_deleted
-);
-`
-
-type FindEnabledAgentClusterParams struct {
-	AgentID string
-}
-
-func (q *Queries) FindEnabledAgentCluster(ctx context.Context, arg FindEnabledAgentClusterParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, findEnabledAgentCluster, arg.AgentID)
-	var cluster_id string
-	err := row.Scan(&cluster_id)
-	return cluster_id, err
-}
-
-const findFirstReady = `-- name: FindFirstReady :one
-SELECT first_reported_us FROM ingest_agent_sources FINAL
-WHERE cluster_id = ? AND agent_id = ?
-  AND node_name = ? AND source = ?;
-`
-
-type FindFirstReadyParams struct {
+type FindAgentClusterRow struct {
 	ClusterID string
-	AgentID   string
-	NodeName  string
-	Source    string
+	IsEnabled bool
+	Version   uint64
 }
 
-func (q *Queries) FindFirstReady(ctx context.Context, arg FindFirstReadyParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, findFirstReady,
-		arg.ClusterID,
-		arg.AgentID,
-		arg.NodeName,
-		arg.Source,
-	)
-	var first_reported_us int64
-	err := row.Scan(&first_reported_us)
-	return first_reported_us, err
+func (q *Queries) FindAgentCluster(ctx context.Context, arg FindAgentClusterParams) (FindAgentClusterRow, error) {
+	row := q.db.QueryRowContext(ctx, findAgentCluster, arg.AgentID)
+	var i FindAgentClusterRow
+	err := row.Scan(&i.ClusterID, &i.IsEnabled, &i.Version)
+	return i, err
 }
 
 const listEnabledAgents = `-- name: ListEnabledAgents :many
-SELECT agent_id FROM ingest_agents FINAL WHERE is_enabled;
+SELECT agent_id, cluster_id FROM ingest_agents WHERE is_enabled;
 `
 
-func (q *Queries) ListEnabledAgents(ctx context.Context) ([]string, error) {
+type ListEnabledAgentsRow struct {
+	AgentID   string
+	ClusterID string
+}
+
+func (q *Queries) ListEnabledAgents(ctx context.Context) ([]ListEnabledAgentsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listEnabledAgents)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []ListEnabledAgentsRow{}
 	for rows.Next() {
-		var agent_id string
-		if err := rows.Scan(&agent_id); err != nil {
+		var i ListEnabledAgentsRow
+		if err := rows.Scan(&i.AgentID, &i.ClusterID); err != nil {
 			return nil, err
 		}
-		items = append(items, agent_id)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -95,7 +64,11 @@ func (q *Queries) ListEnabledAgents(ctx context.Context) ([]string, error) {
 }
 
 const listReadyReports = `-- name: ListReadyReports :many
-SELECT cluster_id, agent_id, node_name, source, agent_version, first_reported_us, reported_us, report_interval_seconds
+SELECT cluster_id, agent_id, node_name, source,
+       CAST(tupleElement(report, 2) AS String) AS agent_version,
+       CAST(first_reported_us AS Int64) AS first_reported_us,
+       CAST(tupleElement(report, 1) AS Int64) AS reported_us,
+       CAST(tupleElement(report, 3) AS Int32) AS report_interval_seconds
 FROM ingest_agent_sources FINAL
 ORDER BY cluster_id, agent_id, node_name, source;
 `
@@ -165,9 +138,9 @@ func (q *Queries) WriteAgent(ctx context.Context, arg WriteAgentParams) error {
 }
 
 const writeReady = `-- name: WriteReady :exec
-INSERT INTO ingest_agent_sources
-    (cluster_id, agent_id, node_name, source, agent_version, first_reported_us, reported_us, report_interval_seconds, version)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO ingest_agent_sources (cluster_id, agent_id, node_name, source, first_reported_us, report)
+SELECT {cluster_id:String}, {agent_id:String}, {node_name:String}, {source:String}, {reported_us:Int64},
+       tuple({reported_us:Int64}, {agent_version:String}, {report_interval_seconds:Int32});
 `
 
 type WriteReadyParams struct {
@@ -175,24 +148,20 @@ type WriteReadyParams struct {
 	AgentID               string
 	NodeName              string
 	Source                string
-	AgentVersion          string
-	FirstReportedUs       int64
 	ReportedUs            int64
+	AgentVersion          string
 	ReportIntervalSeconds int32
-	Version               uint64
 }
 
 func (q *Queries) WriteReady(ctx context.Context, arg WriteReadyParams) error {
 	_, err := q.db.ExecContext(ctx, writeReady,
-		arg.ClusterID,
-		arg.AgentID,
-		arg.NodeName,
-		arg.Source,
-		arg.AgentVersion,
-		arg.FirstReportedUs,
-		arg.ReportedUs,
-		arg.ReportIntervalSeconds,
-		arg.Version,
+		sql.Named("cluster_id", arg.ClusterID),
+		sql.Named("agent_id", arg.AgentID),
+		sql.Named("node_name", arg.NodeName),
+		sql.Named("source", arg.Source),
+		sql.Named("reported_us", arg.ReportedUs),
+		sql.Named("agent_version", arg.AgentVersion),
+		sql.Named("report_interval_seconds", arg.ReportIntervalSeconds),
 	)
 	return err
 }

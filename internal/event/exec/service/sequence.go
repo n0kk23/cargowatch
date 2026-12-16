@@ -13,6 +13,7 @@ import (
 )
 
 type SequenceStore interface {
+	ReserveStateVersion(context.Context) (uint64, error)
 	FindSequenceAudits(context.Context, string, []exec.Search, *audit.Key, uint64) ([]audit.Event, error)
 	FindSequenceProcesses(context.Context, string, []exec.Search, uint64) ([][]process.Event, error)
 	FindCompetingSequenceExecs(context.Context, string, []exec.SequenceCompetition) ([]bool, error)
@@ -28,21 +29,32 @@ func NewSequenceMatcher(store SequenceStore, querySize int) *SequenceMatcher {
 	return &SequenceMatcher{store: store, querySize: querySize}
 }
 
-func (m *SequenceMatcher) MatchSequences(ctx context.Context, clusterID string, audits []audit.Event, processes []process.Event) ([]exec.Sequence, error) {
+func (m *SequenceMatcher) MatchSequences(ctx context.Context, clusterID string, audits []audit.Event, processes []process.Event) (exec.SequenceMatches, error) {
 	windows := sequenceWindows(audits, processes)
+	if len(windows) == 0 {
+		return exec.SequenceMatches{}, nil
+	}
+
+	// Reserve before reading so a delayed result cannot overwrite one whose
+	// inputs include events committed in the meantime by another replica.
+	version, err := m.store.ReserveStateVersion(ctx)
+	if err != nil {
+		return exec.SequenceMatches{}, err
+	}
+
 	var sequences []exec.Sequence
 	for group := range slices.Chunk(windows, m.querySize) {
 		var after *audit.Key
 		for {
 			events, err := m.store.FindSequenceAudits(ctx, clusterID, group, after, uint64(m.querySize)+1)
 			if err != nil {
-				return nil, err
+				return exec.SequenceMatches{}, err
 			}
 			hasMore := len(events) > m.querySize
 			events = events[:min(len(events), m.querySize)]
 			matches, err := m.matchPage(ctx, clusterID, events)
 			if err != nil {
-				return nil, err
+				return exec.SequenceMatches{}, err
 			}
 			sequences = append(sequences, matches...)
 			if !hasMore {
@@ -52,7 +64,7 @@ func (m *SequenceMatcher) MatchSequences(ctx context.Context, clusterID string, 
 			after = &last
 		}
 	}
-	return sequences, nil
+	return exec.SequenceMatches{Sequences: sequences, Version: version}, nil
 }
 
 func sequenceWindows(audits []audit.Event, processes []process.Event) []exec.Search {

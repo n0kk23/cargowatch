@@ -18,8 +18,8 @@ type Broker struct {
 }
 
 type BatchStore interface {
-	PublishOnce(context.Context, service.AcceptedBatch, func(context.Context) error) (bool, error)
-	ProcessOnce(context.Context, service.AcceptedBatch, func(context.Context) error) error
+	PublishWithReceipt(context.Context, service.AcceptedBatch, func(context.Context) error) (bool, error)
+	ProcessWithReceipt(context.Context, service.AcceptedBatch, func(context.Context) error) error
 }
 
 func Open(ctx context.Context, connection Connection, topics TopicsConfig, store BatchStore) (*Broker, error) {
@@ -43,7 +43,7 @@ func (b *Broker) Close() { b.conn.Close() }
 
 func (b *Broker) Publish(ctx context.Context, batch service.AcceptedBatch) (bool, error) {
 	if b.store != nil {
-		return b.store.PublishOnce(ctx, batch, func(attempt context.Context) error { return b.publish(attempt, batch) })
+		return b.store.PublishWithReceipt(ctx, batch, func(attempt context.Context) error { return b.publish(attempt, batch) })
 	}
 	return false, b.publish(ctx, batch)
 }

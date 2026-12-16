@@ -95,8 +95,9 @@ func TestAuditDetectionPersistsMatchesBeforeQuarantine(t *testing.T) {
 
 type testSequenceMatcher func() ([]exec.Sequence, error)
 
-func (f testSequenceMatcher) MatchSequences(context.Context, string, []audit.Event, []process.Event) ([]exec.Sequence, error) {
-	return f()
+func (f testSequenceMatcher) MatchSequences(context.Context, string, []audit.Event, []process.Event) (exec.SequenceMatches, error) {
+	matches, err := f()
+	return exec.SequenceMatches{Sequences: matches, Version: 1}, err
 }
 
 type testAlertStore func([]Alert) error

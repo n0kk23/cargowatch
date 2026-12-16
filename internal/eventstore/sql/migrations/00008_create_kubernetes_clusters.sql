@@ -6,9 +6,9 @@ CREATE TABLE IF NOT EXISTS kubernetes_clusters
     name String,
     is_enabled Bool,
     version Int64,
-    created_us Int64,
-    updated_us Int64,
+    created_at DateTime('UTC'),
+    updated_at DateTime('UTC'),
     is_deleted Bool
 )
-ENGINE = ReplacingMergeTree(version)
-ORDER BY id;
+ENGINE = KeeperMap(concat('/', currentDatabase(), '/kubernetes_clusters'))
+PRIMARY KEY id;

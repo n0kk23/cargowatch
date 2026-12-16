@@ -7,5 +7,5 @@ CREATE TABLE IF NOT EXISTS ingest_agents
     is_enabled Bool,
     version UInt64
 )
-ENGINE = ReplacingMergeTree(version)
-ORDER BY agent_id;
+ENGINE = KeeperMap(concat('/', currentDatabase(), '/ingest_agents'))
+PRIMARY KEY agent_id;

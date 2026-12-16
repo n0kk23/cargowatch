@@ -39,6 +39,7 @@ type Consumer struct {
 	client         jetstream.JetStream
 	consumer       jetstream.Consumer
 	requestTimeout time.Duration
+	ackInterval    time.Duration
 	retryDelay     time.Duration
 }
 
@@ -67,12 +68,18 @@ func (p *Broker) OpenConsumer(ctx context.Context) (*Consumer, error) {
 		return nil, fmt.Errorf("open ingest consumer: %w", secret.RedactError(err))
 	}
 
+	consumerConfig := consumer.CachedInfo().Config
+	ackWait := cmp.Or(consumerConfig.AckWait, defaultAckWait)
+	for _, delay := range consumerConfig.BackOff {
+		ackWait = min(ackWait, delay)
+	}
 	return &Consumer{
 		observer:       p.observer,
 		resources:      p.resources,
 		client:         p.client,
 		consumer:       consumer,
 		requestTimeout: p.requestTimeout,
+		ackInterval:    max(ackWait/2, time.Nanosecond),
 		retryDelay:     p.retryDelay,
 	}, nil
 }
@@ -80,13 +87,16 @@ func (p *Broker) OpenConsumer(ctx context.Context) (*Consumer, error) {
 func openDurableConsumer(ctx context.Context, stream jetstream.Stream, ackWait time.Duration) (jetstream.Consumer, error) {
 	consumer, err := stream.Consumer(ctx, consumerName)
 	if errors.Is(err, jetstream.ErrConsumerNotFound) {
-		return stream.CreateConsumer(ctx, jetstream.ConsumerConfig{
+		consumer, err = stream.CreateConsumer(ctx, jetstream.ConsumerConfig{
 			Durable:       consumerName,
 			DeliverPolicy: jetstream.DeliverAllPolicy,
 			AckPolicy:     jetstream.AckExplicitPolicy,
 			AckWait:       cmp.Or(ackWait, defaultAckWait),
 			MaxDeliver:    unlimitedDeliveries,
 		})
+		if errors.Is(err, jetstream.ErrConsumerExists) {
+			consumer, err = stream.Consumer(ctx, consumerName)
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -172,7 +182,7 @@ func (c *Consumer) process(ctx context.Context, msg jetstream.Msg, process func(
 		reason = service.QuarantineInvalidBatch
 	} else {
 		accepted.PublishedAt = meta.Timestamp
-		err := process(ctx, accepted)
+		err := c.processWithAckProgress(ctx, msg, accepted, process, logger)
 		switch {
 		case errors.Is(err, event.ErrInvalidPayload):
 			reason = service.QuarantineInvalidBatch
@@ -202,6 +212,35 @@ func (c *Consumer) process(ctx context.Context, msg jetstream.Msg, process func(
 		)
 	}
 	return msg.DoubleAck(ctx)
+}
+
+// Keep a live handler's delivery pending. Once the handler stops or its
+// process exits, the broker can hand unacknowledged work to another replica.
+func (c *Consumer) processWithAckProgress(ctx context.Context, msg jetstream.Msg, batch service.AcceptedBatch, process func(context.Context, service.AcceptedBatch) error, logger *zap.Logger) error {
+	pending, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	defer func() {
+		stop()
+		<-done
+	}()
+
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(c.ackInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-pending.Done():
+				return
+			case <-ticker.C:
+				if err := msg.InProgress(); err != nil {
+					logger.Warn("JetStream acknowledgment extension failed", zap.Error(secret.RedactError(err)))
+				}
+			}
+		}
+	}()
+
+	return process(ctx, batch)
 }
 
 func (c *Consumer) quarantine(ctx context.Context, msg jetstream.Msg, sequence uint64, reason string) error {

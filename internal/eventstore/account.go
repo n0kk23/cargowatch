@@ -104,11 +104,6 @@ func (s *AccountStore) Check(ctx context.Context) error {
 }
 
 func (s *AccountStore) GrantRole(ctx context.Context, issuer string, binding account.RoleBinding) error {
-	if err := s.db.registryWrites.Acquire(ctx, 1); err != nil {
-		return err
-	}
-	defer s.db.registryWrites.Release(1)
-
 	if binding.ClusterID != nil {
 		if _, err := s.db.findCluster(ctx, *binding.ClusterID); err != nil {
 			return err
@@ -118,16 +113,11 @@ func (s *AccountStore) GrantRole(ctx context.Context, issuer string, binding acc
 }
 
 func (s *AccountStore) RevokeRole(ctx context.Context, issuer string, binding account.RoleBinding) error {
-	if err := s.db.registryWrites.Acquire(ctx, 1); err != nil {
-		return err
-	}
-	defer s.db.registryWrites.Release(1)
-
 	return s.writeRoleBinding(ctx, issuer, binding, false)
 }
 
 func (s *AccountStore) writeRoleBinding(ctx context.Context, issuer string, binding account.RoleBinding, active bool) error {
-	version, err := s.db.reserveStateVersions(ctx, 1)
+	version, err := s.db.ReserveStateVersion(ctx)
 	if err != nil {
 		return err
 	}
@@ -190,7 +180,7 @@ func (s *AccountStore) ReplaceRolePermissions(ctx context.Context, policy accoun
 		return err
 	}
 
-	version, err := s.db.reserveStateVersions(ctx, 1)
+	version, err := s.db.ReserveStateVersion(ctx)
 	if err != nil {
 		return err
 	}

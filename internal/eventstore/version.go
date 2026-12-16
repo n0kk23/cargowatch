@@ -2,33 +2,49 @@ package eventstore
 
 import (
 	"context"
+	_ "embed"
 	"errors"
-	"math"
+
+	"github.com/ClickHouse/clickhouse-go/v2"
 )
 
-// reserveStateVersions assigns write order before rows reach ClickHouse. The
-// database maximum seeds the single writer after a restart without using wall time.
-func (db *ClickHouse) reserveStateVersions(ctx context.Context, count uint64) (uint64, error) {
-	if err := db.stateVersions.Acquire(ctx, 1); err != nil {
-		return 0, err
-	}
-	defer db.stateVersions.Release(1)
+//go:embed sql/14_state/reserve.sql
+var stateVersionsSQL string
 
-	if db.stateVersion == 0 {
-		version, err := db.queries.LatestStateVersion(ctx)
-		if err != nil {
-			return 0, err
-		}
-		if version == nil {
-			return 0, errors.New("ClickHouse state version is missing")
-		}
-		db.stateVersion = *version
+// ReserveStateVersion orders writes across backends using the installation's
+// Keeper counter. The counter and ClickHouse data must be restored together.
+func (db *ClickHouse) ReserveStateVersion(ctx context.Context) (uint64, error) {
+	var version uint64
+	err := db.conn.QueryRowContext(ctx, stateVersionsSQL, clickhouse.Named("version_count", 1)).Scan(&version)
+	if err == nil && version == 0 {
+		return 0, errors.New("missing state version from ClickHouse")
 	}
-	if count > math.MaxUint64-db.stateVersion {
-		return 0, errors.New("ClickHouse state version exhausted")
-	}
+	return version, err
+}
 
-	first := db.stateVersion + 1
-	db.stateVersion += count
-	return first, nil
+func (db *ClickHouse) reserveStateVersions(ctx context.Context, count uint64) ([]uint64, error) {
+	rows, err := db.conn.QueryContext(ctx, stateVersionsSQL, clickhouse.Named("version_count", count))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	versions := make([]uint64, 0, count)
+	for rows.Next() {
+		var version uint64
+		if err := rows.Scan(&version); err != nil {
+			return nil, err
+		}
+		if version == 0 {
+			return nil, errors.New("missing state version from ClickHouse")
+		}
+		versions = append(versions, version)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if uint64(len(versions)) != count {
+		return nil, errors.New("incomplete state versions from ClickHouse")
+	}
+	return versions, nil
 }

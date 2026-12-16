@@ -3,17 +3,23 @@ package eventstore
 import (
 	"context"
 	"database/sql"
+	_ "embed"
 	"errors"
 	"time"
 	"uuid"
+
+	"github.com/ClickHouse/clickhouse-go/v2"
 
 	"cargowatch/internal/cluster"
 	"cargowatch/internal/eventstore/queries"
 	ingestservice "cargowatch/internal/ingest/service"
 )
 
+//go:embed sql/10_cluster_registry/update.sql
+var updateClusterSQL string
+
 func (db *ClickHouse) CreateCluster(ctx context.Context, name string) (cluster.Cluster, error) {
-	now := time.Now().UTC().Truncate(time.Microsecond)
+	now := time.Now().UTC().Truncate(time.Second)
 	record := cluster.Cluster{
 		ID:        uuid.NewV4(),
 		Name:      name,
@@ -22,22 +28,17 @@ func (db *ClickHouse) CreateCluster(ctx context.Context, name string) (cluster.C
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
-	if err := db.writeCluster(ctx, record, false); err != nil {
-		return cluster.Cluster{}, err
-	}
-	return record, nil
-}
-
-func (db *ClickHouse) writeCluster(ctx context.Context, record cluster.Cluster, deleted bool) error {
-	return db.queries.WriteCluster(ctx, queries.WriteClusterParams{
+	if err := db.queries.CreateCluster(ctx, queries.CreateClusterParams{
 		ID:        record.ID.String(),
 		Name:      record.Name,
 		IsEnabled: record.IsEnabled,
 		Version:   record.Version,
-		CreatedUs: record.CreatedAt.UnixMicro(),
-		UpdatedUs: record.UpdatedAt.UnixMicro(),
-		IsDeleted: deleted,
-	})
+		CreatedAt: record.CreatedAt,
+		UpdatedAt: record.UpdatedAt,
+	}); err != nil {
+		return cluster.Cluster{}, err
+	}
+	return record, nil
 }
 
 func (db *ClickHouse) findCluster(ctx context.Context, id uuid.UUID) (cluster.Cluster, error) {
@@ -54,8 +55,8 @@ func (db *ClickHouse) findCluster(ctx context.Context, id uuid.UUID) (cluster.Cl
 		Name:      row.Name,
 		IsEnabled: row.IsEnabled,
 		Version:   row.Version,
-		CreatedAt: time.UnixMicro(row.CreatedUs).UTC(),
-		UpdatedAt: time.UnixMicro(row.UpdatedUs).UTC(),
+		CreatedAt: row.CreatedAt.UTC(),
+		UpdatedAt: row.UpdatedAt.UTC(),
 	}, nil
 }
 
@@ -79,8 +80,8 @@ func (db *ClickHouse) ListClusters(ctx context.Context) ([]cluster.Cluster, erro
 			Name:      row.Name,
 			IsEnabled: row.IsEnabled,
 			Version:   row.Version,
-			CreatedAt: time.UnixMicro(row.CreatedUs).UTC(),
-			UpdatedAt: time.UnixMicro(row.UpdatedUs).UTC(),
+			CreatedAt: row.CreatedAt.UTC(),
+			UpdatedAt: row.UpdatedAt.UTC(),
 		})
 	}
 	if len(clusters) == 0 {
@@ -95,9 +96,9 @@ func (db *ClickHouse) ListClusters(ctx context.Context) ([]cluster.Cluster, erro
 	if err != nil {
 		return nil, err
 	}
-	enabledAgents := make(map[string]struct{}, len(enabled))
-	for _, id := range enabled {
-		enabledAgents[id] = struct{}{}
+	agentClusters := make(map[string]string, len(enabled))
+	for _, agent := range enabled {
+		agentClusters[agent.AgentID] = agent.ClusterID
 	}
 	for _, row := range reports {
 		position, found := positions[row.ClusterID]
@@ -114,7 +115,7 @@ func (db *ClickHouse) ListClusters(ctx context.Context) ([]cluster.Cluster, erro
 		if record.FirstReadyAt == nil || first.Before(*record.FirstReadyAt) {
 			record.FirstReadyAt = &first
 		}
-		if _, enabled := enabledAgents[row.AgentID]; !enabled {
+		if agentClusters[row.AgentID] != row.ClusterID {
 			continue
 		}
 		record.AgentSources = append(record.AgentSources, cluster.AgentSource{
@@ -159,11 +160,6 @@ func (db *ClickHouse) RecordProcessedBatch(ctx context.Context, id uuid.UUID, so
 }
 
 func (db *ClickHouse) SetClusterEnabled(ctx context.Context, id uuid.UUID, enabled bool, version int64) error {
-	if err := db.registryWrites.Acquire(ctx, 1); err != nil {
-		return err
-	}
-	defer db.registryWrites.Release(1)
-
 	record, err := db.findCluster(ctx, id)
 	if err != nil {
 		return err
@@ -172,10 +168,7 @@ func (db *ClickHouse) SetClusterEnabled(ctx context.Context, id uuid.UUID, enabl
 		return cluster.ErrVersionConflict
 	}
 
-	record.IsEnabled = enabled
-	record.Version++
-	record.UpdatedAt = time.Now().UTC()
-	return db.writeCluster(ctx, record, false)
+	return db.updateCluster(ctx, record, enabled, false)
 }
 
 func (db *ClickHouse) IsClusterEnabled(ctx context.Context, id uuid.UUID) (bool, error) {
@@ -187,25 +180,45 @@ func (db *ClickHouse) IsClusterEnabled(ctx context.Context, id uuid.UUID) (bool,
 }
 
 func (db *ClickHouse) DeleteCluster(ctx context.Context, id uuid.UUID) error {
-	if err := db.registryWrites.Acquire(ctx, 1); err != nil {
-		return err
-	}
-	defer db.registryWrites.Release(1)
+	for ctx.Err() == nil {
+		record, err := db.findCluster(ctx, id)
+		if err != nil {
+			return err
+		}
 
-	record, err := db.findCluster(ctx, id)
-	if err != nil {
-		return err
+		// Keep a tombstone so a delayed update cannot recreate a deleted UUID.
+		if err := db.updateCluster(ctx, record, record.IsEnabled, true); !errors.Is(err, cluster.ErrVersionConflict) {
+			return err
+		}
 	}
+	return ctx.Err()
+}
 
-	// Cluster UUIDs are never reused. A tombstone hides all associated state in one write.
-	record.Version++
-	record.UpdatedAt = time.Now().UTC()
-	return db.writeCluster(ctx, record, true)
+func (db *ClickHouse) updateCluster(ctx context.Context, record cluster.Cluster, enabled, deleted bool) error {
+	_, err := db.conn.ExecContext(ctx, updateClusterSQL,
+		clickhouse.Named("id", record.ID.String()),
+		clickhouse.Named("expected_version", record.Version),
+		clickhouse.Named("is_enabled", enabled),
+		clickhouse.Named("is_deleted", deleted),
+	)
+	if keeperConflict(err) {
+		return cluster.ErrVersionConflict
+	}
+	return err
 }
 
 func (db *ClickHouse) CheckRegistry(ctx context.Context) error {
 	if err := db.queries.CheckRegistry(ctx); err != nil {
 		return err
 	}
-	return db.queries.CheckAlertStatuses(ctx)
+	if err := db.queries.CheckAlertStatuses(ctx); err != nil {
+		return err
+	}
+	// A LIMIT 0 schema probe does not contact Keeper. The nil UUID is never
+	// registered and forces a point lookup without scanning the registry.
+	_, err := db.queries.FindCluster(ctx, queries.FindClusterParams{ClusterID: uuid.Nil().String()})
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	return nil
 }

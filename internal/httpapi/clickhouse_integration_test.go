@@ -46,6 +46,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	defer cancel()
 
 	container, err := clickhouse.Run(startup, "docker.io/clickhouse/clickhouse-server:26.8",
+		clickhouse.WithConfigFile("../../deploy/clickhouse/keeper.xml"),
 		clickhouse.WithDatabase("cargowatch"),
 		clickhouse.WithUsername("cargowatch"),
 		clickhouse.WithPassword("integration-only"),

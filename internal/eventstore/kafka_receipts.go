@@ -27,11 +27,11 @@ func (s *KafkaBatchStore) Check(ctx context.Context) error {
 	return s.db.queries.CheckKafkaReceipts(ctx)
 }
 
-func (s *KafkaBatchStore) PublishOnce(ctx context.Context, batch service.AcceptedBatch, publish func(context.Context) error) (bool, error) {
+func (s *KafkaBatchStore) PublishWithReceipt(ctx context.Context, batch service.AcceptedBatch, publish func(context.Context) error) (bool, error) {
 	return s.once(ctx, batch, false, publish)
 }
 
-func (s *KafkaBatchStore) ProcessOnce(ctx context.Context, batch service.AcceptedBatch, process func(context.Context) error) error {
+func (s *KafkaBatchStore) ProcessWithReceipt(ctx context.Context, batch service.AcceptedBatch, process func(context.Context) error) error {
 	_, err := s.once(ctx, batch, true, process)
 	return err
 }
@@ -51,12 +51,9 @@ func (s *KafkaBatchStore) once(ctx context.Context, batch service.AcceptedBatch,
 		BatchID:   uuid.UUID(batch.Batch.ID).String(),
 		Processed: processed,
 	}
-	// Kafka effects execute once per in-flight key in the single backend.
-	// Only completed receipts are durable. A crash before the receipt allows replay.
-	if _, active := s.db.kafkaInFlight.LoadOrStore(key, struct{}{}); active {
-		return false, errors.New("kafka batch is already in progress")
-	}
-	defer s.db.kafkaInFlight.Delete(key)
+	// A receipt records a completed effect. Replicas can race before it
+	// exists, or crash after the effect and before recording it. The broker
+	// may deliver either attempt, so the stored effects must be idempotent.
 
 	if _, err := s.db.queries.FindKafkaReceipt(ctx, key); !errors.Is(err, sql.ErrNoRows) {
 		if err != nil {

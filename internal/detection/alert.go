@@ -14,4 +14,5 @@ type Alert struct {
 	EventTimeUS int64
 	EventKey    json.RawMessage
 	Sequence    *exec.Sequence
+	Version     uint64
 }

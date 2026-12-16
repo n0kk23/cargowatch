@@ -3,108 +3,107 @@ package eventstore
 import (
 	"context"
 	"database/sql"
+	_ "embed"
 	"errors"
 	"time"
 	"uuid"
+
+	"github.com/ClickHouse/clickhouse-go/v2"
 
 	"cargowatch/internal/cluster"
 	"cargowatch/internal/eventstore/queries"
 	ingestservice "cargowatch/internal/ingest/service"
 )
 
-func (db *ClickHouse) RegisterAgent(ctx context.Context, agentID ingestservice.AgentID, clusterID uuid.UUID) error {
-	if err := db.registryWrites.Acquire(ctx, 1); err != nil {
-		return err
-	}
-	defer db.registryWrites.Release(1)
+//go:embed sql/10_cluster_registry/rebind.sql
+var rebindAgentSQL string
 
+func (db *ClickHouse) RegisterAgent(ctx context.Context, agentID ingestservice.AgentID, clusterID uuid.UUID) error {
 	if _, err := db.findCluster(ctx, clusterID); err != nil {
 		return err
 	}
+
 	agent := uuid.UUID(agentID).String()
+	for ctx.Err() == nil {
+		err := db.bindAgent(ctx, agent, clusterID)
+		if !keeperConflict(err) {
+			return err
+		}
+	}
+	return ctx.Err()
+}
+
+func (db *ClickHouse) bindAgent(ctx context.Context, agent string, clusterID uuid.UUID) error {
 	current, err := db.queries.FindAgentCluster(ctx, queries.FindAgentClusterParams{AgentID: agent})
-	if err == nil {
-		currentID, err := uuid.Parse(current)
+	if errors.Is(err, sql.ErrNoRows) {
+		return db.queries.WriteAgent(ctx, queries.WriteAgentParams{
+			AgentID:   agent,
+			ClusterID: clusterID.String(),
+			IsEnabled: true,
+			Version:   1,
+		})
+	}
+	if err != nil {
+		return err
+	}
+
+	currentID, err := uuid.Parse(current.ClusterID)
+	if err != nil || currentID == clusterID {
+		return err
+	}
+	if _, err := db.findCluster(ctx, currentID); !errors.Is(err, cluster.ErrClusterNotFound) {
 		if err != nil {
 			return err
 		}
-		if currentID == clusterID {
-			return nil
-		}
-		if _, err := db.findCluster(ctx, currentID); !errors.Is(err, cluster.ErrClusterNotFound) {
-			if err != nil {
-				return err
-			}
-			return ingestservice.ErrAgentAlreadyBound
-		}
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return err
+		return ingestservice.ErrAgentAlreadyBound
 	}
 
-	version, err := db.reserveStateVersions(ctx, 1)
-	if err != nil {
-		return err
-	}
-
-	return db.queries.WriteAgent(ctx, queries.WriteAgentParams{
-		AgentID:   agent,
-		ClusterID: clusterID.String(),
-		IsEnabled: true,
-		Version:   version,
-	})
+	// Agent registrations survive a cluster tombstone and can be rebound once
+	// that cluster is deleted. CAS prevents two replacements claiming one agent.
+	_, err = db.conn.ExecContext(ctx, rebindAgentSQL,
+		clickhouse.Named("agent_id", agent),
+		clickhouse.Named("cluster_id", clusterID.String()),
+		clickhouse.Named("expected_version", current.Version),
+	)
+	return err
 }
 
 func (db *ClickHouse) FindEnabledAgentCluster(ctx context.Context, agentID ingestservice.AgentID) (uuid.UUID, error) {
-	id, err := db.queries.FindEnabledAgentCluster(ctx, queries.FindEnabledAgentClusterParams{AgentID: uuid.UUID(agentID).String()})
+	row, err := db.queries.FindAgentCluster(ctx, queries.FindAgentClusterParams{AgentID: uuid.UUID(agentID).String()})
 	if errors.Is(err, sql.ErrNoRows) {
 		return uuid.Nil(), nil
 	}
+	if err != nil || !row.IsEnabled {
+		return uuid.Nil(), err
+	}
+
+	id, err := uuid.Parse(row.ClusterID)
 	if err != nil {
 		return uuid.Nil(), err
 	}
-	return uuid.Parse(id)
+	enabled, err := db.IsClusterEnabled(ctx, id)
+	if err != nil || !enabled {
+		return uuid.Nil(), err
+	}
+	return id, nil
 }
 
 func (db *ClickHouse) RecordAgentReady(ctx context.Context, agentID ingestservice.AgentID, report ingestservice.ReadyReport) (bool, error) {
-	if err := db.registryWrites.Acquire(ctx, 1); err != nil {
-		return false, err
-	}
-	defer db.registryWrites.Release(1)
-
 	clusterID, err := db.FindEnabledAgentCluster(ctx, agentID)
 	if err != nil || clusterID == uuid.Nil() {
 		return false, err
 	}
 
-	key := queries.FindFirstReadyParams{
-		ClusterID: clusterID.String(),
-		AgentID:   uuid.UUID(agentID).String(),
-		NodeName:  report.NodeName,
-		Source:    string(report.Source),
-	}
-	now := time.Now().UTC()
-	first, err := db.queries.FindFirstReady(ctx, key)
-	if errors.Is(err, sql.ErrNoRows) {
-		first = now.UnixMicro()
-	} else if err != nil {
-		return false, err
-	}
-
-	version, err := db.reserveStateVersions(ctx, 1)
-	if err != nil {
-		return false, err
-	}
-
+	// ClickHouse merges the earliest report time and the latest report tuple
+	// independently so concurrent or delayed writes cannot regress either.
 	err = db.queries.WriteReady(ctx, queries.WriteReadyParams{
-		ClusterID:             key.ClusterID,
-		AgentID:               key.AgentID,
-		NodeName:              key.NodeName,
-		Source:                key.Source,
+		ClusterID:             clusterID.String(),
+		AgentID:               agentID.String(),
+		NodeName:              report.NodeName,
+		Source:                string(report.Source),
 		AgentVersion:          report.AgentVersion,
-		FirstReportedUs:       first,
-		ReportedUs:            now.UnixMicro(),
+		ReportedUs:            time.Now().UnixMicro(),
 		ReportIntervalSeconds: report.ReportIntervalSeconds,
-		Version:               version,
 	})
 	return err == nil, err
 }

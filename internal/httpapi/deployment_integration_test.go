@@ -23,7 +23,7 @@ func checkDeploymentChanges(t *testing.T, svc *deploymentservice.Service) {
 
 	const clusterID = "67f4ae76-e0f0-4bc7-86cd-cbd934820036"
 	const foreignID = "67f4ae76-e0f0-4bc7-86cd-cbd934820037"
-	at := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
+	at := time.Date(2026, 12, 7, 9, 0, 0, 123_456_789, time.UTC)
 	firstChange := deployment.Transition{
 		Namespace:          "test",
 		Deployment:         "web",
@@ -47,7 +47,7 @@ func checkDeploymentChanges(t *testing.T, svc *deploymentservice.Service) {
 		Namespace:          "test",
 		Deployment:         "web",
 		DeploymentUID:      "deployment-uid",
-		CreatedAt:          at,
+		CreatedAt:          at.In(time.FixedZone("UTC+3", 3*int(time.Hour/time.Second))),
 		ObservedAt:         at.Add(2 * time.Minute),
 		PreviousGeneration: 2,
 		Generation:         3,

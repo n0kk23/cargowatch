@@ -1,15 +1,17 @@
 package deployment
 
+import "time"
+
 type Key struct {
-	CreatedUS          int64  `json:"createdAtMicros"`
-	DeploymentUID      string `json:"deploymentUid"`
-	Generation         int64  `json:"generation"`
-	PreviousGeneration int64  `json:"previousGeneration"`
+	CreatedAt          time.Time `json:"createdAt"`
+	DeploymentUID      string    `json:"deploymentUid"`
+	Generation         int64     `json:"generation"`
+	PreviousGeneration int64     `json:"previousGeneration"`
 }
 
 func (e Event) CursorKey() Key {
 	return Key{
-		CreatedUS:          e.CreatedAt.UnixMicro(),
+		CreatedAt:          e.CreatedAt.UTC(),
 		DeploymentUID:      e.DeploymentUID,
 		Generation:         e.Generation,
 		PreviousGeneration: e.PreviousGeneration,

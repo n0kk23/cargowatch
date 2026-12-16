@@ -9,20 +9,13 @@ import (
 	"context"
 )
 
-const latestStateVersion = `-- name: LatestStateVersion :one
-SELECT CAST(greatest(
-    (SELECT max(version) FROM ingest_agents),
-    (SELECT max(version) FROM ingest_agent_sources),
-    (SELECT max(version) FROM role_bindings),
-    (SELECT max(version) FROM role_permissions),
-    (SELECT max(version) FROM alert_statuses),
-    (SELECT max(version) FROM cargowatch_detection_alerts)
-) AS UInt64) AS version;
+const latestRoleBindingVersion = `-- name: LatestRoleBindingVersion :one
+SELECT CAST(max(version) AS UInt64) AS version FROM role_bindings;
 `
 
-func (q *Queries) LatestStateVersion(ctx context.Context) (*uint64, error) {
-	row := q.db.QueryRowContext(ctx, latestStateVersion)
-	var version *uint64
+func (q *Queries) LatestRoleBindingVersion(ctx context.Context) (uint64, error) {
+	row := q.db.QueryRowContext(ctx, latestRoleBindingVersion)
+	var version uint64
 	err := row.Scan(&version)
 	return version, err
 }

@@ -64,8 +64,8 @@ func checkRevocations(t *testing.T, ctx context.Context, db *eventstore.ClickHou
 	if profile, err := store.FindProfile(ctx, hash); err != nil || !profile.Can(account.ReadEvents, scope) {
 		t.Fatalf("initial session grant: %+v, err=%v", profile.Grants, err)
 	}
-	grantVersion, err := q.LatestStateVersion(ctx)
-	if err != nil || grantVersion == nil {
+	grantVersion, err := q.LatestRoleBindingVersion(ctx)
+	if err != nil || grantVersion == 0 {
 		t.Fatalf("read latest state version: %v", err)
 	}
 
@@ -82,7 +82,7 @@ func checkRevocations(t *testing.T, ctx context.Context, db *eventstore.ClickHou
 		Role:      string(binding.Role),
 		ClusterID: clusterID.String(),
 		Active:    true,
-		Version:   *grantVersion,
+		Version:   grantVersion,
 	}); err != nil {
 		t.Fatal(err)
 	}

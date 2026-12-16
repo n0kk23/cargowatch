@@ -2,6 +2,7 @@
 -- +goose Up
 CREATE TABLE IF NOT EXISTS alert_statuses
 (
+    key String,
     cluster_id String,
     alert_digest String,
     status String,
@@ -9,5 +10,5 @@ CREATE TABLE IF NOT EXISTS alert_statuses
     actor String,
     version UInt64
 )
-ENGINE = ReplacingMergeTree(version)
-ORDER BY (cluster_id, alert_digest);
+ENGINE = KeeperMap(concat('/', currentDatabase(), '/alert_statuses'))
+PRIMARY KEY key;

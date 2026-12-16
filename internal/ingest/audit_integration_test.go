@@ -108,6 +108,7 @@ func checkAuditPersistence(
 	t.Helper()
 
 	container, err := clickhouse.Run(ctx, "docker.io/clickhouse/clickhouse-server:26.8",
+		clickhouse.WithConfigFile("../../deploy/clickhouse/keeper.xml"),
 		clickhouse.WithDatabase("cargowatch"),
 		clickhouse.WithUsername("cargowatch"),
 		clickhouse.WithPassword("integration-only"),

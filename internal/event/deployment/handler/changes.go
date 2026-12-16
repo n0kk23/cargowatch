@@ -71,7 +71,7 @@ func List(svc Service) http.HandlerFunc {
 			return
 		}
 		after, err := httpx.DecodeCursor[deployment.Key](params.Get("cursor"))
-		if err != nil || (after != nil && (after.DeploymentUID == "" ||
+		if err != nil || (after != nil && (after.CreatedAt.IsZero() || after.DeploymentUID == "" ||
 			after.PreviousGeneration <= 0 || after.Generation <= after.PreviousGeneration)) {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid cursor")
 			return

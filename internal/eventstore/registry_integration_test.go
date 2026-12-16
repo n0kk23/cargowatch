@@ -40,6 +40,7 @@ func TestClickHouseClusterRegistry(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	container, err := clickhouse.Run(ctx, "docker.io/clickhouse/clickhouse-server:26.8",
+		clickhouse.WithConfigFile("../../deploy/clickhouse/keeper.xml"),
 		clickhouse.WithDatabase("cargowatch"),
 		clickhouse.WithUsername("cargowatch"),
 		clickhouse.WithPassword("integration-only"),
@@ -58,6 +59,8 @@ func TestClickHouseClusterRegistry(t *testing.T) {
 	}
 	db := eventstore.Open(database)
 	t.Cleanup(func() { _ = db.Close() })
+	peer := eventstore.Open(database)
+	t.Cleanup(func() { _ = peer.Close() })
 	probes := httpapi.New(httpapi.Config{
 		CheckReady:    func(context.Context) error { return nil },
 		CheckRegistry: db.CheckRegistry,
@@ -98,7 +101,7 @@ func TestClickHouseClusterRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Run("Kafka batch receipts", func(t *testing.T) {
-		checkKafkaBatchReceipts(t, ctx, db, q, initialID)
+		checkKafkaBatchReceipts(t, ctx, db, peer, q, initialID)
 	})
 
 	docker, err := testcontainers.NewDockerClientWithOpts(ctx)
@@ -121,7 +124,7 @@ func TestClickHouseClusterRegistry(t *testing.T) {
 
 	clusters := clusterservice.New(db, clusterservice.DefaultTimeout)
 	agents := db
-	checkAlertStatuses(t, ctx, db, initialID)
+	checkAlertStatuses(t, ctx, db, peer, initialID)
 
 	firstCluster := initialID.String()
 
@@ -303,7 +306,7 @@ func TestClickHouseClusterRegistry(t *testing.T) {
 	checkEnabled(registeredCluster.ID, true)
 	disabled := checkCluster(firstCluster, false, 2)
 	recordReady(firstAgent, false)
-	if !disabled.CreatedAt.Equal(before.CreatedAt) || !disabled.UpdatedAt.After(before.UpdatedAt) {
+	if !disabled.CreatedAt.Equal(before.CreatedAt) || disabled.UpdatedAt.Before(before.UpdatedAt) {
 		t.Fatalf("unexpected metadata after update: before=%+v after=%+v", before, disabled)
 	}
 	checkCluster(secondCluster, true, 1)
@@ -320,14 +323,17 @@ func TestClickHouseClusterRegistry(t *testing.T) {
 
 	request(http.MethodPatch, firstClusterPath, `{"isEnabled":true,"version":2}`, http.StatusNoContent)
 	checkAgent(firstAgent, initialID)
-	version, err := q.LatestStateVersion(ctx)
-	if err != nil || version == nil {
-		t.Fatalf("read latest state version: %v", err)
+	// Use the fixture's direct ClickHouse connection to seed a disabled agent.
+	agentKey := firstAgent.String()
+	registered, err := q.FindAgentCluster(ctx, queries.FindAgentClusterParams{AgentID: agentKey})
+	if err != nil {
+		t.Fatal(err)
 	}
 	if err := q.WriteAgent(ctx, queries.WriteAgentParams{
-		AgentID:   uuid.UUID(firstAgent).String(),
-		ClusterID: initialID.String(),
-		Version:   *version + 1,
+		AgentID:   agentKey,
+		ClusterID: registered.ClusterID,
+		IsEnabled: false,
+		Version:   registered.Version + 1,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -340,26 +346,28 @@ func TestClickHouseClusterRegistry(t *testing.T) {
 	request(http.MethodPost, ingestPath, payload, http.StatusNoContent)
 
 	start := make(chan struct{})
-	results := make(chan int, 2)
-	for range 2 {
+	results := make(chan error, 2)
+	for _, replica := range []*eventstore.ClickHouse{db, peer} {
 		go func() {
 			<-start
-			response := httptest.NewRecorder()
-			router.ServeHTTP(response, httptest.NewRequest(
-				http.MethodPatch,
-				firstClusterPath,
-				strings.NewReader(`{"isEnabled":false,"version":3}`),
-			))
-			results <- response.Code
+			results <- replica.SetClusterEnabled(ctx, initialID, false, 3)
 		}()
 	}
 	close(start)
-	statuses := map[int]int{}
+	successes, conflicts := 0, 0
 	for range 2 {
-		statuses[<-results]++
+		err := <-results
+		switch {
+		case err == nil:
+			successes++
+		case errors.Is(err, cluster.ErrVersionConflict):
+			conflicts++
+		default:
+			t.Fatal(err)
+		}
 	}
-	if statuses[http.StatusNoContent] != 1 || statuses[http.StatusConflict] != 1 {
-		t.Fatalf("concurrent updates: want one success and one conflict, got %v", statuses)
+	if successes != 1 || conflicts != 1 {
+		t.Fatalf("concurrent updates across replicas: successes=%d conflicts=%d", successes, conflicts)
 	}
 	checkCluster(firstCluster, false, 4)
 
@@ -435,7 +443,7 @@ func (history auditHistory) ListAudit(_ context.Context, query audit.Query) ([]a
 	return nil, nil
 }
 
-func checkKafkaBatchReceipts(t *testing.T, ctx context.Context, db *eventstore.ClickHouse, q *queries.Queries, clusterID uuid.UUID) {
+func checkKafkaBatchReceipts(t *testing.T, ctx context.Context, db, peer *eventstore.ClickHouse, q *queries.Queries, clusterID uuid.UUID) {
 	t.Helper()
 
 	const window = time.Minute
@@ -449,28 +457,28 @@ func checkKafkaBatchReceipts(t *testing.T, ctx context.Context, db *eventstore.C
 	failed := errors.New("operation failed")
 	fail := func(context.Context) error { return failed }
 	succeed := func(context.Context) error { return nil }
-	if duplicate, err := store.PublishOnce(ctx, batch, fail); duplicate || !errors.Is(err, failed) {
+	if duplicate, err := store.PublishWithReceipt(ctx, batch, fail); duplicate || !errors.Is(err, failed) {
 		t.Fatalf("failed publication: duplicate=%t, err=%v", duplicate, err)
 	}
-	if duplicate, err := store.PublishOnce(ctx, batch, succeed); duplicate || err != nil {
+	if duplicate, err := store.PublishWithReceipt(ctx, batch, succeed); duplicate || err != nil {
 		t.Fatalf("retry publication: duplicate=%t, err=%v", duplicate, err)
 	}
-	reopened := eventstore.NewKafkaBatchStore(db, window, requestTimeout)
-	if duplicate, err := reopened.PublishOnce(ctx, batch, fail); !duplicate || err != nil {
+	reopened := eventstore.NewKafkaBatchStore(peer, window, requestTimeout)
+	if duplicate, err := reopened.PublishWithReceipt(ctx, batch, fail); !duplicate || err != nil {
 		t.Fatalf("repeat publication: duplicate=%t, err=%v", duplicate, err)
 	}
 	otherCluster := batch
 	otherCluster.ClusterID = uuid.MustParse("00000000-0000-0000-0000-000000000202")
-	if duplicate, err := reopened.PublishOnce(ctx, otherCluster, succeed); duplicate || err != nil {
+	if duplicate, err := reopened.PublishWithReceipt(ctx, otherCluster, succeed); duplicate || err != nil {
 		t.Fatalf("publish in another cluster: duplicate=%t, err=%v", duplicate, err)
 	}
-	if err := store.ProcessOnce(ctx, batch, fail); !errors.Is(err, failed) {
+	if err := store.ProcessWithReceipt(ctx, batch, fail); !errors.Is(err, failed) {
 		t.Fatalf("first processing attempt: %v", err)
 	}
-	if err := store.ProcessOnce(ctx, batch, succeed); err != nil {
+	if err := store.ProcessWithReceipt(ctx, batch, succeed); err != nil {
 		t.Fatal(err)
 	}
-	if err := reopened.ProcessOnce(ctx, batch, fail); err != nil {
+	if err := reopened.ProcessWithReceipt(ctx, batch, fail); err != nil {
 		t.Fatalf("repeat processing: %v", err)
 	}
 
@@ -478,14 +486,14 @@ func checkKafkaBatchReceipts(t *testing.T, ctx context.Context, db *eventstore.C
 	activeBatch.Batch.ID = ingestservice.BatchID(uuid.MustParse("00000000-0000-0000-0000-000000000203"))
 	attemptCtx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	if duplicate, err := store.PublishOnce(attemptCtx, activeBatch, func(ctx context.Context) error {
-		duplicate, err := reopened.PublishOnce(ctx, activeBatch, fail)
-		if duplicate || err == nil || errors.Is(err, failed) || ctx.Err() != nil {
-			t.Errorf("active claim: duplicate=%t, err=%v, context=%v", duplicate, err, ctx.Err())
+	if duplicate, err := store.PublishWithReceipt(attemptCtx, activeBatch, func(ctx context.Context) error {
+		duplicate, err := reopened.PublishWithReceipt(ctx, activeBatch, fail)
+		if duplicate || !errors.Is(err, failed) || ctx.Err() != nil {
+			t.Errorf("concurrent retry before receipt: duplicate=%t, err=%v, context=%v", duplicate, err, ctx.Err())
 		}
 		return ctx.Err()
 	}); duplicate || err != nil {
-		t.Fatalf("own claim: duplicate=%t, err=%v", duplicate, err)
+		t.Fatalf("original publication: duplicate=%t, err=%v", duplicate, err)
 	}
 
 	expiredBatch := batch
@@ -498,7 +506,7 @@ func checkKafkaBatchReceipts(t *testing.T, ctx context.Context, db *eventstore.C
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if duplicate, err := reopened.PublishOnce(ctx, expiredBatch, succeed); duplicate || err != nil {
+	if duplicate, err := reopened.PublishWithReceipt(ctx, expiredBatch, succeed); duplicate || err != nil {
 		t.Fatalf("publish after expiry: duplicate=%t, err=%v", duplicate, err)
 	}
 }

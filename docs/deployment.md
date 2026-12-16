@@ -4,7 +4,7 @@ This guide installs one CargoWatch backend with ClickHouse and NATS JetStream on
 
 ## Prepare the host and Keycloak
 
-- Install Docker with Compose. Keep one CargoWatch backend instance per ClickHouse database and start with a fresh database for a new installation.
+- Install Docker with Compose and start with a fresh ClickHouse database for the current schema. The supplied Compose configuration runs one backend and enables embedded ClickHouse Keeper.
 - Choose an HTTPS origin for the REST API, such as `https://cargowatch.example.com`. Configure a reverse proxy on the Docker host to forward requests to `http://127.0.0.1:8080` with the original HTTP host.
 - Choose an ingest address reachable from the monitored clusters, such as `ingest.example.com:9090`. Port 9090 serves gRPC with mutual TLS. If a load balancer fronts it, use TCP passthrough so CargoWatch receives the agent's client certificate.
 - In Keycloak, create an OpenID Connect client named `cargowatch` with **Standard flow** enabled. Register `https://cargowatch.example.com/auth/callback` as the valid redirect URI. For a confidential client, enable **Client authentication** and save the client secret. [Keycloak Server Administration Guide](https://www.keycloak.org/docs/latest/server_admin/index.html)
@@ -55,6 +55,8 @@ The `migrate` service applies the ClickHouse schema and exits with code 0 before
 ```sh
 docker compose --env-file /srv/cargowatch/installation.env -f deploy/compose.yaml logs --tail=100 migrate cargowatch clickhouse broker
 ```
+
+For an external ClickHouse server, configure Keeper with quorum reads and a `keeper_map_path_prefix`. All backends of an installation use the same logical database and Keeper namespace. Give independent installations distinct database names when they share Keeper. Back up and restore ClickHouse data and Keeper state together because the shared counters and registry are part of the installation state. [ClickHouse Keeper](https://clickhouse.com/clickhouse/keeper)
 
 For an external Kafka cluster, set `CARGOWATCH_BROKER_TYPE=kafka` and supply its bootstrap addresses in `CARGOWATCH_BROKER_URL` as comma-separated `host:port` pairs. Pass Kafka TLS or SASL settings through `CARGOWATCH_RUNTIME_ENV_FILE`. The stock Compose file still starts the bundled NATS service. [Broker settings](../internal/config/broker.go)
 

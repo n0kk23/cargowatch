@@ -7,10 +7,11 @@ package queries
 
 import (
 	"context"
+	"time"
 )
 
 const checkRegistry = `-- name: CheckRegistry :exec
-SELECT kubernetes_clusters.id, ingest_agents.version, ingest_agent_sources.reported_us, ingest_agent_sources.version, ingest_source_progress.processed_us
+SELECT kubernetes_clusters.created_at, kubernetes_clusters.updated_at, ingest_agents.version, ingest_agent_sources.report, ingest_source_progress.processed_us
 FROM kubernetes_clusters CROSS JOIN ingest_agents CROSS JOIN ingest_agent_sources CROSS JOIN ingest_source_progress
 LIMIT 0;
 `
@@ -20,9 +21,35 @@ func (q *Queries) CheckRegistry(ctx context.Context) error {
 	return err
 }
 
+const createCluster = `-- name: CreateCluster :exec
+INSERT INTO kubernetes_clusters (id, name, is_enabled, version, created_at, updated_at, is_deleted)
+VALUES (?, ?, ?, ?, ?, ?, false);
+`
+
+type CreateClusterParams struct {
+	ID        string
+	Name      string
+	IsEnabled bool
+	Version   int64
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+func (q *Queries) CreateCluster(ctx context.Context, arg CreateClusterParams) error {
+	_, err := q.db.ExecContext(ctx, createCluster,
+		arg.ID,
+		arg.Name,
+		arg.IsEnabled,
+		arg.Version,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	return err
+}
+
 const findCluster = `-- name: FindCluster :one
-SELECT id, name, is_enabled, version, created_us, updated_us
-FROM kubernetes_clusters FINAL
+SELECT id, name, is_enabled, version, created_at, updated_at
+FROM kubernetes_clusters
 WHERE id = ? AND NOT is_deleted;
 `
 
@@ -35,8 +62,8 @@ type FindClusterRow struct {
 	Name      string
 	IsEnabled bool
 	Version   int64
-	CreatedUs int64
-	UpdatedUs int64
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 func (q *Queries) FindCluster(ctx context.Context, arg FindClusterParams) (FindClusterRow, error) {
@@ -47,15 +74,15 @@ func (q *Queries) FindCluster(ctx context.Context, arg FindClusterParams) (FindC
 		&i.Name,
 		&i.IsEnabled,
 		&i.Version,
-		&i.CreatedUs,
-		&i.UpdatedUs,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
 
 const listClusters = `-- name: ListClusters :many
-SELECT id, name, is_enabled, version, created_us, updated_us
-FROM kubernetes_clusters FINAL
+SELECT id, name, is_enabled, version, created_at, updated_at
+FROM kubernetes_clusters
 WHERE NOT is_deleted
 ORDER BY id;
 `
@@ -65,8 +92,8 @@ type ListClustersRow struct {
 	Name      string
 	IsEnabled bool
 	Version   int64
-	CreatedUs int64
-	UpdatedUs int64
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 func (q *Queries) ListClusters(ctx context.Context) ([]ListClustersRow, error) {
@@ -83,8 +110,8 @@ func (q *Queries) ListClusters(ctx context.Context) ([]ListClustersRow, error) {
 			&i.Name,
 			&i.IsEnabled,
 			&i.Version,
-			&i.CreatedUs,
-			&i.UpdatedUs,
+			&i.CreatedAt,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -131,7 +158,7 @@ func (q *Queries) ListSourceProgress(ctx context.Context) ([]IngestSourceProgres
 const recordSourceProgress = `-- name: RecordSourceProgress :exec
 INSERT INTO ingest_source_progress (cluster_id, source, processed_us)
 SELECT id, CAST(? AS String), toUnixTimestamp64Micro(now64(6))
-FROM kubernetes_clusters FINAL
+FROM kubernetes_clusters
 WHERE id = ? AND NOT is_deleted;
 `
 
@@ -142,33 +169,5 @@ type RecordSourceProgressParams struct {
 
 func (q *Queries) RecordSourceProgress(ctx context.Context, arg RecordSourceProgressParams) error {
 	_, err := q.db.ExecContext(ctx, recordSourceProgress, arg.Source, arg.ClusterID)
-	return err
-}
-
-const writeCluster = `-- name: WriteCluster :exec
-INSERT INTO kubernetes_clusters (id, name, is_enabled, version, created_us, updated_us, is_deleted)
-VALUES (?, ?, ?, ?, ?, ?, ?);
-`
-
-type WriteClusterParams struct {
-	ID        string
-	Name      string
-	IsEnabled bool
-	Version   int64
-	CreatedUs int64
-	UpdatedUs int64
-	IsDeleted bool
-}
-
-func (q *Queries) WriteCluster(ctx context.Context, arg WriteClusterParams) error {
-	_, err := q.db.ExecContext(ctx, writeCluster,
-		arg.ID,
-		arg.Name,
-		arg.IsEnabled,
-		arg.Version,
-		arg.CreatedUs,
-		arg.UpdatedUs,
-		arg.IsDeleted,
-	)
 	return err
 }

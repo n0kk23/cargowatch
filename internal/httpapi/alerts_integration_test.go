@@ -65,9 +65,23 @@ func verifyAlertFeed(t *testing.T, handler http.Handler, db *eventstore.ClickHou
 	sequence.RuleID = detection.PodExecProcessRule
 	sequence.Namespace = ""
 	sequence.Sequence = &exec.Sequence{State: exec.StateAmbiguous, Reason: exec.ReasonMultipleProcessesInWindow}
+	stale := sequence
+	stale.Sequence = &exec.Sequence{State: exec.StatePossible, Reason: exec.ReasonSingleProcessInWindow}
+	stale.Version, err = db.ReserveStateVersion(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sequence.Version, err = db.ReserveStateVersion(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	foreign := accepted
 	foreign.ClusterID = otherCluster
 	if err := db.InsertAlerts(t.Context(), []detection.Alert{accepted, sequence, foreign}); err != nil {
+		t.Fatal(err)
+	}
+	// A worker may publish the older result after another worker updated the same sequence.
+	if err := db.InsertAlerts(t.Context(), []detection.Alert{stale}); err != nil {
 		t.Fatal(err)
 	}
 

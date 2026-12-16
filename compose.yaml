@@ -9,6 +9,7 @@ services:
       - "127.0.0.1:${CARGOWATCH_CLICKHOUSE_PORT:-9000}:9000"
     volumes:
       - clickhouse-data:/var/lib/clickhouse
+      - ./deploy/clickhouse/keeper.xml:/etc/clickhouse-server/config.d/keeper.xml:ro
     healthcheck:
       test: >-
         clickhouse-client --user "$${CLICKHOUSE_USER}" --password "$${CLICKHOUSE_PASSWORD}"

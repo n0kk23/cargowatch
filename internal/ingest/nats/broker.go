@@ -150,6 +150,9 @@ func prepareStream(ctx context.Context, client jetstream.JetStream, names resour
 			MaxBytes:   cmp.Or(maxBytes, defaultStreamMaxBytes),
 			Duplicates: cmp.Or(duplicateWindow, defaultDuplicateWindow),
 		})
+		if errors.Is(err, jetstream.ErrStreamNameAlreadyInUse) {
+			stream, err = client.Stream(ctx, names.stream)
+		}
 	}
 	if err != nil {
 		return fmt.Errorf("open JetStream stream %s: %w", names.stream, secret.RedactError(err))

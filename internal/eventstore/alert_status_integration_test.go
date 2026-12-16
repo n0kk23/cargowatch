@@ -13,7 +13,7 @@ import (
 	"cargowatch/internal/eventstore"
 )
 
-func checkAlertStatuses(t *testing.T, ctx context.Context, store *eventstore.ClickHouse, clusterID uuid.UUID) {
+func checkAlertStatuses(t *testing.T, ctx context.Context, store, peer *eventstore.ClickHouse, clusterID uuid.UUID) {
 	t.Helper()
 	key := alert.Key{Source: detection.Hubble, RuleID: "drop", EventKey: "example"}
 	digest := key.ID().Digest()
@@ -26,12 +26,12 @@ func checkAlertStatuses(t *testing.T, ctx context.Context, store *eventstore.Cli
 	if err != nil || ack.Status != alert.Acknowledged || ack.StatusChangedAt == nil || ack.StatusChangedBy == nil || *ack.StatusChangedBy != actor {
 		t.Fatalf("acknowledge: %+v, error = %v", ack, err)
 	}
-	retry, err := store.SetAlertStatus(ctx, clusterID, digest, alert.Acknowledged, &otherActor)
+	retry, err := peer.SetAlertStatus(ctx, clusterID, digest, alert.Acknowledged, &otherActor)
 	if err != nil || retry.StatusChangedAt == nil || !retry.StatusChangedAt.Equal(*ack.StatusChangedAt) ||
 		retry.StatusChangedBy == nil || *retry.StatusChangedBy != actor {
 		t.Fatalf("acknowledgement retry: %+v, error = %v", retry, err)
 	}
-	resolved, err := store.SetAlertStatus(ctx, clusterID, digest, alert.Resolved, &otherActor)
+	resolved, err := peer.SetAlertStatus(ctx, clusterID, digest, alert.Resolved, &otherActor)
 	if err != nil || resolved.Status != alert.Resolved || resolved.StatusChangedAt == nil ||
 		resolved.StatusChangedBy == nil || *resolved.StatusChangedBy != otherActor {
 		t.Fatalf("resolve: %+v, error = %v", resolved, err)

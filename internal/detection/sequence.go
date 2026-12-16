@@ -14,7 +14,7 @@ import (
 )
 
 type SequenceMatcher interface {
-	MatchSequences(context.Context, string, []audit.Event, []process.Event) ([]exec.Sequence, error)
+	MatchSequences(context.Context, string, []audit.Event, []process.Event) (exec.SequenceMatches, error)
 }
 
 func (s *Service) detectSequences(ctx context.Context, clusterID string, audits []audit.Event, processes []process.Event) error {
@@ -39,12 +39,12 @@ func (s *Service) storeSequences(ctx context.Context, clusterID string, audits [
 		s.recordFailure(KubernetesAudit, Correlation, 1)
 		return err
 	}
-	if len(matches) == 0 {
+	if len(matches.Sequences) == 0 {
 		return nil
 	}
 
-	alerts := make([]Alert, 0, len(matches))
-	for _, match := range matches {
+	alerts := make([]Alert, 0, len(matches.Sequences))
+	for _, match := range matches.Sequences {
 		key, err := json.Marshal(match.AuditKey)
 		if err != nil {
 			s.recordFailure(KubernetesAudit, Correlation, 1)
@@ -58,6 +58,7 @@ func (s *Service) storeSequences(ctx context.Context, clusterID string, audits [
 			EventTimeUS: match.AuditKey.RequestedUS,
 			EventKey:    key,
 			Sequence:    &match,
+			Version:     matches.Version,
 		})
 	}
 	return s.insertAlerts(ctx, KubernetesAudit, alerts)

@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"cargowatch/internal/event/deployment"
 	"cargowatch/internal/eventstore/queries"
@@ -23,7 +24,7 @@ func (db *ClickHouse) InsertDeploymentChange(ctx context.Context, event deployme
 	key := event.CursorKey()
 	return db.writeBatch(ctx, deploymentChangeInsert, func(statement *sql.Stmt) error {
 		_, err := statement.ExecContext(ctx, event.ClusterID, event.Namespace, event.Deployment,
-			key.CreatedUS, key.DeploymentUID, key.Generation, key.PreviousGeneration, string(payload))
+			key.CreatedAt, key.DeploymentUID, key.Generation, key.PreviousGeneration, string(payload))
 		return err
 	})
 }
@@ -34,14 +35,16 @@ func (db *ClickHouse) ListDeploymentChanges(ctx context.Context, query deploymen
 	}
 
 	params := queries.ListDeploymentChangesParams{
-		ClusterID:  query.ClusterID,
-		Namespace:  query.Namespace,
-		Deployment: query.Deployment,
-		PageLimit:  uint64(query.Limit),
+		ClusterID:       query.ClusterID,
+		Namespace:       query.Namespace,
+		Deployment:      query.Deployment,
+		PageLimit:       uint64(query.Limit),
+		CursorCreatedAt: time.Unix(0, 0).UTC().Format(time.RFC3339Nano),
 	}
 	if key := query.After; key != nil {
 		params.HasCursor = 1
-		params.CursorCreatedUs = key.CreatedUS
+		// Send UTC text so ClickHouse parses both whole seconds and fractional seconds.
+		params.CursorCreatedAt = key.CreatedAt.UTC().Format(time.RFC3339Nano)
 		params.CursorDeploymentUid = key.DeploymentUID
 		params.CursorGeneration = key.Generation
 		params.CursorPreviousGeneration = key.PreviousGeneration

@@ -7,6 +7,7 @@ package queries
 
 import (
 	"context"
+	"database/sql"
 )
 
 const checkAlertStatuses = `-- name: CheckAlertStatuses :exec
@@ -19,10 +20,13 @@ func (q *Queries) CheckAlertStatuses(ctx context.Context) error {
 }
 
 const listAlertStatuses = `-- name: ListAlertStatuses :many
-SELECT alert_digest, status, changed_us, actor FROM alert_statuses FINAL
-WHERE cluster_id = ?
-  AND cluster_id IN (SELECT id FROM kubernetes_clusters FINAL WHERE NOT is_deleted)
-  AND has(splitByChar(',', CAST(? AS String)), alert_digest);
+SELECT alert_digest, status, changed_us, actor FROM alert_statuses
+WHERE cluster_id = {cluster_id:String}
+  AND cluster_id IN (SELECT id FROM kubernetes_clusters WHERE NOT is_deleted)
+  AND key IN (
+      SELECT arrayJoin(arrayMap(digest -> concat({cluster_id:String}, ':', digest),
+          splitByChar(',', {digests:String})))
+  );
 `
 
 type ListAlertStatusesParams struct {
@@ -38,7 +42,7 @@ type ListAlertStatusesRow struct {
 }
 
 func (q *Queries) ListAlertStatuses(ctx context.Context, arg ListAlertStatusesParams) ([]ListAlertStatusesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listAlertStatuses, arg.ClusterID, arg.Digests)
+	rows, err := q.db.QueryContext(ctx, listAlertStatuses, sql.Named("cluster_id", arg.ClusterID), sql.Named("digests", arg.Digests))
 	if err != nil {
 		return nil, err
 	}
@@ -66,10 +70,11 @@ func (q *Queries) ListAlertStatuses(ctx context.Context, arg ListAlertStatusesPa
 }
 
 const writeAlertStatus = `-- name: WriteAlertStatus :exec
-INSERT INTO alert_statuses (cluster_id, alert_digest, status, changed_us, actor, version) VALUES (?, ?, ?, ?, ?, ?);
+INSERT INTO alert_statuses (key, cluster_id, alert_digest, status, changed_us, actor, version) VALUES (?, ?, ?, ?, ?, ?, ?);
 `
 
 type WriteAlertStatusParams struct {
+	Key         string
 	ClusterID   string
 	AlertDigest string
 	Status      string
@@ -80,6 +85,7 @@ type WriteAlertStatusParams struct {
 
 func (q *Queries) WriteAlertStatus(ctx context.Context, arg WriteAlertStatusParams) error {
 	_, err := q.db.ExecContext(ctx, writeAlertStatus,
+		arg.Key,
 		arg.ClusterID,
 		arg.AlertDigest,
 		arg.Status,
