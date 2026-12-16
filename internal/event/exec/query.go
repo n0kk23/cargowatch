@@ -16,5 +16,10 @@ type Search struct {
 	From      time.Time
 	Through   time.Time
 	Limit     uint64
-	Sequence  bool
+}
+
+type SequenceCompetition struct {
+	AuditID        string
+	Search         Search
+	CompletedAfter time.Time
 }

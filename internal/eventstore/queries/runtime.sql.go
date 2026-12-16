@@ -11,7 +11,7 @@ import (
 )
 
 const checkRuntimeEvents = `-- name: CheckRuntimeEvents :one
-SELECT count() AS row_count FROM (SELECT cluster_id FROM cargowatch_cluster_runtime_events LIMIT 0);
+SELECT count() AS row_count FROM (SELECT cluster_id, pod_uid FROM cargowatch_cluster_runtime_events LIMIT 0);
 `
 
 func (q *Queries) CheckRuntimeEvents(ctx context.Context) (uint64, error) {

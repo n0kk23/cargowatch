@@ -88,7 +88,7 @@ func checkExecSequences(t *testing.T, ctx context.Context, stream jetstream.Stre
 				t.Fatalf("duplicate alert for %s", key.AuditID)
 			}
 			got[key.AuditID] = match.State
-			if key.AuditID == "process-first" || key.AuditID == "competing-audit" {
+			if key.AuditID == "process-first" || key.AuditID == "competing-audit" || key.AuditID == "next-page" {
 				if len(match.ProcessKeys) != len(processIDs) {
 					t.Fatalf("got process keys %+v, want %v", match.ProcessKeys, processIDs)
 				}
@@ -133,6 +133,11 @@ func checkExecSequences(t *testing.T, ctx context.Context, stream jetstream.Stre
 	sendAudit(sender, "competing-audit", "reverse")
 	want["process-first"] = exec.StateAmbiguous
 	want["competing-audit"] = exec.StateAmbiguous
+	check(want, "reverse-valid")
+
+	// All three requests share a timestamp and a window, so the audit ID breaks the page tie.
+	sendAudit(sender, "next-page", "reverse")
+	want["next-page"] = exec.StateAmbiguous
 	check(want, "reverse-valid")
 
 	sendProcess("reverse-valid", "reverse", "", "", processAt)

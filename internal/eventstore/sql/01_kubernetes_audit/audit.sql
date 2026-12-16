@@ -19,7 +19,8 @@ ORDER BY requested_us DESC, cluster_id DESC, audit_id DESC, stage DESC
 LIMIT {page_limit:UInt64};
 
 -- name: CheckEvents :one
-SELECT count() AS row_count FROM (SELECT cluster_id FROM cargowatch_cluster_audit_events LIMIT 0);
+SELECT count() AS row_count FROM (SELECT cluster_id, exec_pod, exec_pod_uid, exec_container, exec_observed_us
+    FROM cargowatch_cluster_audit_events LIMIT 0);
 
 -- name: FindAuditEvents :many
 SELECT payload

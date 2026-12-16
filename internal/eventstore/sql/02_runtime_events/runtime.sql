@@ -22,4 +22,4 @@ ORDER BY occurred_us DESC, cluster_id DESC, node DESC, exec_id DESC, event_type 
 LIMIT {page_limit:UInt64};
 
 -- name: CheckRuntimeEvents :one
-SELECT count() AS row_count FROM (SELECT cluster_id FROM cargowatch_cluster_runtime_events LIMIT 0);
+SELECT count() AS row_count FROM (SELECT cluster_id, pod_uid FROM cargowatch_cluster_runtime_events LIMIT 0);

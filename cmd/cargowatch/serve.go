@@ -141,7 +141,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		return err
 	}
 
-	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db), db, settings.DetectionTimeout, detectionObserver, logger)
+	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db, settings.ExecSequenceQuerySize), db, settings.DetectionTimeout, detectionObserver, logger)
 	processor := ingest.NewProcessor(audit, auditReader, deployments, processes, flows, images, podSecurity, detector, eventObserver, logger)
 	process := processor.Process
 	if metrics != nil {

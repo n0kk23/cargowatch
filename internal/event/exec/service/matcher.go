@@ -53,7 +53,7 @@ func (m *Matcher) Find(ctx context.Context, clusterID, auditID, namespace string
 	}
 
 	access.ClusterID, access.AuditID = clusterID, auditID
-	result, err := match(ctx, m.store, access, false)
+	result, err := match(ctx, m.store, access)
 	if err != nil {
 		return exec.Result{}, err
 	}
@@ -101,7 +101,7 @@ func execTarget(event audit.Event) *audit.Resource {
 	return target
 }
 
-func match(ctx context.Context, store processStore, event audit.Event, sequence bool) (exec.Result, error) {
+func match(ctx context.Context, store processStore, event audit.Event) (exec.Result, error) {
 	result := exec.Result{
 		ClusterID:  event.ClusterID,
 		AuditID:    event.AuditID,
@@ -115,25 +115,8 @@ func match(ctx context.Context, store processStore, event audit.Event, sequence 
 		return result, nil
 	}
 
-	search := exec.Search{
-		ClusterID: event.ClusterID,
-		Namespace: target.Namespace,
-		Pod:       target.Name,
-		PodUID:    target.UID,
-		Container: event.ExecContainer,
-		From:      event.RequestedAt.Add(-clockSkew),
-		Through:   event.RequestedAt.Add(startWindow),
-		Limit:     candidateLimit + 1,
-		Sequence:  sequence,
-	}
-	if sequence {
-		search.From = event.RequestedAt
-	}
-	observedThrough := event.ObservedAt.Add(clockSkew)
-	if event.Stage == auditv1.StageResponseComplete && !event.ObservedAt.Before(event.RequestedAt) &&
-		observedThrough.Before(search.Through) {
-		search.Through = observedThrough
-	}
+	search := processSearch(event, target, event.RequestedAt.Add(-clockSkew))
+	search.Limit = candidateLimit + 1
 	result.Window = &exec.SearchWindow{From: search.From, Through: search.Through}
 
 	candidates, err := store.FindExecProcesses(ctx, search)
@@ -159,17 +142,11 @@ func match(ctx context.Context, store processStore, event audit.Event, sequence 
 	candidate := candidates[0]
 	search.From = candidate.OccurredAt.Add(-startWindow)
 	search.Through = candidate.OccurredAt.Add(clockSkew)
-	if sequence {
-		search.Through = candidate.OccurredAt
+	if candidate.Container != "" {
 		search.Container = candidate.Container
+	}
+	if candidate.PodUID != "" {
 		search.PodUID = candidate.PodUID
-	} else {
-		if candidate.Container != "" {
-			search.Container = candidate.Container
-		}
-		if candidate.PodUID != "" {
-			search.PodUID = candidate.PodUID
-		}
 	}
 
 	competing, err := store.HasCompetingExec(ctx, event.AuditID, search, candidate.OccurredAt.Add(-clockSkew))
@@ -185,4 +162,23 @@ func match(ctx context.Context, store processStore, event audit.Event, sequence 
 	result.State = exec.StatePossible
 	result.Reason = exec.ReasonSingleProcessInWindow
 	return result, nil
+}
+
+func processSearch(event audit.Event, target *audit.Resource, from time.Time) exec.Search {
+	through := event.RequestedAt.Add(startWindow)
+	observedThrough := event.ObservedAt.Add(clockSkew)
+	if event.Stage == auditv1.StageResponseComplete && !event.ObservedAt.Before(event.RequestedAt) &&
+		observedThrough.Before(through) {
+		through = observedThrough
+	}
+
+	return exec.Search{
+		ClusterID: event.ClusterID,
+		Namespace: target.Namespace,
+		Pod:       target.Name,
+		PodUID:    target.UID,
+		Container: event.ExecContainer,
+		From:      from,
+		Through:   through,
+	}
 }

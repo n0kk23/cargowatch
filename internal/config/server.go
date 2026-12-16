@@ -35,6 +35,7 @@ type Server struct {
 	DetectionRulesFile    string
 	AuditExecCommand      bool
 	ExecNetworkFlowLimit  int
+	ExecSequenceQuerySize int
 	PodHistoryMaxWindow   time.Duration
 	AlertStatusScanLimit  int
 	IngestProgressTimeout time.Duration
@@ -82,6 +83,7 @@ type serverEnv struct {
 	DetectionRulesFile    string           `env:"CARGOWATCH_DETECTION_RULES_FILE"`
 	AuditExecCommand      bool             `env:"CARGOWATCH_AUDIT_CAPTURE_EXEC_COMMAND" envDefault:"false"`
 	ExecNetworkFlowLimit  int              `env:"CARGOWATCH_EXEC_NETWORK_FLOW_LIMIT" envDefault:"25"`
+	ExecSequenceQuerySize int              `env:"CARGOWATCH_EXEC_SEQUENCE_QUERY_SIZE" envDefault:"64"`
 	PodHistoryMaxWindow   positiveDuration `env:"CARGOWATCH_POD_HISTORY_MAX_WINDOW" envDefault:"24h"`
 	AlertStatusScanLimit  int              `env:"CARGOWATCH_ALERT_STATUS_SCAN_LIMIT" envDefault:"500"`
 	IngestProgressTimeout positiveDuration `env:"CARGOWATCH_INGEST_PROGRESS_TIMEOUT" envDefault:"1s"`
@@ -141,6 +143,9 @@ func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 	if settings.ExecNetworkFlowLimit < 1 || settings.ExecNetworkFlowLimit > flow.MaxPageSize {
 		return Server{}, fmt.Errorf("CARGOWATCH_EXEC_NETWORK_FLOW_LIMIT must be between 1 and %d", flow.MaxPageSize)
 	}
+	if settings.ExecSequenceQuerySize < 1 {
+		return Server{}, errors.New("CARGOWATCH_EXEC_SEQUENCE_QUERY_SIZE must be positive")
+	}
 	if settings.AlertStatusScanLimit < 1 || settings.AlertStatusScanLimit == math.MaxInt {
 		return Server{}, errors.New("invalid CARGOWATCH_ALERT_STATUS_SCAN_LIMIT")
 	}
@@ -184,6 +189,7 @@ func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 		DetectionRulesFile:    settings.DetectionRulesFile,
 		AuditExecCommand:      settings.AuditExecCommand,
 		ExecNetworkFlowLimit:  settings.ExecNetworkFlowLimit,
+		ExecSequenceQuerySize: settings.ExecSequenceQuerySize,
 		PodHistoryMaxWindow:   time.Duration(settings.PodHistoryMaxWindow),
 		AlertStatusScanLimit:  settings.AlertStatusScanLimit,
 		IngestProgressTimeout: time.Duration(settings.IngestProgressTimeout),

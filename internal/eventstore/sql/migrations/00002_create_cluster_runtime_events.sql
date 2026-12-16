@@ -10,7 +10,8 @@ CREATE TABLE IF NOT EXISTS cargowatch_cluster_runtime_events
     namespace LowCardinality(String),
     pod String,
     container LowCardinality(String),
-    payload String CODEC(ZSTD)
+    payload String CODEC(ZSTD),
+    pod_uid String MATERIALIZED JSONExtractString(payload, 'podUid')
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(fromUnixTimestamp64Micro(occurred_us, 'UTC'))

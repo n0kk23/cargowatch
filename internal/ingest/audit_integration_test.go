@@ -145,7 +145,8 @@ func checkAuditPersistence(
 		t.Fatal(err)
 	}
 	core, logs := observer.New(zap.WarnLevel)
-	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db), db, 0, nil, zap.New(core))
+	const sequenceQuerySize = 2 // Exercise pagination when competing requests arrive.
+	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db, sequenceQuerySize), db, 0, nil, zap.New(core))
 	processes := processservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout})
 	flows := flowservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout})
 	podSecurity := podsecurityservice.New(db, 5*time.Second)
