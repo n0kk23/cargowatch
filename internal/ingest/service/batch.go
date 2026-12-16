@@ -11,6 +11,11 @@ import (
 
 const MaxPayloadBytes = 900_000 // bytes, leaving room for the broker envelope
 
+const (
+	QuarantineInvalidBatch        = "invalidBatch"
+	QuarantineDetectionEvaluation = "detectionEvaluation"
+)
+
 var ErrPayloadTooLarge = errors.New("payload too large")
 
 type Source string

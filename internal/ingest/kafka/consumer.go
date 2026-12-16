@@ -159,7 +159,7 @@ func (c *Consumer) processRecord(ctx context.Context, record *kgo.Record, proces
 	if err := proto.Unmarshal(record.Value, &envelope); err != nil {
 		reason = "invalidEnvelope"
 	} else if batch, err := wire.DecodeAcceptedBatch(&envelope); err != nil {
-		reason = "invalidBatch"
+		reason = service.QuarantineInvalidBatch
 	} else {
 		batch.PublishedAt = record.Timestamp
 		var err error
@@ -168,10 +168,14 @@ func (c *Consumer) processRecord(ctx context.Context, record *kgo.Record, proces
 		} else {
 			err = c.store.ProcessOnce(ctx, batch, func(attempt context.Context) error { return process(attempt, batch) })
 		}
-		if !errors.Is(err, event.ErrInvalidPayload) {
+		switch {
+		case errors.Is(err, event.ErrInvalidPayload):
+			reason = service.QuarantineInvalidBatch
+		case errors.Is(err, event.ErrDetectionEvaluation):
+			reason = service.QuarantineDetectionEvaluation
+		default:
 			return err
 		}
-		reason = "invalidBatch"
 	}
 
 	rejected := &kgo.Record{

@@ -169,13 +169,16 @@ func (c *Consumer) process(ctx context.Context, msg jetstream.Msg, process func(
 	if err := proto.Unmarshal(msg.Data(), &batch); err != nil {
 		reason = "invalidEnvelope"
 	} else if accepted, err := wire.DecodeAcceptedBatch(&batch); err != nil {
-		reason = "invalidBatch"
+		reason = service.QuarantineInvalidBatch
 	} else {
 		accepted.PublishedAt = meta.Timestamp
 		err := process(ctx, accepted)
-		if errors.Is(err, event.ErrInvalidPayload) {
-			reason = "invalidBatch"
-		} else if err != nil {
+		switch {
+		case errors.Is(err, event.ErrInvalidPayload):
+			reason = service.QuarantineInvalidBatch
+		case errors.Is(err, event.ErrDetectionEvaluation):
+			reason = service.QuarantineDetectionEvaluation
+		case err != nil:
 			return err
 		}
 	}

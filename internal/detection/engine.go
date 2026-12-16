@@ -97,14 +97,16 @@ func Compile(rules []Rule) (*Engine, error) {
 
 func evaluate[K audit.Key | process.Key | flow.Key | podsecurity.Key](rules []compiledRule, input cel.Activation, key K) ([]Match[K], error) {
 	var matches []Match[K]
+	var failures []error
 	for _, rule := range rules {
 		result, _, err := rule.program.Eval(input)
 		if err != nil {
-			return nil, fmt.Errorf("evaluate detection rule %q: %w", rule.id, err)
+			failures = append(failures, fmt.Errorf("evaluate detection rule %q: %w", rule.id, err))
+			continue
 		}
 		if result == types.True {
 			matches = append(matches, Match[K]{RuleID: rule.id, EventKey: key})
 		}
 	}
-	return matches, nil
+	return matches, errors.Join(failures...)
 }

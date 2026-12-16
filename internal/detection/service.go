@@ -4,12 +4,14 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 	"uuid"
 
 	"go.uber.org/zap"
 
+	"cargowatch/internal/event"
 	"cargowatch/internal/event/audit"
 	"cargowatch/internal/event/flow"
 	"cargowatch/internal/event/podsecurity"
@@ -68,10 +70,13 @@ func (s *Service) DetectAudit(ctx context.Context, clusterID uuid.UUID, records 
 		matches, err := s.engine.MatchAudit(record)
 		return record.CursorKey().RequestedUS, namespace, matches, err
 	})
-	if err != nil {
+	if err != nil && !errors.Is(err, event.ErrDetectionEvaluation) {
 		return err
 	}
-	return s.detectSequences(ctx, cluster, records, nil)
+	if err := s.detectSequences(ctx, cluster, records, nil); err != nil {
+		return err
+	}
+	return err
 }
 
 func (s *Service) DetectProcess(ctx context.Context, clusterID uuid.UUID, records []process.Event) error {
@@ -81,10 +86,13 @@ func (s *Service) DetectProcess(ctx context.Context, clusterID uuid.UUID, record
 		matches, err := s.engine.MatchProcess(record)
 		return record.CursorKey().OccurredUS, record.Namespace, matches, err
 	})
-	if err != nil {
+	if err != nil && !errors.Is(err, event.ErrDetectionEvaluation) {
 		return err
 	}
-	return s.detectSequences(ctx, cluster, nil, records)
+	if err := s.detectSequences(ctx, cluster, nil, records); err != nil {
+		return err
+	}
+	return err
 }
 
 func (s *Service) DetectFlow(ctx context.Context, clusterID uuid.UUID, records []flow.Observation) error {
@@ -132,7 +140,6 @@ func collect[E audit.Event | process.Event | flow.Observation | podsecurity.Even
 		eventTimeUS, namespace, matches, err := match(clusterID, record)
 		if err != nil {
 			failed++
-			continue
 		}
 		for _, result := range matches {
 			key, err := json.Marshal(result.EventKey)
@@ -153,7 +160,7 @@ func collect[E audit.Event | process.Event | flow.Observation | podsecurity.Even
 	if failed > 0 {
 		s.recordFailure(source, Evaluation, failed)
 		s.logger.Warn(
-			"Detection skipped records after rule or event key errors",
+			"Detection could not evaluate all rules or encode all event keys",
 			zap.String("source", string(source)),
 			zap.String("clusterId", clusterID),
 			zap.Int("failures", failed),
@@ -169,20 +176,24 @@ func collect[E audit.Event | process.Event | flow.Observation | podsecurity.Even
 		)
 		return fmt.Errorf("evaluate detection rules: %w", err)
 	}
-	if len(alerts) == 0 {
-		return nil
-	}
 
-	if err := s.insertAlerts(ctx, source, alerts); err != nil {
-		err = secret.RedactError(err)
-		s.logger.Warn(
-			"Detection alerts could not be stored",
-			zap.String("source", string(source)),
-			zap.String("clusterId", clusterID),
-			zap.Int("alerts", len(alerts)),
-			zap.Error(err),
-		)
-		return fmt.Errorf("persist detection alerts: %w", err)
+	if len(alerts) > 0 {
+		if err := s.insertAlerts(ctx, source, alerts); err != nil {
+			err = secret.RedactError(err)
+			s.logger.Warn(
+				"Detection alerts could not be stored",
+				zap.String("source", string(source)),
+				zap.String("clusterId", clusterID),
+				zap.Int("alerts", len(alerts)),
+				zap.Error(err),
+			)
+			return fmt.Errorf("persist detection alerts: %w", err)
+		}
+	}
+	// The same batch and rules produce the same evaluation failure on retry.
+	// Quarantine only after the successful matches have been stored.
+	if failed > 0 {
+		return event.ErrDetectionEvaluation
 	}
 	return nil
 }

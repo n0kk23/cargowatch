@@ -261,7 +261,7 @@ func checkAuditPersistence(
 	if err := proto.Unmarshal(stored.Data, &quarantined); err != nil {
 		t.Fatal(err)
 	}
-	if !proto.Equal(quarantined.GetBatch(), rejected) || stored.Header.Get("CargoWatch-Rejection") != "invalidBatch" {
+	if !proto.Equal(quarantined.GetBatch(), rejected) || stored.Header.Get("CargoWatch-Rejection") != service.QuarantineInvalidBatch {
 		t.Fatalf("unexpected quarantined batch: %v", &quarantined)
 	}
 

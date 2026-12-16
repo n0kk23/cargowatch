@@ -62,7 +62,7 @@ flowchart TB
 
 1. **Collect and queue.** In each cluster, CargoAgent collects enabled sources such as Kubernetes Audit, Tetragon process events, and Cilium Hubble flows. It writes batches to a durable local queue and retries delivery with the same batch IDs after a connection drop.
 2. **Authenticate and accept.** CargoWatch verifies the client certificate and resolves the cluster from the agent registry. It sends a gRPC receipt after broker acceptance. Storage and detection run asynchronously.
-3. **Process and detect.** The consumer normalizes the payload and writes events to ClickHouse. For supported sources it then evaluates built-in and custom CEL rules. Processing failures can be retried, and invalid payloads go to quarantine.
+3. **Process and detect.** The consumer normalizes the payload and writes events to ClickHouse. For supported sources it then evaluates built-in and custom CEL rules. Transient failures are retried. Invalid payloads and batches with rule evaluation errors go to quarantine. Alerts from successful rules are saved before quarantine.
 4. **Investigate and operate.** Analysts query events and alerts through the REST API with OIDC-based permissions. Each collector sends periodic Ready reports. CargoWatch tracks successful batch processing separately, so a collector can still be reporting while processing is delayed.
 
 CargoWatch stores events under their registered cluster UUID and applies cluster or namespace scope to user queries.

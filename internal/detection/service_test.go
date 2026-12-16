@@ -9,6 +9,7 @@ import (
 
 	"go.uber.org/zap"
 
+	"cargowatch/internal/event"
 	"cargowatch/internal/event/audit"
 	"cargowatch/internal/event/exec"
 	"cargowatch/internal/event/process"
@@ -46,6 +47,49 @@ func TestProcessDetectionRetriesSequenceFailure(t *testing.T) {
 	}
 	if err := service.DetectProcess(t.Context(), cluster, records); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAuditDetectionPersistsMatchesBeforeQuarantine(t *testing.T) {
+	const matchingRule = "always-matches"
+	engine, err := Compile([]Rule{
+		{ID: "numeric-actor", Source: KubernetesAudit, Condition: "int(actor) > 0"},
+		{ID: matchingRule, Source: KubernetesAudit, Condition: "true"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var writeFailed = true
+	var sequenceChecked bool
+	detector := NewService(engine, testSequenceMatcher(func() ([]exec.Sequence, error) {
+		sequenceChecked = true
+		return nil, nil
+	}), testAlertStore(func(alerts []Alert) error {
+		if len(alerts) != 1 || alerts[0].RuleID != matchingRule {
+			t.Fatalf("unexpected alerts: %+v", alerts)
+		}
+		if writeFailed {
+			return errors.New("storage unavailable")
+		}
+		return nil
+	}), 0, nil, zap.NewNop())
+
+	cluster := uuid.MustParse("00000000-0000-0000-0002-000000000001")
+	records := []audit.Event{{Actor: audit.Identity{Username: "alice"}}}
+	if err := detector.DetectAudit(t.Context(), cluster, records); err == nil || errors.Is(err, event.ErrDetectionEvaluation) {
+		t.Fatalf("DetectAudit() with unavailable storage = %v, want retryable error", err)
+	}
+	if sequenceChecked {
+		t.Fatal("correlation ran before alerts were stored")
+	}
+
+	writeFailed = false
+	if err := detector.DetectAudit(t.Context(), cluster, records); !errors.Is(err, event.ErrDetectionEvaluation) {
+		t.Fatalf("DetectAudit() after storage recovery = %v, want quarantine error", err)
+	}
+	if !sequenceChecked {
+		t.Fatal("correlation was skipped before quarantine")
 	}
 }
 

@@ -317,17 +317,20 @@ func TestMatchProcess(t *testing.T) {
 }
 
 func TestMatchAuditReportsEvaluationError(t *testing.T) {
-	const ruleID = "numeric-actor"
+	const brokenRule = "numeric-actor"
+	const matchingRule = "always-matches"
 	engine, err := detection.Compile([]detection.Rule{
-		{ID: "always-matches", Source: detection.KubernetesAudit, Condition: "true"},
-		{ID: ruleID, Source: detection.KubernetesAudit, Condition: "int(actor) > 0"},
+		{ID: brokenRule, Source: detection.KubernetesAudit, Condition: "int(actor) > 0"},
+		{ID: matchingRule, Source: detection.KubernetesAudit, Condition: "true"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	got, err := engine.MatchAudit(audit.Event{Actor: audit.Identity{Username: "alice"}})
-	if len(got) != 0 || err == nil || !strings.Contains(err.Error(), ruleID) {
-		t.Fatalf("MatchAudit() = %v, %v, want an error identifying rule %q", got, err, ruleID)
+	record := audit.Event{Actor: audit.Identity{Username: "alice"}}
+	got, err := engine.MatchAudit(record)
+	want := []detection.Match[audit.Key]{{RuleID: matchingRule, EventKey: record.CursorKey()}}
+	if !slices.Equal(got, want) || err == nil || !strings.Contains(err.Error(), brokenRule) {
+		t.Fatalf("MatchAudit() = %v, %v, want %v and an error identifying rule %q", got, err, want, brokenRule)
 	}
 }
