@@ -15,35 +15,57 @@ CargoWatch is a self-hosted security information and event management (SIEM) bac
 ## Architecture
 
 ```mermaid
-flowchart TD
-    subgraph Kubernetes["Monitored Kubernetes cluster"]
-        Sources["Kubernetes API and audit logs<br/>Tetragon and Cilium Hubble"]
-        Agent["CargoAgent<br/>Collectors and durable local queue"]
-        Sources --> Agent
+---
+config:
+  htmlLabels: false
+  flowchart:
+    nodeSpacing: 28
+    rankSpacing: 32
+    wrappingWidth: 215
+---
+flowchart TB
+    subgraph Clusters["Monitored Kubernetes clusters"]
+        Prod["Production<br/>CargoAgent"]
+        Stage["Staging<br/>CargoAgent"]
+        Dev["Development<br/>CargoAgent"]
     end
 
-    subgraph Installation["Self-hosted CargoWatch installation"]
-        Ingest["gRPC ingest<br/>Agent authentication and cluster lookup"]
-        Broker["NATS JetStream or Apache Kafka"]
-        Worker["Processing<br/>Normalize, persist, and evaluate CEL rules"]
-        DB[("ClickHouse<br/>Events, alerts, and registry")]
-        API["REST API<br/>Events, investigations, alerts, and administration"]
-        Ingest --> Broker --> Worker --> DB
-        Ingest -.->|Cluster registry| DB
-        API <--> DB
+    subgraph Installation["CargoWatch"]
+        Ingest["gRPC ingest<br/>Agent identity and cluster UUID"]
+        Broker["Message broker<br/>NATS JetStream or Apache Kafka"]
+        Worker["Event processing<br/>Normalize, persist, run CEL rules"]
+        DB[("ClickHouse<br/>Events, alerts, cluster registry, roles")]
+        API["REST API<br/>Investigations and administration"]
+
+        Ingest -->|Publish batches| Broker
+        Broker -->|Consume asynchronously| Worker
+        Worker -->|Write events and alerts| DB
+        Ingest -.->|Look up agent registration| DB
+        API <-->|Read and update| DB
     end
 
-    Agent -->|gRPC with mTLS| Ingest
+    Dev -->|mTLS| Ingest
+    Stage -->|mTLS| Ingest
+    Prod -->|mTLS| Ingest
     Analyst["Analyst or API client"] -->|HTTPS| API
-    API <-->|OIDC sign-in| Provider["Identity provider"]
+    Provider["Identity provider"] <-->|OIDC| API
+
+    style Clusters fill:transparent,stroke:#5981c5
+    style Installation fill:transparent,stroke:#8264b0
+    classDef agent fill:#e7f0ff,stroke:#5981c5,color:#142d53,stroke-width:2px
+    classDef backend fill:#ede8fa,stroke:#8264b0,color:#322452,stroke-width:2px
+    classDef data fill:#dff4ec,stroke:#3e8873,color:#133e34,stroke-width:2px
+    class Prod,Stage,Dev agent
+    class Ingest,Worker,API backend
+    class Broker,DB data
 ```
 
-1. **Collect and queue.** CargoAgent reads telemetry in the monitored cluster and writes batches to a durable local queue. If a connection drops, it retries queued batches using the same IDs.
+1. **Collect and queue.** In each cluster, CargoAgent collects enabled sources such as Kubernetes Audit, Tetragon process events, and Cilium Hubble flows. It writes batches to a durable local queue and retries delivery with the same batch IDs after a connection drop.
 2. **Authenticate and accept.** CargoWatch verifies the client certificate and resolves the cluster from the agent registry. It sends a gRPC receipt after broker acceptance. Storage and detection run asynchronously.
 3. **Process and detect.** The consumer normalizes the payload and writes events to ClickHouse. For supported sources it then evaluates built-in and custom CEL rules. Processing failures can be retried, and invalid payloads go to quarantine.
 4. **Investigate and operate.** Analysts query events and alerts through the REST API with OIDC-based permissions. Each collector sends periodic Ready reports. CargoWatch tracks successful batch processing separately, so a collector can still be reporting while processing is delayed.
 
-One backend can serve multiple clusters. CargoWatch stores events under their registered cluster UUID and applies cluster or namespace scope to user queries.
+CargoWatch stores events under their registered cluster UUID and applies cluster or namespace scope to user queries.
 
 ### Example investigation
 
