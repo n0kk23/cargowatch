@@ -30,6 +30,10 @@ func auditVariables() []cel.EnvOption {
 }
 
 func (e *Engine) MatchAudit(record audit.Event) ([]Match[audit.Key], error) {
+	return e.matchAudit(record, nil)
+}
+
+func (e *Engine) matchAudit(record audit.Event, settings map[string]bool) ([]Match[audit.Key], error) {
 	if len(e.auditRules) == 0 {
 		return nil, nil
 	}
@@ -66,5 +70,5 @@ func (e *Engine) MatchAudit(record audit.Event) ([]Match[audit.Key], error) {
 		return nil, err
 	}
 
-	return evaluate(e.auditRules, input, record.CursorKey())
+	return evaluate(e.auditRules, input, record.CursorKey(), settings)
 }

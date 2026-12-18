@@ -35,6 +35,7 @@ func registerEventRoutes(router chi.Router, config Config) {
 		router.With(requireEventScope(authorize, account.UpdateAlerts), http.NewCrossOriginProtection().Handler).
 			Patch("/alerts/{alert_id}/status", alerthandler.UpdateStatus(config.AlertStatuses, actor))
 	}
+	registerAlertSettings(router, config)
 	read.Get("/events", audithandler.List(config.Audit))
 	read.Get("/events/{audit_id}/runtime", exechandler.Find(config.ExecMatcher))
 	read.Get("/network/flows", flowhandler.List(config.Flows))
@@ -47,4 +48,19 @@ func registerEventRoutes(router chi.Router, config Config) {
 	if config.PodTimeline != nil {
 		read.Get("/pods/{namespace}/{pod}/timeline", timelinehandler.List(config.PodTimeline, config.PodHistoryMaxWindow))
 	}
+}
+
+func registerAlertSettings(router chi.Router, config Config) {
+	if config.AlertSettings == nil {
+		return
+	}
+
+	scoped := router.With(requireEventScope(config.Accounts != nil, account.ManageAlerts))
+	mutate := scoped.With(http.NewCrossOriginProtection().Handler)
+	scoped.Get("/detection-rules", alerthandler.ListRules(config.AlertSettings))
+	mutate.Put("/detection-rules/{rule_id}", alerthandler.SetRule(config.AlertSettings))
+	scoped.Get("/alert-channels", alerthandler.ListAlertChannels(config.AlertSettings))
+	scoped.Get("/alert-routes", alerthandler.ListAlertRoutes(config.AlertSettings))
+	mutate.Post("/alert-routes", alerthandler.CreateAlertRoute(config.AlertSettings))
+	mutate.Delete("/alert-routes/{route_id}", alerthandler.DeleteAlertRoute(config.AlertSettings))
 }

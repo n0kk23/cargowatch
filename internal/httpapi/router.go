@@ -31,6 +31,7 @@ type Config struct {
 	Logger               *zap.Logger
 	Alerts               alerthandler.Reader
 	AlertStatuses        alerthandler.StatusUpdater
+	AlertSettings        alerthandler.Settings
 	Audit                audithandler.Service
 	AuditReader          auditkubernetes.Reader
 	Runtime              processhandler.Service

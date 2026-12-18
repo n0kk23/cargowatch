@@ -18,6 +18,9 @@ sql:
       - "internal/eventstore/sql/12_alert_statuses/statuses.sql"
       - "internal/eventstore/sql/13_kafka_receipts/receipts.sql"
       - "internal/eventstore/sql/14_state/version.sql"
+      - "internal/eventstore/sql/15_alert_deliveries/deliveries.sql"
+      - "internal/eventstore/sql/16_detection_settings/settings.sql"
+      - "internal/eventstore/sql/17_alert_routes/routes.sql"
     gen:
       go:
         package: "queries"

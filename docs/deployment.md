@@ -116,3 +116,93 @@ kubectl -n cargowatch rollout status daemonset/cargowatch-agent --timeout=120s
 ```
 
 In the signed-in browser, open `/v1/clusters`. Check the cluster's `agentSources` for a fresh Ready report and `sourceProgress` for a `lastProcessedBatchAt` timestamp after events arrive. Ready confirms that a collector reported in. A processing timestamp confirms that the backend processed a batch from that source. To inspect the stored image events, open `/v1/images/events?cluster_id=<cluster-uuid>`.
+
+## Deliver alerts through Alertmanager
+
+Set `CARGOWATCH_ALERTMANAGER_URL` in the backend runtime environment to the base URL of your Alertmanager, for example `https://alerts.example.com/alertmanager`. CargoWatch appends `/api/v2/alerts` to the base path. An empty URL disables delivery. Set `CARGOWATCH_ALERTMANAGER_CHANNELS` to the comma-separated channel IDs operators may select, for example `security-email,secops-telegram,incident-webhook`. Allowed IDs use lowercase DNS label syntax. Without channels, operators can still manage detection rules. In the installation Compose setup, place these settings in the file referenced by `CARGOWATCH_RUNTIME_ENV_FILE`. [Alertmanager Alerts API](https://github.com/prometheus/alertmanager/blob/main/docs/alerts_api.md)
+
+Use HTTPS with a certificate trusted by the backend. For basic authentication, supply `CARGOWATCH_ALERTMANAGER_USERNAME` and `CARGOWATCH_ALERTMANAGER_PASSWORD`. For a proxy that accepts bearer authentication, supply `CARGOWATCH_ALERTMANAGER_BEARER_TOKEN`. Supply credentials through the deployment's secret store or a restricted runtime env file.
+
+| Optional setting | Default | Purpose |
+| --- | --- | --- |
+| `CARGOWATCH_ALERTMANAGER_TIMEOUT` | `5s` | Deadline for each HTTP request. |
+| `CARGOWATCH_ALERTMANAGER_POLL_INTERVAL` | `10s` | Time between checks when caught up, and before retrying errors. |
+| `CARGOWATCH_ALERTMANAGER_BATCH_SIZE` | `100` | Maximum alerts per request. |
+| `CARGOWATCH_ALERTMANAGER_ACTIVE_FOR` | `5m` | Time a detection stays firing in Alertmanager after a POST. Set it longer than the request timeout and allow time for grouping and notification delivery. |
+
+CargoWatch reads stored detections from ClickHouse and records delivery after Alertmanager returns a successful HTTP status. An alert is sent only when a saved route matches its cluster, rule and namespace. An alert must have a version newer than the route and an event time at or after route creation, so an existing backlog or replay of older events stays in ClickHouse. Routes inherit the installation’s Alertmanager endpoint. If Alertmanager is unavailable, pending detections remain in ClickHouse and delivery resumes after recovery, including after a CargoWatch restart, for routes that still match. Overlapping routes to the same channel produce one delivery per alert and channel. An HTTP success confirms API acceptance. Receiver errors, silences and the loss of an accepted alert after an Alertmanager restart are handled on the Alertmanager side. CargoWatch sends each detection as a discrete notification and stops posting it after recording acceptance. Replicas can retry the same alert using the same label set. Point all replicas at the same logical Alertmanager service.
+
+### Configure routing
+
+Add a child route to the existing Alertmanager configuration and append the receivers below. Replace the example recipient addresses and chat ID. CargoWatch sends the chosen channel as the `channel` label. Alertmanager maps that label to a receiver. Choose the cluster, namespace and rule in the CargoWatch route. The `group_by` keys collect detections going to the same channel for a rule and cluster. Configure `group_wait` and `group_interval` to fit within the firing lifetime and keep `repeat_interval` longer than that lifetime for one notification per group. [Alertmanager configuration](https://prometheus.io/docs/alerting/latest/configuration/)
+
+```yaml
+# Append this child under route.routes.
+- matchers: ['service="cargowatch"']
+  receiver: cargowatch-unrouted
+  group_by: [cluster_id, alertname, channel]
+  group_wait: 10s
+  group_interval: 30s
+  repeat_interval: 4h
+  routes:
+    - matchers: ['alertname="CargoWatchTest"']
+      receiver: cargowatch-webhook
+    - matchers: ['channel="security-email"']
+      receiver: cargowatch-email
+    - matchers: ['channel="secops-telegram"']
+      receiver: cargowatch-telegram
+    - matchers: ['channel="incident-webhook"']
+      receiver: cargowatch-webhook
+```
+
+```yaml
+# Append these entries under receivers.
+- name: cargowatch-unrouted
+- name: cargowatch-email
+  email_configs:
+    - to: security@example.com
+      from: alertmanager@example.com
+      smarthost: smtp.example.com:587
+      auth_username: alertmanager@example.com
+      auth_password_file: /run/secrets/alertmanager-smtp-password
+      require_tls: true
+      send_resolved: false
+- name: cargowatch-telegram
+  telegram_configs:
+    - bot_token_file: /run/secrets/alertmanager-telegram-token
+      chat_id: -1001234567890
+      send_resolved: false
+- name: cargowatch-webhook
+  webhook_configs:
+    - url_file: /run/secrets/alertmanager-webhook-url
+      send_resolved: false
+```
+
+### Verify notification delivery
+
+After reloading Alertmanager, send a test alert directly to its Alerts API. Use the configured base URL, including any path prefix, and provide the authentication required by your Alertmanager endpoint.
+
+```sh
+curl --fail-with-body \
+  --header 'Content-Type: application/json' \
+  --data '[{"labels":{"alertname":"CargoWatchTest","service":"cargowatch"},"annotations":{"summary":"CargoWatch notification check"}}]' \
+  https://alerts.example.com/alertmanager/api/v2/alerts
+```
+
+Check that the alert appears in Alertmanager and arrives at the configured receiver. For a failed request, check the URL prefix, TLS trust and credentials. If Alertmanager accepts the alert but the receiver gets nothing, check route matchers, silences and the Alertmanager notification logs. Recurring `Alertmanager delivery failed, will retry` messages in the backend log indicate that reading pending alerts, posting them or recording acceptance failed.
+
+### Manage rules and routes through REST
+
+The default installation administrator and cluster operator roles have `alerts.manageSettings`. A namespace-scoped assignment can manage routes only within its namespace. Changing detection rules requires cluster-wide permission. The endpoints use the same session and `cluster_id` query parameter as the event API.
+
+| Operation | Endpoint and payload |
+| --- | --- |
+| List rules and effective settings | `GET /v1/detection-rules?cluster_id=<uuid>` |
+| Enable or disable a built-in rule | `PUT /v1/detection-rules/<ruleId>?cluster_id=<uuid>` with `{"enabled": false}` or `{"enabled": true}` |
+| List available channel IDs | `GET /v1/alert-channels?cluster_id=<uuid>` |
+| List or create routes | `GET` or `POST /v1/alert-routes?cluster_id=<uuid>`. For POST send `{"ruleId":"accepted-pods-exec","channel":"secops-telegram"}`. |
+| Delete a route | `DELETE /v1/alert-routes/<routeId>?cluster_id=<uuid>` |
+
+Add `&namespace=production` to list, create or delete routes for that exact namespace, or to list channels with a namespace-scoped assignment. Without a namespace, routes cover the entire cluster, including detections without a namespace. Create one route per destination. Deleting a route prevents future sends through that route. A batch already picked up by a delivery worker may still be posted.
+
+Changes to rule switches become visible to new batches without a backend restart. The effective rule list includes file-based CEL rules with `configurable: false`. They can be routed through the same API and continue to be managed in the deployment YAML. Disabling a built-in rule stops future detections while preserving its stored alerts and source events.

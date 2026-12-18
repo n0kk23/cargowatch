@@ -21,6 +21,7 @@ import (
 	"cargowatch/internal/config"
 	"cargowatch/internal/detection"
 	"cargowatch/internal/event"
+	"cargowatch/internal/event/alert/alertmanager"
 	alertservice "cargowatch/internal/event/alert/service"
 	auditkubernetes "cargowatch/internal/event/audit/kubernetes"
 	auditservice "cargowatch/internal/event/audit/service"
@@ -72,6 +73,10 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 
 	alerts := alertservice.New(db, db, settings.AlertStatusScanLimit, event.StoreTimeouts{Read: settings.EventStoreTimeouts.Read, Write: settings.AlertStatusTimeout})
 	clusters := clusterservice.New(db, settings.RegistryTimeout)
+	var channels []string
+	if settings.Alertmanager != nil {
+		channels = settings.Alertmanager.Channels
+	}
 	api := httpapi.Config{
 		Logger:               logger,
 		HTTPImportToken:      settings.HTTPImportToken,
@@ -79,6 +84,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		ReadyTimeout:         settings.HTTP.ReadyTimeout,
 		Alerts:               alerts,
 		AlertStatuses:        alerts,
+		AlertSettings:        alertservice.NewSettings(db, engine.Rules(), channels, settings.EventStoreTimeouts),
 		Audit:                audit,
 		AuditReader:          auditReader,
 		Runtime:              processes,
@@ -141,7 +147,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		return err
 	}
 
-	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db, settings.ExecSequenceQuerySize), db, settings.DetectionTimeout, detectionObserver, logger)
+	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db, settings.ExecSequenceQuerySize), db, db, settings.DetectionTimeout, detectionObserver, logger)
 	processor := ingest.NewProcessor(audit, auditReader, deployments, processes, flows, images, podSecurity, detector, eventObserver, logger)
 	process := processor.Process
 	if metrics != nil {
@@ -152,6 +158,20 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	logger.Info("Starting CargoWatch gRPC ingest", zap.String("address", settings.GRPC.Address))
 	group.Go(func() error { return transport.Run(groupCtx) })
 	group.Go(func() error { return broker.consumer.Run(groupCtx, process, logger) })
+
+	if len(channels) != 0 {
+		delivery := alertmanager.Delivery{
+			Store:     db,
+			Client:    alertmanager.NewClient(settings.Alertmanager.Client),
+			Logger:    logger,
+			Timeouts:  settings.EventStoreTimeouts,
+			Interval:  settings.Alertmanager.PollInterval,
+			BatchSize: settings.Alertmanager.BatchSize,
+			Channels:  channels,
+		}
+		logger.Info("Starting Alertmanager delivery")
+		group.Go(func() error { return delivery.Run(groupCtx) })
+	}
 
 	server := http.Server{
 		Addr:              *listen,

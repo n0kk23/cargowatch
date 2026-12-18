@@ -56,5 +56,5 @@ func (e *Engine) MatchFlow(record flow.Event) ([]Match[flow.Key], error) {
 		return nil, err
 	}
 
-	return evaluate(e.flowRules, input, record.CursorKey())
+	return evaluate(e.flowRules, input, record.CursorKey(), nil)
 }

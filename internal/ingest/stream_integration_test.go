@@ -47,9 +47,10 @@ func TestStreamDelivery(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
 
-	brokerEndpoint := containerEndpoint(t, ctx, "docker.io/library/nats:2.12-alpine", "4222/tcp",
+	const natsPort = "4222/tcp"
+	brokerEndpoint := containerEndpoint(t, ctx, "docker.io/library/nats:2.12-alpine", natsPort,
 		testcontainers.WithCmd("-js"),
-		testcontainers.WithWaitStrategy(wait.ForLog("Server is ready")))
+		testcontainers.WithWaitStrategy(wait.ForAll(wait.ForLog("Server is ready"), wait.ForListeningPort(natsPort))))
 	const firstAgent = "00000000-0000-0000-0000-000000000001"
 	const secondAgent = "00000000-0000-0000-0000-000000000002"
 	ca := newTestCA(t)

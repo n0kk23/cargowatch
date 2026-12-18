@@ -40,5 +40,5 @@ func (e *Engine) MatchProcess(record process.Event) ([]Match[process.Key], error
 		return nil, err
 	}
 
-	return evaluate(e.processRules, input, record.CursorKey())
+	return evaluate(e.processRules, input, record.CursorKey(), nil)
 }

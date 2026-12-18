@@ -24,6 +24,7 @@ type compiledRule struct {
 
 // Engine holds rules compiled at load time, grouped by event source.
 type Engine struct {
+	catalog          []RuleInfo
 	auditRules       []compiledRule
 	processRules     []compiledRule
 	flowRules        []compiledRule
@@ -48,7 +49,7 @@ func Compile(rules []Rule) (*Engine, error) {
 		return nil, fmt.Errorf("create Pod security CEL environment: %w", err)
 	}
 
-	engine := &Engine{}
+	engine := &Engine{catalog: []RuleInfo{{ID: PodExecProcessRule, Source: KubernetesAudit, Configurable: true}}}
 	seen := make(map[string]struct{}, len(rules))
 	for _, rule := range rules {
 		if strings.TrimSpace(rule.ID) == "" {
@@ -90,15 +91,24 @@ func Compile(rules []Rule) (*Engine, error) {
 		}
 
 		*group = append(*group, compiledRule{id: rule.ID, program: program})
+		info := RuleInfo{ID: rule.ID, Source: rule.Source}
+		switch rule.ID {
+		case AcceptedPodExecRule, DeniedAuthorizationRule, ClusterAdminBindingRule:
+			info.Configurable = true
+		}
+		engine.catalog = append(engine.catalog, info)
 	}
 
 	return engine, nil
 }
 
-func evaluate[K audit.Key | process.Key | flow.Key | podsecurity.Key](rules []compiledRule, input cel.Activation, key K) ([]Match[K], error) {
+func evaluate[K audit.Key | process.Key | flow.Key | podsecurity.Key](rules []compiledRule, input cel.Activation, key K, settings map[string]bool) ([]Match[K], error) {
 	var matches []Match[K]
 	var failures []error
 	for _, rule := range rules {
+		if !ruleEnabled(settings, rule.id) {
+			continue
+		}
 		result, _, err := rule.program.Eval(input)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("evaluate detection rule %q: %w", rule.id, err))

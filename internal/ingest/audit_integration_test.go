@@ -147,7 +147,7 @@ func checkAuditPersistence(
 	}
 	core, logs := observer.New(zap.WarnLevel)
 	const sequenceQuerySize = 2 // Exercise pagination when competing requests arrive.
-	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db, sequenceQuerySize), db, 0, nil, zap.New(core))
+	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db, sequenceQuerySize), db, db, 0, nil, zap.New(core))
 	processes := processservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout})
 	flows := flowservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout})
 	podSecurity := podsecurityservice.New(db, 5*time.Second)
@@ -286,8 +286,8 @@ func checkAuditPersistence(
 		t.Fatalf("expected one audit alert per cluster: %+v", auditAlerts)
 	}
 	alertByCluster := make(map[string]queries.ListDetectionAlertsRow, len(auditAlerts))
-	for _, alert := range auditAlerts {
-		alertByCluster[alert.ClusterID] = alert
+	for _, record := range auditAlerts {
+		alertByCluster[record.ClusterID] = record
 	}
 
 	handler := httpapi.New(httpapi.Config{
@@ -312,13 +312,13 @@ func checkAuditPersistence(
 			page.Items[0].AuditID != "audit-a" || page.Items[0].ClusterID != scope.cluster.String() {
 			t.Fatalf("unexpected audit history for %s: %d %s", scope.cluster, w.Code, w.Body)
 		}
-		alert := alertByCluster[scope.cluster.String()]
+		record := alertByCluster[scope.cluster.String()]
 		var key audit.Key
-		if err := json.Unmarshal([]byte(alert.EventKey), &key); err != nil {
+		if err := json.Unmarshal([]byte(record.EventKey), &key); err != nil {
 			t.Fatal(err)
 		}
-		if alert.Source != string(detection.KubernetesAudit) || key != page.Items[0].CursorKey() {
-			t.Fatalf("unexpected audit alert for %s: %+v", scope.cluster, alert)
+		if record.Source != string(detection.KubernetesAudit) || key != page.Items[0].CursorKey() {
+			t.Fatalf("unexpected audit alert for %s: %+v", scope.cluster, record)
 		}
 	}
 	checkRuntimePersistence(t, ctx, stream, sender, handler, first, second)
@@ -378,12 +378,12 @@ func checkAuditPersistence(
 	}
 	recoveredKey := page.Items[0].CursorKey()
 	matches := 0
-	for _, alert := range recovered {
+	for _, record := range recovered {
 		var key audit.Key
-		if err := json.Unmarshal([]byte(alert.EventKey), &key); err != nil {
+		if err := json.Unmarshal([]byte(record.EventKey), &key); err != nil {
 			t.Fatal(err)
 		}
-		if key == recoveredKey && alert.ClusterID == first.cluster.String() {
+		if key == recoveredKey && record.ClusterID == first.cluster.String() {
 			matches++
 		}
 	}

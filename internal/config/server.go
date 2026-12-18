@@ -22,6 +22,7 @@ import (
 const minHTTPImportTokenBytes = 32 // minimum length in bytes when HTTP import is enabled
 
 type Server struct {
+	Alertmanager          *Alertmanager
 	Database              Database
 	Broker                Broker
 	GRPC                  ingest.Config
@@ -68,6 +69,7 @@ type httpEnv struct {
 }
 
 type serverEnv struct {
+	Alertmanager          alertmanagerEnv
 	Database              databaseEnv
 	Broker                brokerEnv
 	GRPC                  grpcEnv
@@ -165,9 +167,15 @@ func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 		}
 	}
 
+	alertmanager, err := settings.Alertmanager.config()
+	if err != nil {
+		return Server{}, err
+	}
+
 	return Server{
-		Database: database,
-		Broker:   broker,
+		Alertmanager: alertmanager,
+		Database:     database,
+		Broker:       broker,
 		GRPC: ingest.Config{
 			Address:      settings.GRPC.Address,
 			TLSDirectory: settings.GRPC.TLSDirectory,

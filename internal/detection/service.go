@@ -43,16 +43,18 @@ type Service struct {
 	engine    *Engine
 	sequences SequenceMatcher
 	store     AlertStore
+	settings  RuleSettingsReader
 	observer  Observer
 	timeout   time.Duration
 	logger    *zap.Logger
 }
 
-func NewService(engine *Engine, sequences SequenceMatcher, store AlertStore, timeout time.Duration, observer Observer, logger *zap.Logger) *Service {
+func NewService(engine *Engine, sequences SequenceMatcher, store AlertStore, settings RuleSettingsReader, timeout time.Duration, observer Observer, logger *zap.Logger) *Service {
 	return &Service{
 		engine:    engine,
 		sequences: sequences,
 		store:     store,
+		settings:  settings,
 		observer:  observer,
 		timeout:   cmp.Or(timeout, defaultBatchTimeout),
 		logger:    logger,
@@ -60,28 +62,40 @@ func NewService(engine *Engine, sequences SequenceMatcher, store AlertStore, tim
 }
 
 func (s *Service) DetectAudit(ctx context.Context, clusterID uuid.UUID, records []audit.Event) error {
+	settings, err := s.ruleSettings(ctx, clusterID)
+	if err != nil {
+		return err
+	}
+
 	cluster := clusterID.String()
-	err := collect(ctx, s, KubernetesAudit, cluster, records, func(cluster string, record audit.Event) (int64, string, []Match[audit.Key], error) {
+	err = collect(ctx, s, KubernetesAudit, cluster, records, func(cluster string, record audit.Event) (int64, string, []Match[audit.Key], error) {
 		record.ClusterID = cluster
 		var namespace string
 		if record.Target != nil {
 			namespace = record.Target.Namespace
 		}
-		matches, err := s.engine.MatchAudit(record)
+		matches, err := s.engine.matchAudit(record, settings)
 		return record.CursorKey().RequestedUS, namespace, matches, err
 	})
 	if err != nil && !errors.Is(err, event.ErrDetectionEvaluation) {
 		return err
 	}
-	if err := s.detectSequences(ctx, cluster, records, nil); err != nil {
-		return err
+	if ruleEnabled(settings, PodExecProcessRule) {
+		if sequenceErr := s.detectSequences(ctx, cluster, records, nil); sequenceErr != nil {
+			return sequenceErr
+		}
 	}
 	return err
 }
 
 func (s *Service) DetectProcess(ctx context.Context, clusterID uuid.UUID, records []process.Event) error {
+	settings, err := s.ruleSettings(ctx, clusterID)
+	if err != nil {
+		return err
+	}
+
 	cluster := clusterID.String()
-	err := collect(ctx, s, Tetragon, cluster, records, func(cluster string, record process.Event) (int64, string, []Match[process.Key], error) {
+	err = collect(ctx, s, Tetragon, cluster, records, func(cluster string, record process.Event) (int64, string, []Match[process.Key], error) {
 		record.ClusterID = cluster
 		matches, err := s.engine.MatchProcess(record)
 		return record.CursorKey().OccurredUS, record.Namespace, matches, err
@@ -89,8 +103,10 @@ func (s *Service) DetectProcess(ctx context.Context, clusterID uuid.UUID, record
 	if err != nil && !errors.Is(err, event.ErrDetectionEvaluation) {
 		return err
 	}
-	if err := s.detectSequences(ctx, cluster, nil, records); err != nil {
-		return err
+	if ruleEnabled(settings, PodExecProcessRule) {
+		if sequenceErr := s.detectSequences(ctx, cluster, nil, records); sequenceErr != nil {
+			return sequenceErr
+		}
 	}
 	return err
 }

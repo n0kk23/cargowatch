@@ -46,5 +46,5 @@ func (e *Engine) MatchPodSecurity(record podsecurity.Event) ([]Match[podsecurity
 		return nil, err
 	}
 
-	return evaluate(e.podSecurityRules, input, record.CursorKey())
+	return evaluate(e.podSecurityRules, input, record.CursorKey(), nil)
 }
