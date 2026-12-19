@@ -56,11 +56,6 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		return err
 	}
 
-	engine, err := detection.LoadRules(settings.DetectionRulesFile)
-	if err != nil {
-		return err
-	}
-
 	db := eventstore.Open(settings.Database.ClickHouse)
 	defer func() { _ = db.Close() }()
 	audit := auditservice.New(db, settings.EventStoreTimeouts)
@@ -71,20 +66,12 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	processes := processservice.New(db, settings.EventStoreTimeouts)
 	flows := flowservice.New(db, settings.EventStoreTimeouts)
 
-	alerts := alertservice.New(db, db, settings.AlertStatusScanLimit, event.StoreTimeouts{Read: settings.EventStoreTimeouts.Read, Write: settings.AlertStatusTimeout})
 	clusters := clusterservice.New(db, settings.RegistryTimeout)
-	var channels []string
-	if settings.Alertmanager != nil {
-		channels = settings.Alertmanager.Channels
-	}
 	api := httpapi.Config{
 		Logger:               logger,
 		HTTPImportToken:      settings.HTTPImportToken,
 		ImportLookupTimeout:  settings.RegistryTimeout,
 		ReadyTimeout:         settings.HTTP.ReadyTimeout,
-		Alerts:               alerts,
-		AlertStatuses:        alerts,
-		AlertSettings:        alertservice.NewSettings(db, engine.Rules(), channels, settings.EventStoreTimeouts),
 		Audit:                audit,
 		AuditReader:          auditReader,
 		Runtime:              processes,
@@ -95,13 +82,41 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		ExecMatcher:          execservice.New(db, settings.ExecNetworkFlowLimit, settings.EventStoreTimeouts.Read),
 		PodTimeline:          timelineservice.New(db, settings.EventStoreTimeouts.Read),
 		PodHistoryMaxWindow:  settings.PodHistoryMaxWindow,
-		CheckReady:           db.Check,
+		CheckReady:           db.CheckEvents,
 		CheckRegistry:        db.CheckRegistry,
 		Clusters:             clusters,
 		AgentRegistrar:       db,
 		AgentRegistryTimeout: settings.RegistryTimeout,
 		ReportStaleIntervals: settings.ReportStaleIntervals,
 		IsClusterEnabled:     clusters.IsClusterEnabled,
+	}
+
+	var metrics *telemetry.Metrics
+	var deliveryObserver ingestservice.DeliveryObserver
+	var eventObserver ingest.EventWriteObserver
+	var detectionObserver detection.Observer
+	if settings.HTTP.MetricsEnabled {
+		metrics = telemetry.New(string(settings.Broker.Type))
+		deliveryObserver, eventObserver, detectionObserver = metrics, metrics, metrics
+	}
+
+	var detector ingest.Detector
+	if settings.AlertsEnabled {
+		engine, err := detection.LoadRules(settings.DetectionRulesFile)
+		if err != nil {
+			return err
+		}
+		detector = detection.NewService(engine, execservice.NewSequenceMatcher(db, settings.ExecSequenceQuerySize), db, db, settings.DetectionTimeout, detectionObserver, logger)
+
+		var channels []string
+		if settings.Alertmanager != nil {
+			channels = settings.Alertmanager.Channels
+		}
+		alerts := alertservice.New(db, db, settings.AlertStatusScanLimit, event.StoreTimeouts{Read: settings.EventStoreTimeouts.Read, Write: settings.AlertStatusTimeout})
+		api.Alerts = alerts
+		api.AlertStatuses = alerts
+		api.AlertSettings = alertservice.NewSettings(db, engine.Rules(), channels, settings.EventStoreTimeouts)
+		api.CheckReady = db.Check
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -117,15 +132,6 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		api.RoleBindings = accountservice.NewRoleBindings(accounts, issuer, settings.RegistryTimeout)
 		api.RolePermissions = accountservice.NewRolePermissions(accounts, settings.RegistryTimeout)
 		api.CheckAccounts = accounts.Check
-	}
-
-	var metrics *telemetry.Metrics
-	var deliveryObserver ingestservice.DeliveryObserver
-	var eventObserver ingest.EventWriteObserver
-	var detectionObserver detection.Observer
-	if settings.HTTP.MetricsEnabled {
-		metrics = telemetry.New(string(settings.Broker.Type))
-		deliveryObserver, eventObserver, detectionObserver = metrics, metrics, metrics
 	}
 
 	broker, err := openBroker(ctx, settings.Broker, db, deliveryObserver, logger)
@@ -147,7 +153,6 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		return err
 	}
 
-	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db, settings.ExecSequenceQuerySize), db, db, settings.DetectionTimeout, detectionObserver, logger)
 	processor := ingest.NewProcessor(audit, auditReader, deployments, processes, flows, images, podSecurity, detector, eventObserver, logger)
 	process := processor.Process
 	if metrics != nil {
@@ -159,15 +164,15 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	group.Go(func() error { return transport.Run(groupCtx) })
 	group.Go(func() error { return broker.consumer.Run(groupCtx, process, logger) })
 
-	if len(channels) != 0 {
+	if options := settings.Alertmanager; options != nil && len(options.Channels) != 0 {
 		delivery := alertmanager.Delivery{
 			Store:     db,
-			Client:    alertmanager.NewClient(settings.Alertmanager.Client),
+			Client:    alertmanager.NewClient(options.Client),
 			Logger:    logger,
 			Timeouts:  settings.EventStoreTimeouts,
-			Interval:  settings.Alertmanager.PollInterval,
-			BatchSize: settings.Alertmanager.BatchSize,
-			Channels:  channels,
+			Interval:  options.PollInterval,
+			BatchSize: options.BatchSize,
+			Channels:  options.Channels,
 		}
 		logger.Info("Starting Alertmanager delivery")
 		group.Go(func() error { return delivery.Run(groupCtx) })

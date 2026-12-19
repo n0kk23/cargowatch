@@ -22,6 +22,34 @@ func TestLoadServerRequiresBrokerChoice(t *testing.T) {
 	}
 }
 
+func TestServerOptionalFeatures(t *testing.T) {
+	options := env.Options{Environment: map[string]string{
+		"CARGOWATCH_CLICKHOUSE_DSN":        "clickhouse://db.example.test:9000/cargowatch",
+		"CARGOWATCH_BROKER_URL":            "nats://broker.example.test:4222",
+		"CARGOWATCH_GRPC_ADDR":             "127.0.0.1:50051",
+		"CARGOWATCH_AUTH_ENABLED":          "false",
+		"CARGOWATCH_ALERTMANAGER_URL":      "https://alerts.example.test/alertmanager",
+		"CARGOWATCH_ALERTMANAGER_CHANNELS": "security-email",
+	}}
+	for _, enabled := range []bool{false, true} {
+		if enabled {
+			options.Environment["CARGOWATCH_METRICS_ENABLED"] = "true"
+			options.Environment["CARGOWATCH_ALERTS_ENABLED"] = "true"
+		}
+		settings, err := parseEnv[serverEnv](options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		server, err := settings.config(NATS)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if server.HTTP.MetricsEnabled != enabled || server.AlertsEnabled != enabled || (server.Alertmanager != nil) != enabled {
+			t.Fatalf("metrics, alerts and configured Alertmanager should have enabled=%t", enabled)
+		}
+	}
+}
+
 func TestServerImportTokenLength(t *testing.T) {
 	const tokenEnv = "CARGOWATCH_HTTP_IMPORT_TOKEN"
 

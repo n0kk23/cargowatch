@@ -67,7 +67,7 @@ type Processor struct {
 	flows       FlowIngester
 	images      ImageIngester
 	podSecurity PodSecurityIngester
-	detector    Detector
+	detector    Detector // nil disables detection while keeping source events
 	observer    EventWriteObserver
 	logger      *zap.Logger
 }
@@ -102,7 +102,7 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 		if err != nil {
 			return fmt.Errorf("%w: %w", event.ErrInvalidPayload, err)
 		}
-		if err := stored(p.audit.Ingest(ctx, accepted.ClusterID, records)); err != nil {
+		if err := stored(p.audit.Ingest(ctx, accepted.ClusterID, records)); err != nil || p.detector == nil {
 			return err
 		}
 		// Detection reads persisted events. On failure the broker retries the
@@ -119,8 +119,10 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 		if err := stored(p.processes.Ingest(ctx, accepted.ClusterID, batch.Records)); err != nil {
 			return err
 		}
-		if err := p.detector.DetectProcess(ctx, accepted.ClusterID, batch.Records); err != nil {
-			return err
+		if p.detector != nil {
+			if err := p.detector.DetectProcess(ctx, accepted.ClusterID, batch.Records); err != nil {
+				return err
+			}
 		}
 		if len(batch.Rejected) > 0 {
 			p.logger.Warn(
@@ -138,7 +140,7 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 		if err != nil {
 			return err
 		}
-		if err := stored(p.flows.Ingest(ctx, accepted.ClusterID, records)); err != nil {
+		if err := stored(p.flows.Ingest(ctx, accepted.ClusterID, records)); err != nil || p.detector == nil {
 			return err
 		}
 		return p.detector.DetectFlow(ctx, accepted.ClusterID, records)
@@ -176,7 +178,7 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 			return event.ErrInvalidPayload
 		}
 		record := podsecurity.Event{ID: uuid.UUID(accepted.Batch.ID), ClusterID: accepted.ClusterID, Observation: security}
-		if err := stored(p.podSecurity.Ingest(ctx, record)); err != nil {
+		if err := stored(p.podSecurity.Ingest(ctx, record)); err != nil || p.detector == nil {
 			return err
 		}
 		return p.detector.DetectPodSecurity(ctx, record)

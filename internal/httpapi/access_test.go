@@ -14,6 +14,7 @@ import (
 	accounthandler "cargowatch/internal/account/handler"
 	"cargowatch/internal/cluster"
 	"cargowatch/internal/event"
+	"cargowatch/internal/event/alert"
 	"cargowatch/internal/event/audit"
 	auditservice "cargowatch/internal/event/audit/service"
 )
@@ -33,6 +34,7 @@ func TestOIDCClusterAccess(t *testing.T) {
 	handler := New(Config{
 		Accounts: accounthandler.New(nil, sessions, false),
 		Clusters: registry,
+		Alerts:   accessTestAlertReader{},
 		Audit: auditservice.New(testReader{list: func(query audit.Query) ([]audit.Event, error) {
 			auditQueries = append(auditQueries, query.ClusterID)
 			namespaces = append(namespaces, query.Namespace)
@@ -158,6 +160,12 @@ func TestOIDCClusterAccess(t *testing.T) {
 		!slices.Equal(registry.deleted, []uuid.UUID{firstID}) {
 		t.Fatalf("administrator delete: status=%d deletions=%v", got, registry.deleted)
 	}
+}
+
+type accessTestAlertReader struct{}
+
+func (accessTestAlertReader) List(context.Context, alert.Query) (event.Page[alert.Event, alert.Key], error) {
+	return event.Page[alert.Event, alert.Key]{}, nil
 }
 
 type accessTestRegistry struct {

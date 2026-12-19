@@ -117,9 +117,20 @@ kubectl -n cargowatch rollout status daemonset/cargowatch-agent --timeout=120s
 
 In the signed-in browser, open `/v1/clusters`. Check the cluster's `agentSources` for a fresh Ready report and `sourceProgress` for a `lastProcessedBatchAt` timestamp after events arrive. Ready confirms that a collector reported in. A processing timestamp confirms that the backend processed a batch from that source. To inspect the stored image events, open `/v1/images/events?cluster_id=<cluster-uuid>`.
 
+## Enable metrics and alerts
+
+Set these switches in the backend runtime environment and restart the backend. For installation Compose, use the file referenced by `CARGOWATCH_RUNTIME_ENV_FILE`. Use the same values on every backend replica.
+
+| Setting | Default | When set to `true` |
+| --- | --- | --- |
+| `CARGOWATCH_METRICS_ENABLED` | `false` | Collects Prometheus metrics and exposes them at `/metrics`. The endpoint is outside OIDC authentication. Restrict access to your monitoring network. |
+| `CARGOWATCH_ALERTS_ENABLED` | `false` | Runs detection on processed event batches and enables the alert and rule management APIs. |
+
+The backend continues to ingest and store source events with alerts disabled. Existing alerts and settings remain in ClickHouse. Enabling alerts resumes detection for batches processed from that point forward.
+
 ## Deliver alerts through Alertmanager
 
-Set `CARGOWATCH_ALERTMANAGER_URL` in the backend runtime environment to the base URL of your Alertmanager, for example `https://alerts.example.com/alertmanager`. CargoWatch appends `/api/v2/alerts` to the base path. An empty URL disables delivery. Set `CARGOWATCH_ALERTMANAGER_CHANNELS` to the comma-separated channel IDs operators may select, for example `security-email,secops-telegram,incident-webhook`. Allowed IDs use lowercase DNS label syntax. Without channels, operators can still manage detection rules. In the installation Compose setup, place these settings in the file referenced by `CARGOWATCH_RUNTIME_ENV_FILE`. [Alertmanager Alerts API](https://github.com/prometheus/alertmanager/blob/main/docs/alerts_api.md)
+With `CARGOWATCH_ALERTS_ENABLED=true`, set `CARGOWATCH_ALERTMANAGER_URL` to the base URL of your Alertmanager, for example `https://alerts.example.com/alertmanager`. CargoWatch appends `/api/v2/alerts` to the base path. Set `CARGOWATCH_ALERTMANAGER_CHANNELS` to the comma-separated channel IDs operators may select, for example `security-email,secops-telegram,incident-webhook`. Allowed IDs use lowercase DNS label syntax. Delivery requires both a URL and at least one channel. [Alertmanager Alerts API](https://github.com/prometheus/alertmanager/blob/main/docs/alerts_api.md)
 
 Use HTTPS with a certificate trusted by the backend. For basic authentication, supply `CARGOWATCH_ALERTMANAGER_USERNAME` and `CARGOWATCH_ALERTMANAGER_PASSWORD`. For a proxy that accepts bearer authentication, supply `CARGOWATCH_ALERTMANAGER_BEARER_TOKEN`. Supply credentials through the deployment's secret store or a restricted runtime env file.
 

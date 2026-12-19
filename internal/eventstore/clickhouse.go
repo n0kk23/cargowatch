@@ -57,6 +57,19 @@ func (db *ClickHouse) Close() error {
 }
 
 func (db *ClickHouse) Check(ctx context.Context) error {
+	if err := db.CheckEvents(ctx); err != nil {
+		return err
+	}
+	if _, err := db.queries.CheckDetectionAlerts(ctx); err != nil {
+		return err
+	}
+	if err := db.queries.CheckDetectionSettings(ctx); err != nil {
+		return err
+	}
+	return db.queries.CheckAlertRoutes(ctx)
+}
+
+func (db *ClickHouse) CheckEvents(ctx context.Context) error {
 	if _, err := db.queries.CheckEvents(ctx); err != nil {
 		return err
 	}
@@ -72,16 +85,8 @@ func (db *ClickHouse) Check(ctx context.Context) error {
 	if _, err := db.queries.CheckNetworkFlows(ctx); err != nil {
 		return err
 	}
-	if _, err := db.queries.CheckPodSecurityEvents(ctx); err != nil {
-		return err
-	}
-	if _, err := db.queries.CheckDetectionAlerts(ctx); err != nil {
-		return err
-	}
-	if err := db.queries.CheckDetectionSettings(ctx); err != nil {
-		return err
-	}
-	return db.queries.CheckAlertRoutes(ctx)
+	_, err := db.queries.CheckPodSecurityEvents(ctx)
+	return err
 }
 
 func (db *ClickHouse) writeBatch(ctx context.Context, statementSQL string, appendRecords func(*sql.Stmt) error) error {

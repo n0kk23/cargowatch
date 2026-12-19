@@ -23,7 +23,9 @@ import (
 func registerEventRoutes(router chi.Router, config Config) {
 	authorize := config.Accounts != nil
 	read := router.With(requireEventScope(authorize, account.ReadEvents))
-	read.Get("/alerts", alerthandler.List(config.Alerts))
+	if config.Alerts != nil {
+		read.Get("/alerts", alerthandler.List(config.Alerts))
+	}
 	if config.AlertStatuses != nil {
 		var actor alerthandler.StatusActor
 		if config.Accounts != nil {

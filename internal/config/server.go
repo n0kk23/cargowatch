@@ -22,6 +22,7 @@ import (
 const minHTTPImportTokenBytes = 32 // minimum length in bytes when HTTP import is enabled
 
 type Server struct {
+	AlertsEnabled         bool
 	Alertmanager          *Alertmanager
 	Database              Database
 	Broker                Broker
@@ -58,7 +59,7 @@ type HTTP struct {
 }
 
 type httpEnv struct {
-	MetricsEnabled       bool             `env:"CARGOWATCH_METRICS_ENABLED"`
+	MetricsEnabled       bool             `env:"CARGOWATCH_METRICS_ENABLED" envDefault:"false"`
 	MetricsBrokerTimeout positiveDuration `env:"CARGOWATCH_METRICS_BROKER_TIMEOUT" envDefault:"1s"`
 	ReadyTimeout         positiveDuration `env:"CARGOWATCH_READINESS_TIMEOUT" envDefault:"2s"`
 	ReadHeaderTimeout    positiveDuration `env:"CARGOWATCH_HTTP_READ_HEADER_TIMEOUT" envDefault:"5s"`
@@ -69,6 +70,7 @@ type httpEnv struct {
 }
 
 type serverEnv struct {
+	AlertsEnabled         bool `env:"CARGOWATCH_ALERTS_ENABLED" envDefault:"false"`
 	Alertmanager          alertmanagerEnv
 	Database              databaseEnv
 	Broker                brokerEnv
@@ -147,12 +149,6 @@ func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 	if settings.ExecNetworkFlowLimit < 1 || settings.ExecNetworkFlowLimit > flow.MaxPageSize {
 		return Server{}, fmt.Errorf("CARGOWATCH_EXEC_NETWORK_FLOW_LIMIT must be between 1 and %d", flow.MaxPageSize)
 	}
-	if settings.ExecSequenceQuerySize < 1 {
-		return Server{}, errors.New("CARGOWATCH_EXEC_SEQUENCE_QUERY_SIZE must be positive")
-	}
-	if settings.AlertStatusScanLimit < 1 || settings.AlertStatusScanLimit == math.MaxInt {
-		return Server{}, errors.New("invalid CARGOWATCH_ALERT_STATUS_SCAN_LIMIT")
-	}
 
 	importToken := settings.HTTPImportToken.Secret
 	if !importToken.IsEmpty() && len(importToken.Reveal()) < minHTTPImportTokenBytes {
@@ -167,15 +163,25 @@ func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 		}
 	}
 
-	alertmanager, err := settings.Alertmanager.config()
-	if err != nil {
-		return Server{}, err
+	var alertmanager *Alertmanager
+	if settings.AlertsEnabled {
+		if settings.ExecSequenceQuerySize < 1 {
+			return Server{}, errors.New("CARGOWATCH_EXEC_SEQUENCE_QUERY_SIZE must be positive")
+		}
+		if settings.AlertStatusScanLimit < 1 || settings.AlertStatusScanLimit == math.MaxInt {
+			return Server{}, errors.New("invalid CARGOWATCH_ALERT_STATUS_SCAN_LIMIT")
+		}
+		alertmanager, err = settings.Alertmanager.config()
+		if err != nil {
+			return Server{}, err
+		}
 	}
 
 	return Server{
-		Alertmanager: alertmanager,
-		Database:     database,
-		Broker:       broker,
+		AlertsEnabled: settings.AlertsEnabled,
+		Alertmanager:  alertmanager,
+		Database:      database,
+		Broker:        broker,
 		GRPC: ingest.Config{
 			Address:      settings.GRPC.Address,
 			TLSDirectory: settings.GRPC.TLSDirectory,
