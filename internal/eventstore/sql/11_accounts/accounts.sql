@@ -16,23 +16,26 @@ WHERE token_hash = sqlc.arg(token_hash) AND NOT revoked AND expires_us > toUnixT
 -- name: ListRoleBindings :many
 SELECT group_name, role, cluster_id, namespace
 FROM role_bindings FINAL
-WHERE issuer = sqlc.arg(issuer) AND active
+WHERE issuer = sqlc.arg(issuer)
   AND (cluster_id = '' OR cluster_id IN (
       SELECT id FROM kubernetes_clusters WHERE NOT is_deleted
   ))
+GROUP BY group_name, role, cluster_id, namespace
+HAVING argMax(active, version)
 ORDER BY group_name, role, cluster_id, namespace;
 
 -- name: WriteRoleBinding :exec
-INSERT INTO role_bindings (issuer, group_name, role, cluster_id, namespace, active, version) VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO role_bindings (issuer, group_name, role, cluster_id, namespace, active, actor_id, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListRolePermissions :many
-SELECT role, permissions FROM role_permissions FINAL ORDER BY role;
+SELECT role, CAST(argMax(permissions, version) AS String) AS current_permissions
+FROM role_permissions FINAL GROUP BY role ORDER BY role;
 
 -- name: ReplaceRolePermissions :exec
-INSERT INTO role_permissions (role, permissions, version) VALUES (?, ?, ?);
+INSERT INTO role_permissions (role, permissions, actor_id, version) VALUES (?, ?, ?, ?);
 
 -- name: CheckAccounts :exec
-SELECT user_sessions.groups, user_sessions.version, role_bindings.namespace, role_bindings.version,
-       role_permissions.permissions, role_permissions.version
+SELECT user_sessions.groups, user_sessions.version, role_bindings.namespace, role_bindings.version, role_bindings.actor_id, role_bindings.changed_us,
+       role_permissions.permissions, role_permissions.version, role_permissions.actor_id, role_permissions.changed_us
 FROM user_sessions CROSS JOIN role_bindings CROSS JOIN role_permissions
 LIMIT 0;

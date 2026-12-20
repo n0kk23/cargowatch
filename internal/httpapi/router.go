@@ -19,6 +19,8 @@ import (
 	exechandler "cargowatch/internal/event/exec/handler"
 	flowhandler "cargowatch/internal/event/flow/handler"
 	imagehandler "cargowatch/internal/event/image/handler"
+	incidenthandler "cargowatch/internal/event/incident/handler"
+	operatorhandler "cargowatch/internal/event/operator/handler"
 	podsecurityhandler "cargowatch/internal/event/podsecurity/handler"
 	processhandler "cargowatch/internal/event/process/handler"
 	timelinehandler "cargowatch/internal/event/timeline/handler"
@@ -26,9 +28,11 @@ import (
 )
 
 type Config struct {
+	OperatorActions      operatorhandler.Reader
 	Metrics              http.Handler
 	MeasureRequests      func(http.Handler) http.Handler
 	Logger               *zap.Logger
+	Incidents            incidenthandler.Service
 	Alerts               alerthandler.Reader
 	AlertStatuses        alerthandler.StatusUpdater
 	AlertSettings        alerthandler.Settings

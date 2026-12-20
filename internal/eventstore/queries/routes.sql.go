@@ -22,7 +22,7 @@ func (q *Queries) AlertRouteClock(ctx context.Context) (sql.NullInt64, error) {
 }
 
 const checkAlertRoutes = `-- name: CheckAlertRoutes :exec
-SELECT cluster_id, namespace, route_id, rule_id, channel, from_us, deleted, version FROM cargowatch_alert_routes LIMIT 0;
+SELECT cluster_id, namespace, route_id, rule_id, channel, from_us, deleted, actor_id, changed_us, version FROM cargowatch_alert_routes LIMIT 0;
 `
 
 func (q *Queries) CheckAlertRoutes(ctx context.Context) error {
@@ -30,10 +30,40 @@ func (q *Queries) CheckAlertRoutes(ctx context.Context) error {
 	return err
 }
 
+const deleteAlertRoute = `-- name: DeleteAlertRoute :exec
+INSERT INTO cargowatch_alert_routes (cluster_id, namespace, route_id, rule_id, channel, from_us, deleted, actor_id, version)
+SELECT cluster_id, namespace, route_id, rule_id, channel, from_us, true, {actor_id:String}, {version:UInt64}
+FROM cargowatch_alert_routes FINAL
+WHERE cluster_id = {cluster_id:String} AND namespace = {namespace:String} AND route_id = {route_id:String}
+GROUP BY cluster_id, namespace, route_id, rule_id, channel, from_us
+HAVING NOT argMax(deleted, version);
+`
+
+type DeleteAlertRouteParams struct {
+	ActorID   string
+	Version   uint64
+	ClusterID string
+	Namespace string
+	RouteID   string
+}
+
+func (q *Queries) DeleteAlertRoute(ctx context.Context, arg DeleteAlertRouteParams) error {
+	_, err := q.db.ExecContext(ctx, deleteAlertRoute,
+		sql.Named("actor_id", arg.ActorID),
+		sql.Named("version", arg.Version),
+		sql.Named("cluster_id", arg.ClusterID),
+		sql.Named("namespace", arg.Namespace),
+		sql.Named("route_id", arg.RouteID),
+	)
+	return err
+}
+
 const listAlertRoutes = `-- name: ListAlertRoutes :many
 SELECT route_id, rule_id, channel, from_us
 FROM cargowatch_alert_routes FINAL
-WHERE cluster_id = {cluster_id:String} AND namespace = {namespace:String} AND NOT deleted
+WHERE cluster_id = {cluster_id:String} AND namespace = {namespace:String}
+GROUP BY route_id, rule_id, channel, from_us
+HAVING NOT argMax(deleted, version)
 ORDER BY rule_id, channel, route_id;
 `
 
@@ -78,9 +108,9 @@ func (q *Queries) ListAlertRoutes(ctx context.Context, arg ListAlertRoutesParams
 }
 
 const writeAlertRoute = `-- name: WriteAlertRoute :exec
-INSERT INTO cargowatch_alert_routes (cluster_id, namespace, route_id, rule_id, channel, from_us, deleted, version)
+INSERT INTO cargowatch_alert_routes (cluster_id, namespace, route_id, rule_id, channel, from_us, deleted, actor_id, version)
 SELECT {cluster_id:String}, {namespace:String}, {route_id:String}, {rule_id:String},
-       {channel:String}, {from_us:Int64}, {deleted:Bool}, {version:UInt64};
+       {channel:String}, {from_us:Int64}, false, {actor_id:String}, {version:UInt64};
 `
 
 type WriteAlertRouteParams struct {
@@ -90,7 +120,7 @@ type WriteAlertRouteParams struct {
 	RuleID    string
 	Channel   string
 	FromUs    int64
-	Deleted   bool
+	ActorID   string
 	Version   uint64
 }
 
@@ -102,7 +132,7 @@ func (q *Queries) WriteAlertRoute(ctx context.Context, arg WriteAlertRouteParams
 		sql.Named("rule_id", arg.RuleID),
 		sql.Named("channel", arg.Channel),
 		sql.Named("from_us", arg.FromUs),
-		sql.Named("deleted", arg.Deleted),
+		sql.Named("actor_id", arg.ActorID),
 		sql.Named("version", arg.Version),
 	)
 	return err

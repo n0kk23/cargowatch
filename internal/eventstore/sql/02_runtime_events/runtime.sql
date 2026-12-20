@@ -23,3 +23,11 @@ LIMIT {page_limit:UInt64};
 
 -- name: CheckRuntimeEvents :one
 SELECT count() AS row_count FROM (SELECT cluster_id, pod_uid FROM cargowatch_cluster_runtime_events LIMIT 0);
+
+-- name: FindRuntimeEvents :many
+SELECT payload
+FROM cargowatch_cluster_runtime_events FINAL
+WHERE cluster_id = {arg_cluster:String}
+  AND occurred_us IN {times:Array(Int64)}
+  AND has(arrayZip({times:Array(Int64)}, {nodes:Array(String)}, {exec_ids:Array(String)}, {types:Array(String)}),
+          (occurred_us, node, exec_id, event_type));

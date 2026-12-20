@@ -7,6 +7,7 @@ import (
 
 	"cargowatch/internal/account"
 	accounthandler "cargowatch/internal/account/handler"
+	operatorhandler "cargowatch/internal/event/operator/handler"
 	"cargowatch/internal/httpx"
 )
 
@@ -32,6 +33,13 @@ func registerV1(router chi.Router, config Config) {
 		})
 	}
 
+	if config.OperatorActions != nil {
+		history := read
+		if config.Accounts != nil {
+			history = read.With(requireInstallationPermission(account.ManageAccess))
+		}
+		history.Get("/operator-actions", operatorhandler.List(config.OperatorActions))
+	}
 	registerEventRoutes(read, config)
 	registerClusterRoutes(read, config)
 	if !config.HTTPImportToken.IsEmpty() {

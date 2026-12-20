@@ -123,6 +123,7 @@ func (s *AccountStore) writeRoleBinding(ctx context.Context, issuer string, bind
 	}
 
 	row := queries.WriteRoleBindingParams{
+		ActorID:   actorID(ctx),
 		Issuer:    issuer,
 		GroupName: binding.Group,
 		Role:      string(binding.Role),
@@ -166,7 +167,7 @@ func (s *AccountStore) ListRolePermissions(ctx context.Context) ([]account.RoleP
 	policies := make([]account.RolePermissions, 0, len(rows))
 	for _, row := range rows {
 		policy := account.RolePermissions{Role: account.Role(row.Role)}
-		if err := json.Unmarshal([]byte(row.Permissions), &policy.Permissions); err != nil {
+		if err := json.Unmarshal([]byte(row.CurrentPermissions), &policy.Permissions); err != nil {
 			return nil, err
 		}
 		policies = append(policies, policy)
@@ -185,5 +186,10 @@ func (s *AccountStore) ReplaceRolePermissions(ctx context.Context, policy accoun
 		return err
 	}
 
-	return s.db.queries.ReplaceRolePermissions(ctx, queries.ReplaceRolePermissionsParams{Role: string(policy.Role), Permissions: string(data), Version: version})
+	return s.db.queries.ReplaceRolePermissions(ctx, queries.ReplaceRolePermissionsParams{
+		Role:        string(policy.Role),
+		Permissions: string(data),
+		ActorID:     actorID(ctx),
+		Version:     version,
+	})
 }

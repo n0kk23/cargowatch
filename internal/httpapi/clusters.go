@@ -8,7 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"cargowatch/internal/account"
-	accounthandler "cargowatch/internal/account/handler"
+
 	clusterhandler "cargowatch/internal/cluster/handler"
 )
 
@@ -17,7 +17,7 @@ func registerClusterRoutes(router chi.Router, config Config) {
 	create, remove, update, registerAgent := router, router, router, router
 	if config.Accounts != nil {
 		visible = func(ctx context.Context, id uuid.UUID) bool {
-			return accounthandler.CurrentUser(ctx).Can(account.ReadClusters, account.Scope{ClusterID: id})
+			return account.CurrentUser(ctx).Can(account.ReadClusters, account.Scope{ClusterID: id})
 		}
 		write := router.With(http.NewCrossOriginProtection().Handler)
 		create = write.With(requireInstallationPermission(account.CreateClusters))

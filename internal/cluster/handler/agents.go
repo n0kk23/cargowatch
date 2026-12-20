@@ -18,12 +18,14 @@ type AgentRegistrar interface {
 
 func RegisterAgent(registrar AgentRegistrar, timeout time.Duration) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		clusterID, ok := pathID(w, r, "cluster_id")
+		clusterID, ok := httpx.ParseUUID(r.PathValue("cluster_id"))
 		if !ok {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid cluster_id")
 			return
 		}
-		agentID, ok := pathID(w, r, "agent_id")
+		agentID, ok := httpx.ParseUUID(r.PathValue("agent_id"))
 		if !ok {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid agent_id")
 			return
 		}
 

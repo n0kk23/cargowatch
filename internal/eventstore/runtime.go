@@ -88,3 +88,19 @@ func decodeProcessEvents(payloads []string) ([]process.Event, error) {
 	}
 	return records, nil
 }
+
+func (db *ClickHouse) FindRuntimeEvents(ctx context.Context, clusterID string, keys []process.Key) ([]process.Event, error) {
+	params := queries.FindRuntimeEventsParams{ArgCluster: clusterID}
+	for _, key := range keys {
+		params.Times = append(params.Times, key.OccurredUS)
+		params.Nodes = append(params.Nodes, key.Node)
+		params.ExecIds = append(params.ExecIds, key.ExecID)
+		params.Types = append(params.Types, string(key.Type))
+	}
+
+	payloads, err := db.queries.FindRuntimeEvents(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	return decodeProcessEvents(payloads)
+}

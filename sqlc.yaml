@@ -21,6 +21,8 @@ sql:
       - "internal/eventstore/sql/15_alert_deliveries/deliveries.sql"
       - "internal/eventstore/sql/16_detection_settings/settings.sql"
       - "internal/eventstore/sql/17_alert_routes/routes.sql"
+      - "internal/eventstore/sql/18_incidents/incidents.sql"
+      - "internal/eventstore/sql/19_operator/actions.sql"
     gen:
       go:
         package: "queries"

@@ -57,6 +57,7 @@ func (db *ClickHouse) CreateAlertRoute(ctx context.Context, scope account.Scope,
 		RuleID:    ruleID,
 		Channel:   channel,
 		FromUs:    from.Int64,
+		ActorID:   actorID(ctx),
 		Version:   version,
 	})
 	if err != nil {
@@ -75,11 +76,11 @@ func (db *ClickHouse) DeleteAlertRoute(ctx context.Context, scope account.Scope,
 	if err != nil {
 		return err
 	}
-	return db.queries.WriteAlertRoute(ctx, queries.WriteAlertRouteParams{
+	return db.queries.DeleteAlertRoute(ctx, queries.DeleteAlertRouteParams{
 		ClusterID: scope.ClusterID.String(),
 		Namespace: scope.Namespace,
 		RouteID:   id.String(),
-		Deleted:   true,
+		ActorID:   actorID(ctx),
 		Version:   version,
 	})
 }

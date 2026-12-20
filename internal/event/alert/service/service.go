@@ -13,11 +13,13 @@ import (
 	"cargowatch/internal/event/audit"
 	"cargowatch/internal/event/flow"
 	"cargowatch/internal/event/podsecurity"
+	"cargowatch/internal/event/process"
 )
 
 type Store interface {
 	ListAlerts(context.Context, alert.Query) ([]alert.Event, error)
 	FindAuditEvents(context.Context, string, []audit.Key) ([]audit.Event, error)
+	FindRuntimeEvents(context.Context, string, []process.Key) ([]process.Event, error)
 	FindFlowEvents(context.Context, string, []flow.Key) ([]flow.Event, error)
 	FindPodSecurityEvents(context.Context, string, []podsecurity.Key) ([]podsecurity.Event, error)
 	AlertExists(context.Context, string, string, alert.Key) (bool, error)
@@ -74,10 +76,25 @@ func (s *Service) List(ctx context.Context, query alert.Query) (event.Page[alert
 		page.Next = scanned.Next
 	}
 
+	if err := s.attachEvidence(ctx, query.ClusterID, query.Namespace, page.Items); err != nil {
+		return event.Page[alert.Event, alert.Key]{}, err
+	}
+	return page, nil
+}
+
+// Enrich attaches the same live evidence and status as the alert feed to an exact set of alerts.
+func (s *Service) Enrich(ctx context.Context, clusterID, namespace string, records []alert.Event) error {
+	if err := s.attachStatuses(ctx, clusterID, records); err != nil {
+		return err
+	}
+	return s.attachEvidence(ctx, clusterID, namespace, records)
+}
+
+func (s *Service) attachEvidence(ctx context.Context, clusterID, namespace string, records []alert.Event) error {
 	positions := make(map[audit.Key][]int)
 	var keys []audit.Key
-	for i := range page.Items {
-		record := &page.Items[i]
+	for i := range records {
+		record := &records[i]
 		switch record.RuleID {
 		case detection.AcceptedPodExecRule:
 			record.Title = "Kubernetes accepted a pod exec request"
@@ -96,7 +113,7 @@ func (s *Service) List(ctx context.Context, query alert.Query) (event.Page[alert
 
 		var key audit.Key
 		if err := json.Unmarshal([]byte(record.EventKey), &key); err != nil || key.AuditID == "" || key.Stage == "" ||
-			key.ClusterID != query.ClusterID {
+			key.ClusterID != clusterID {
 			continue
 		}
 		record.AuditID = key.AuditID
@@ -105,35 +122,74 @@ func (s *Service) List(ctx context.Context, query alert.Query) (event.Page[alert
 		}
 		positions[key] = append(positions[key], i)
 	}
-	if err := s.attachFlows(ctx, query.ClusterID, query.Namespace, page.Items); err != nil {
-		return event.Page[alert.Event, alert.Key]{}, err
+	if err := s.attachProcesses(ctx, clusterID, namespace, records); err != nil {
+		return err
 	}
-	if err := s.attachPodSecurity(ctx, query.ClusterID, query.Namespace, page.Items); err != nil {
-		return event.Page[alert.Event, alert.Key]{}, err
+	if err := s.attachFlows(ctx, clusterID, namespace, records); err != nil {
+		return err
+	}
+	if err := s.attachPodSecurity(ctx, clusterID, namespace, records); err != nil {
+		return err
 	}
 	if len(keys) == 0 {
-		return page, nil
+		return nil
 	}
 
 	// Match the stored Audit stage because the decision can change across stages.
-	references, err := s.store.FindAuditEvents(ctx, query.ClusterID, keys)
+	references, err := s.store.FindAuditEvents(ctx, clusterID, keys)
 	if err != nil {
-		return event.Page[alert.Event, alert.Key]{}, err
+		return err
 	}
 	for i := range references {
 		record := &references[i]
-		if query.Namespace != "" && (record.Target == nil || record.Target.Namespace != query.Namespace) {
+		if namespace != "" && (record.Target == nil || record.Target.Namespace != namespace) {
 			continue
 		}
 		for _, position := range positions[record.CursorKey()] {
-			item := &page.Items[position]
+			item := &records[position]
 			item.Audit = record
 			if item.RuleID == detection.AcceptedPodExecRule || item.RuleID == detection.PodExecProcessRule {
 				item.Summary = podExecSummary(record)
 			}
 		}
 	}
-	return page, nil
+	return nil
+}
+
+func (s *Service) attachProcesses(ctx context.Context, clusterID, namespace string, records []alert.Event) error {
+	positions := make(map[process.Key][]int)
+	var keys []process.Key
+	for i, record := range records {
+		if record.Source != detection.Tetragon {
+			continue
+		}
+		var key process.Key
+		if err := json.Unmarshal([]byte(record.EventKey), &key); err != nil || key.ClusterID != clusterID || key.ExecID == "" || !key.Type.Valid() {
+			continue
+		}
+		if _, exists := positions[key]; !exists {
+			keys = append(keys, key)
+		}
+		positions[key] = append(positions[key], i)
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+
+	processes, err := s.store.FindRuntimeEvents(ctx, clusterID, keys)
+	if err != nil {
+		return err
+	}
+	for i := range processes {
+		record := &processes[i]
+		if namespace != "" && record.Namespace != namespace {
+			continue
+		}
+		for _, position := range positions[record.CursorKey()] {
+			records[position].Process = record
+		}
+	}
+	return nil
 }
 
 func (s *Service) attachFlows(ctx context.Context, clusterID, namespace string, records []alert.Event) error {

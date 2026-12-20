@@ -21,6 +21,52 @@ func (q *Queries) CheckRuntimeEvents(ctx context.Context) (uint64, error) {
 	return row_count, err
 }
 
+const findRuntimeEvents = `-- name: FindRuntimeEvents :many
+SELECT payload
+FROM cargowatch_cluster_runtime_events FINAL
+WHERE cluster_id = {arg_cluster:String}
+  AND occurred_us IN {times:Array(Int64)}
+  AND has(arrayZip({times:Array(Int64)}, {nodes:Array(String)}, {exec_ids:Array(String)}, {types:Array(String)}),
+          (occurred_us, node, exec_id, event_type));
+`
+
+type FindRuntimeEventsParams struct {
+	ArgCluster string
+	Times      []int64
+	Nodes      []string
+	ExecIds    []string
+	Types      []string
+}
+
+func (q *Queries) FindRuntimeEvents(ctx context.Context, arg FindRuntimeEventsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, findRuntimeEvents,
+		sql.Named("arg_cluster", arg.ArgCluster),
+		sql.Named("times", arg.Times),
+		sql.Named("nodes", arg.Nodes),
+		sql.Named("exec_ids", arg.ExecIds),
+		sql.Named("types", arg.Types),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var payload string
+		if err := rows.Scan(&payload); err != nil {
+			return nil, err
+		}
+		items = append(items, payload)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRuntimeEvents = `-- name: ListRuntimeEvents :many
 SELECT payload
 FROM cargowatch_cluster_runtime_events FINAL

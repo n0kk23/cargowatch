@@ -11,7 +11,7 @@ import (
 )
 
 const checkDetectionSettings = `-- name: CheckDetectionSettings :exec
-SELECT cluster_id, rule_id, enabled, version FROM cargowatch_detection_settings LIMIT 0;
+SELECT cluster_id, rule_id, enabled, actor_id, changed_us, version FROM cargowatch_detection_settings LIMIT 0;
 `
 
 func (q *Queries) CheckDetectionSettings(ctx context.Context) error {
@@ -20,9 +20,10 @@ func (q *Queries) CheckDetectionSettings(ctx context.Context) error {
 }
 
 const listDetectionSettings = `-- name: ListDetectionSettings :many
-SELECT rule_id, enabled
+SELECT rule_id, CAST(argMax(enabled, version) AS Bool) AS current_enabled
 FROM cargowatch_detection_settings FINAL
-WHERE cluster_id = {cluster_id:String};
+WHERE cluster_id = {cluster_id:String}
+GROUP BY rule_id;
 `
 
 type ListDetectionSettingsParams struct {
@@ -30,8 +31,8 @@ type ListDetectionSettingsParams struct {
 }
 
 type ListDetectionSettingsRow struct {
-	RuleID  string
-	Enabled bool
+	RuleID         string
+	CurrentEnabled bool
 }
 
 func (q *Queries) ListDetectionSettings(ctx context.Context, arg ListDetectionSettingsParams) ([]ListDetectionSettingsRow, error) {
@@ -43,7 +44,7 @@ func (q *Queries) ListDetectionSettings(ctx context.Context, arg ListDetectionSe
 	items := []ListDetectionSettingsRow{}
 	for rows.Next() {
 		var i ListDetectionSettingsRow
-		if err := rows.Scan(&i.RuleID, &i.Enabled); err != nil {
+		if err := rows.Scan(&i.RuleID, &i.CurrentEnabled); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -58,14 +59,15 @@ func (q *Queries) ListDetectionSettings(ctx context.Context, arg ListDetectionSe
 }
 
 const writeDetectionSetting = `-- name: WriteDetectionSetting :exec
-INSERT INTO cargowatch_detection_settings (cluster_id, rule_id, enabled, version)
-SELECT {cluster_id:String}, {rule_id:String}, {enabled:Bool}, {version:UInt64};
+INSERT INTO cargowatch_detection_settings (cluster_id, rule_id, enabled, actor_id, version)
+SELECT {cluster_id:String}, {rule_id:String}, {enabled:Bool}, {actor_id:String}, {version:UInt64};
 `
 
 type WriteDetectionSettingParams struct {
 	ClusterID string
 	RuleID    string
 	Enabled   bool
+	ActorID   string
 	Version   uint64
 }
 
@@ -74,6 +76,7 @@ func (q *Queries) WriteDetectionSetting(ctx context.Context, arg WriteDetectionS
 		sql.Named("cluster_id", arg.ClusterID),
 		sql.Named("rule_id", arg.RuleID),
 		sql.Named("enabled", arg.Enabled),
+		sql.Named("actor_id", arg.ActorID),
 		sql.Named("version", arg.Version),
 	)
 	return err

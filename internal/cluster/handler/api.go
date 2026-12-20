@@ -61,8 +61,9 @@ func List(registry Registry, visible func(context.Context, uuid.UUID) bool, stal
 
 func Update(registry Registry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		clusterID, ok := pathID(w, r, "cluster_id")
+		clusterID, ok := httpx.ParseUUID(r.PathValue("cluster_id"))
 		if !ok {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid cluster_id")
 			return
 		}
 
@@ -93,8 +94,9 @@ func Update(registry Registry) http.HandlerFunc {
 
 func Delete(registry Registry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		clusterID, ok := pathID(w, r, "cluster_id")
+		clusterID, ok := httpx.ParseUUID(r.PathValue("cluster_id"))
 		if !ok {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid cluster_id")
 			return
 		}
 
@@ -130,14 +132,4 @@ func decodeRequest(w http.ResponseWriter, r *http.Request, dst any, allowEmpty b
 		httpx.WriteError(w, http.StatusBadRequest, "invalid JSON body")
 	}
 	return false
-}
-
-func pathID(w http.ResponseWriter, r *http.Request, name string) (uuid.UUID, bool) {
-	raw := r.PathValue(name)
-	id, ok := httpx.ParseClusterID(raw)
-	if !ok {
-		httpx.WriteError(w, http.StatusBadRequest, "invalid "+name)
-		return uuid.Nil(), false
-	}
-	return id, true
 }

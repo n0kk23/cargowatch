@@ -31,9 +31,24 @@ func List(reader Reader) http.HandlerFunc {
 			return
 		}
 
-		from, validFrom := timeBound(params.Get("from"), math.MinInt64)
-		through, validThrough := timeBound(params.Get("through"), math.MaxInt64)
-		if !validFrom || !validThrough || from > through {
+		var from, through int64 = math.MinInt64, math.MaxInt64
+		if raw := params.Get("from"); raw != "" {
+			at, err := time.Parse(time.RFC3339, raw)
+			if err != nil {
+				httpx.WriteError(w, http.StatusBadRequest, "invalid from, use RFC3339")
+				return
+			}
+			from = at.UnixMicro()
+		}
+		if raw := params.Get("through"); raw != "" {
+			at, err := time.Parse(time.RFC3339, raw)
+			if err != nil {
+				httpx.WriteError(w, http.StatusBadRequest, "invalid through, use RFC3339")
+				return
+			}
+			through = at.UnixMicro()
+		}
+		if from > through {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid alert time range, use RFC3339")
 			return
 		}
@@ -61,15 +76,4 @@ func List(reader Reader) http.HandlerFunc {
 		}
 		httpx.WriteEventPage(w, page)
 	}
-}
-
-func timeBound(raw string, fallback int64) (int64, bool) {
-	if raw == "" {
-		return fallback, true
-	}
-	at, err := time.Parse(time.RFC3339, raw)
-	if err != nil {
-		return 0, false
-	}
-	return at.UnixMicro(), true
 }

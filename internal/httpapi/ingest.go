@@ -44,8 +44,7 @@ func registerIngestRoutes(router chi.Router, config Config) {
 
 func withIngestCluster(check func(context.Context, uuid.UUID) (bool, error), timeout time.Duration, handler func(uuid.UUID) http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		rawID := r.PathValue("cluster_id")
-		clusterID, ok := httpx.ParseClusterID(rawID)
+		clusterID, ok := httpx.ParseUUID(r.PathValue("cluster_id"))
 		if check == nil || !ok {
 			httpx.WriteError(w, http.StatusNotFound, "cluster not found")
 			return

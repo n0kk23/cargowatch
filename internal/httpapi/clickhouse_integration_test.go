@@ -88,7 +88,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const lastBaselineVersion = 19
+	const lastBaselineVersion = 21
 	checkMigrationVersion := func() {
 		t.Helper()
 
@@ -207,6 +207,8 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	t.Run("alert feed", func(t *testing.T) {
 		verifyAlertFeed(t, handler, reader, clusterID)
 	})
+	t.Run("operator actions", func(t *testing.T) { verifyOperatorActions(t, reader, migrationDB) })
+	t.Run("incident investigation", func(t *testing.T) { verifyIncidents(t, reader, migrationDB) })
 	t.Run("pod timeline", func(t *testing.T) {
 		verifyPodTimeline(t, handler, reader, clusterID)
 	})

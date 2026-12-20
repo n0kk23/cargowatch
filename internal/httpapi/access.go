@@ -7,7 +7,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 
 	"cargowatch/internal/account"
-	accounthandler "cargowatch/internal/account/handler"
+
 	"cargowatch/internal/httpx"
 )
 
@@ -20,7 +20,7 @@ func requireEventScope(authorize bool, permission account.Permission) func(http.
 				httpx.WriteError(w, http.StatusBadRequest, "one valid cluster_id is required")
 				return
 			}
-			id, ok := httpx.ParseClusterID(ids[0])
+			id, ok := httpx.ParseUUID(ids[0])
 			if !ok {
 				httpx.WriteError(w, http.StatusBadRequest, "one valid cluster_id is required")
 				return
@@ -40,7 +40,7 @@ func requireEventScope(authorize bool, permission account.Permission) func(http.
 			}
 			scope.Namespace = namespace
 			if authorize {
-				user := accounthandler.CurrentUser(r.Context())
+				user := account.CurrentUser(r.Context())
 				if !user.Can(permission, account.Scope{ClusterID: id}) {
 					if !user.Can(permission, account.Scope{ClusterID: id, Namespace: namespace}) {
 						httpx.WriteError(w, http.StatusForbidden, "cluster access denied")
@@ -57,7 +57,7 @@ func requireEventScope(authorize bool, permission account.Permission) func(http.
 func requireInstallationPermission(permission account.Permission) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if !accounthandler.CurrentUser(r.Context()).Can(permission, account.Scope{}) {
+			if !account.CurrentUser(r.Context()).Can(permission, account.Scope{}) {
 				httpx.WriteError(w, http.StatusForbidden, "installation access denied")
 				return
 			}
@@ -68,12 +68,12 @@ func requireInstallationPermission(permission account.Permission) func(http.Hand
 
 func requireClusterUpdate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id, ok := httpx.ParseClusterID(r.PathValue("cluster_id"))
+		id, ok := httpx.ParseUUID(r.PathValue("cluster_id"))
 		if !ok {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid cluster_id")
 			return
 		}
-		if !accounthandler.CurrentUser(r.Context()).Can(account.UpdateClusters, account.Scope{ClusterID: id}) {
+		if !account.CurrentUser(r.Context()).Can(account.UpdateClusters, account.Scope{ClusterID: id}) {
 			httpx.WriteError(w, http.StatusForbidden, "cluster access denied")
 			return
 		}

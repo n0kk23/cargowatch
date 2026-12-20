@@ -109,7 +109,7 @@ func (input roleBindingRequest) roleBinding() (account.RoleBinding, error) {
 		Grant: account.Grant{Role: input.Role, Namespace: input.Namespace},
 	}
 	if input.ClusterID != "" {
-		id, ok := httpx.ParseClusterID(input.ClusterID)
+		id, ok := httpx.ParseUUID(input.ClusterID)
 		if !ok {
 			return account.RoleBinding{}, account.ErrInvalidRoleBinding
 		}

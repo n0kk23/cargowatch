@@ -8,13 +8,14 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"cargowatch/internal/account"
-	accounthandler "cargowatch/internal/account/handler"
+
 	alerthandler "cargowatch/internal/event/alert/handler"
 	audithandler "cargowatch/internal/event/audit/handler"
 	deploymenthandler "cargowatch/internal/event/deployment/handler"
 	exechandler "cargowatch/internal/event/exec/handler"
 	flowhandler "cargowatch/internal/event/flow/handler"
 	imagehandler "cargowatch/internal/event/image/handler"
+	incidenthandler "cargowatch/internal/event/incident/handler"
 	podsecurityhandler "cargowatch/internal/event/podsecurity/handler"
 	processhandler "cargowatch/internal/event/process/handler"
 	timelinehandler "cargowatch/internal/event/timeline/handler"
@@ -26,16 +27,24 @@ func registerEventRoutes(router chi.Router, config Config) {
 	if config.Alerts != nil {
 		read.Get("/alerts", alerthandler.List(config.Alerts))
 	}
-	if config.AlertStatuses != nil {
-		var actor alerthandler.StatusActor
-		if config.Accounts != nil {
-			actor = func(ctx context.Context) *uuid.UUID {
-				user := accounthandler.CurrentUser(ctx)
-				return &user.ID
-			}
+	actor := func(ctx context.Context) *uuid.UUID {
+		if !authorize {
+			return nil
 		}
+		user := account.CurrentUser(ctx)
+		return &user.ID
+	}
+	if config.AlertStatuses != nil {
 		router.With(requireEventScope(authorize, account.UpdateAlerts), http.NewCrossOriginProtection().Handler).
 			Patch("/alerts/{alert_id}/status", alerthandler.UpdateStatus(config.AlertStatuses, actor))
+	}
+	if config.Incidents != nil {
+		read.Get("/incidents", incidenthandler.List(config.Incidents))
+		read.Get("/incidents/{incident_id}", incidenthandler.Get(config.Incidents))
+		// Editing reveals evidence membership, so management alone cannot grant access.
+		mutate := read.With(requireEventScope(authorize, account.ManageIncidents), http.NewCrossOriginProtection().Handler)
+		mutate.Post("/incidents", incidenthandler.Create(config.Incidents, actor))
+		mutate.Patch("/incidents/{incident_id}", incidenthandler.Update(config.Incidents, actor))
 	}
 	registerAlertSettings(router, config)
 	read.Get("/events", audithandler.List(config.Audit))

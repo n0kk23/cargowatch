@@ -41,6 +41,7 @@ type Server struct {
 	ExecNetworkFlowLimit  int
 	ExecSequenceQuerySize int
 	PodHistoryMaxWindow   time.Duration
+	IncidentMaxAlerts     int
 	AlertStatusScanLimit  int
 	IngestProgressTimeout time.Duration
 	ReportStaleIntervals  int32
@@ -91,6 +92,7 @@ type serverEnv struct {
 	ExecNetworkFlowLimit  int              `env:"CARGOWATCH_EXEC_NETWORK_FLOW_LIMIT" envDefault:"25"`
 	ExecSequenceQuerySize int              `env:"CARGOWATCH_EXEC_SEQUENCE_QUERY_SIZE" envDefault:"64"`
 	PodHistoryMaxWindow   positiveDuration `env:"CARGOWATCH_POD_HISTORY_MAX_WINDOW" envDefault:"24h"`
+	IncidentMaxAlerts     int              `env:"CARGOWATCH_INCIDENT_MAX_ALERTS" envDefault:"50"`
 	AlertStatusScanLimit  int              `env:"CARGOWATCH_ALERT_STATUS_SCAN_LIMIT" envDefault:"500"`
 	IngestProgressTimeout positiveDuration `env:"CARGOWATCH_INGEST_PROGRESS_TIMEOUT" envDefault:"1s"`
 	ReportStaleIntervals  *int32           `env:"CARGOWATCH_AGENT_REPORT_STALE_INTERVALS"`
@@ -163,13 +165,17 @@ func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 		}
 	}
 
+	if settings.IncidentMaxAlerts < 1 {
+		return Server{}, errors.New("CARGOWATCH_INCIDENT_MAX_ALERTS must be positive")
+	}
+	if settings.AlertStatusScanLimit < 1 || settings.AlertStatusScanLimit == math.MaxInt {
+		return Server{}, errors.New("invalid CARGOWATCH_ALERT_STATUS_SCAN_LIMIT")
+	}
+
 	var alertmanager *Alertmanager
 	if settings.AlertsEnabled {
 		if settings.ExecSequenceQuerySize < 1 {
 			return Server{}, errors.New("CARGOWATCH_EXEC_SEQUENCE_QUERY_SIZE must be positive")
-		}
-		if settings.AlertStatusScanLimit < 1 || settings.AlertStatusScanLimit == math.MaxInt {
-			return Server{}, errors.New("invalid CARGOWATCH_ALERT_STATUS_SCAN_LIMIT")
 		}
 		alertmanager, err = settings.Alertmanager.config()
 		if err != nil {
@@ -213,6 +219,7 @@ func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 		ExecNetworkFlowLimit:  settings.ExecNetworkFlowLimit,
 		ExecSequenceQuerySize: settings.ExecSequenceQuerySize,
 		PodHistoryMaxWindow:   time.Duration(settings.PodHistoryMaxWindow),
+		IncidentMaxAlerts:     settings.IncidentMaxAlerts,
 		AlertStatusScanLimit:  settings.AlertStatusScanLimit,
 		IngestProgressTimeout: time.Duration(settings.IngestProgressTimeout),
 		ReportStaleIntervals:  staleIntervals,

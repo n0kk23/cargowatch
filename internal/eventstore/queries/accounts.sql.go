@@ -10,8 +10,8 @@ import (
 )
 
 const checkAccounts = `-- name: CheckAccounts :exec
-SELECT user_sessions.groups, user_sessions.version, role_bindings.namespace, role_bindings.version,
-       role_permissions.permissions, role_permissions.version
+SELECT user_sessions.groups, user_sessions.version, role_bindings.namespace, role_bindings.version, role_bindings.actor_id, role_bindings.changed_us,
+       role_permissions.permissions, role_permissions.version, role_permissions.actor_id, role_permissions.changed_us
 FROM user_sessions CROSS JOIN role_bindings CROSS JOIN role_permissions
 LIMIT 0;
 `
@@ -73,10 +73,12 @@ func (q *Queries) FindUserSession(ctx context.Context, arg FindUserSessionParams
 const listRoleBindings = `-- name: ListRoleBindings :many
 SELECT group_name, role, cluster_id, namespace
 FROM role_bindings FINAL
-WHERE issuer = ? AND active
+WHERE issuer = ?
   AND (cluster_id = '' OR cluster_id IN (
       SELECT id FROM kubernetes_clusters WHERE NOT is_deleted
   ))
+GROUP BY group_name, role, cluster_id, namespace
+HAVING argMax(active, version)
 ORDER BY group_name, role, cluster_id, namespace;
 `
 
@@ -120,12 +122,13 @@ func (q *Queries) ListRoleBindings(ctx context.Context, arg ListRoleBindingsPara
 }
 
 const listRolePermissions = `-- name: ListRolePermissions :many
-SELECT role, permissions FROM role_permissions FINAL ORDER BY role;
+SELECT role, CAST(argMax(permissions, version) AS String) AS current_permissions
+FROM role_permissions FINAL GROUP BY role ORDER BY role;
 `
 
 type ListRolePermissionsRow struct {
-	Role        string
-	Permissions string
+	Role               string
+	CurrentPermissions string
 }
 
 func (q *Queries) ListRolePermissions(ctx context.Context) ([]ListRolePermissionsRow, error) {
@@ -137,7 +140,7 @@ func (q *Queries) ListRolePermissions(ctx context.Context) ([]ListRolePermission
 	items := []ListRolePermissionsRow{}
 	for rows.Next() {
 		var i ListRolePermissionsRow
-		if err := rows.Scan(&i.Role, &i.Permissions); err != nil {
+		if err := rows.Scan(&i.Role, &i.CurrentPermissions); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -152,17 +155,23 @@ func (q *Queries) ListRolePermissions(ctx context.Context) ([]ListRolePermission
 }
 
 const replaceRolePermissions = `-- name: ReplaceRolePermissions :exec
-INSERT INTO role_permissions (role, permissions, version) VALUES (?, ?, ?);
+INSERT INTO role_permissions (role, permissions, actor_id, version) VALUES (?, ?, ?, ?);
 `
 
 type ReplaceRolePermissionsParams struct {
 	Role        string
 	Permissions string
+	ActorID     string
 	Version     uint64
 }
 
 func (q *Queries) ReplaceRolePermissions(ctx context.Context, arg ReplaceRolePermissionsParams) error {
-	_, err := q.db.ExecContext(ctx, replaceRolePermissions, arg.Role, arg.Permissions, arg.Version)
+	_, err := q.db.ExecContext(ctx, replaceRolePermissions,
+		arg.Role,
+		arg.Permissions,
+		arg.ActorID,
+		arg.Version,
+	)
 	return err
 }
 
@@ -197,7 +206,7 @@ func (q *Queries) StartUserSession(ctx context.Context, arg StartUserSessionPara
 }
 
 const writeRoleBinding = `-- name: WriteRoleBinding :exec
-INSERT INTO role_bindings (issuer, group_name, role, cluster_id, namespace, active, version) VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO role_bindings (issuer, group_name, role, cluster_id, namespace, active, actor_id, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 `
 
 type WriteRoleBindingParams struct {
@@ -207,6 +216,7 @@ type WriteRoleBindingParams struct {
 	ClusterID string
 	Namespace string
 	Active    bool
+	ActorID   string
 	Version   uint64
 }
 
@@ -218,6 +228,7 @@ func (q *Queries) WriteRoleBinding(ctx context.Context, arg WriteRoleBindingPara
 		arg.ClusterID,
 		arg.Namespace,
 		arg.Active,
+		arg.ActorID,
 		arg.Version,
 	)
 	return err

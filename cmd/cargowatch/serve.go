@@ -29,6 +29,8 @@ import (
 	execservice "cargowatch/internal/event/exec/service"
 	flowservice "cargowatch/internal/event/flow/service"
 	imageservice "cargowatch/internal/event/image/service"
+	incidentservice "cargowatch/internal/event/incident/service"
+	operatorservice "cargowatch/internal/event/operator/service"
 	podsecurityservice "cargowatch/internal/event/podsecurity/service"
 	processservice "cargowatch/internal/event/process/service"
 	timelineservice "cargowatch/internal/event/timeline/service"
@@ -66,12 +68,18 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	processes := processservice.New(db, settings.EventStoreTimeouts)
 	flows := flowservice.New(db, settings.EventStoreTimeouts)
 
+	// Operators can investigate past alerts even when new detections are disabled.
+	alerts := alertservice.New(db, db, settings.AlertStatusScanLimit, event.StoreTimeouts{Read: settings.EventStoreTimeouts.Read, Write: settings.AlertStatusTimeout})
 	clusters := clusterservice.New(db, settings.RegistryTimeout)
 	api := httpapi.Config{
+		OperatorActions:      operatorservice.New(db, settings.EventStoreTimeouts.Read),
 		Logger:               logger,
 		HTTPImportToken:      settings.HTTPImportToken,
 		ImportLookupTimeout:  settings.RegistryTimeout,
 		ReadyTimeout:         settings.HTTP.ReadyTimeout,
+		Alerts:               alerts,
+		AlertStatuses:        alerts,
+		Incidents:            incidentservice.New(db, alerts, settings.EventStoreTimeouts, settings.IncidentMaxAlerts),
 		Audit:                audit,
 		AuditReader:          auditReader,
 		Runtime:              processes,
@@ -112,9 +120,6 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		if settings.Alertmanager != nil {
 			channels = settings.Alertmanager.Channels
 		}
-		alerts := alertservice.New(db, db, settings.AlertStatusScanLimit, event.StoreTimeouts{Read: settings.EventStoreTimeouts.Read, Write: settings.AlertStatusTimeout})
-		api.Alerts = alerts
-		api.AlertStatuses = alerts
 		api.AlertSettings = alertservice.NewSettings(db, engine.Rules(), channels, settings.EventStoreTimeouts)
 		api.CheckReady = db.Check
 	}

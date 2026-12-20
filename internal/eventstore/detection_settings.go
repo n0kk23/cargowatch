@@ -19,7 +19,7 @@ func (db *ClickHouse) ListDetectionSettings(ctx context.Context, id uuid.UUID) (
 	}
 	settings := make(map[string]bool, len(rows))
 	for _, row := range rows {
-		settings[row.RuleID] = row.Enabled
+		settings[row.RuleID] = row.CurrentEnabled
 	}
 	return settings, nil
 }
@@ -33,6 +33,7 @@ func (db *ClickHouse) WriteDetectionSetting(ctx context.Context, id uuid.UUID, r
 		ClusterID: id.String(),
 		RuleID:    ruleID,
 		Enabled:   enabled,
+		ActorID:   actorID(ctx),
 		Version:   version,
 	})
 }

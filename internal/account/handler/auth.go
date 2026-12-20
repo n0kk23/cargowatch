@@ -104,7 +104,7 @@ func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
-	httpx.WriteJSON(w, http.StatusOK, currentProfileResponse(CurrentUser(r.Context())))
+	httpx.WriteJSON(w, http.StatusOK, currentProfileResponse(account.CurrentUser(r.Context())))
 }
 
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"uuid"
 
 	"cargowatch/internal/event"
 	"cargowatch/internal/event/flow"
@@ -60,8 +59,7 @@ func parseListQuery(r *http.Request) (flow.Query, error) {
 		return flow.Query{}, err
 	}
 	if key := query.After; key != nil {
-		id, err := uuid.Parse(key.ID)
-		if err != nil || id == uuid.Nil() || id.String() != key.ID || key.ClusterID != query.ClusterID {
+		if _, ok := httpx.ParseUUID(key.ID); !ok || key.ClusterID != query.ClusterID {
 			return flow.Query{}, errors.New("invalid cursor")
 		}
 	}

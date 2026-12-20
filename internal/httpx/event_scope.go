@@ -24,7 +24,7 @@ func EventScopeFrom(ctx context.Context) EventScope {
 	return scope
 }
 
-func ParseClusterID(raw string) (uuid.UUID, bool) {
+func ParseUUID(raw string) (uuid.UUID, bool) {
 	id, err := uuid.Parse(raw)
 	return id, err == nil && id != uuid.Nil() && id.String() == raw
 }

@@ -107,9 +107,8 @@ func CreateAlertRoute(settings Settings) http.HandlerFunc {
 func DeleteAlertRoute(settings Settings) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		scope := httpx.EventScopeFrom(r.Context())
-		id := r.PathValue("route_id")
-		routeID, err := uuid.Parse(id)
-		if err != nil || routeID == uuid.Nil() || routeID.String() != id {
+		routeID, ok := httpx.ParseUUID(r.PathValue("route_id"))
+		if !ok {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid route ID")
 			return
 		}
