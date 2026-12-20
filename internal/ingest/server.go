@@ -18,14 +18,16 @@ import (
 const maxReceiveBytes = service.MaxPayloadBytes + 1_024 // bytes, including protobuf framing fields
 
 type Config struct {
-	Address      string
-	TLSDirectory string
-	ReadyTimeout time.Duration
+	Address         string
+	TLSDirectory    string
+	ReadyTimeout    time.Duration
+	ShutdownTimeout time.Duration
 }
 
 type Server struct {
-	grpc     *grpc.Server
-	listener net.Listener
+	grpc            *grpc.Server
+	listener        net.Listener
+	shutdownTimeout time.Duration
 }
 
 func Open(ctx context.Context, config Config, acceptor BatchAcceptor, recorder ReadyRecorder, logger *zap.Logger) (*Server, error) {
@@ -52,7 +54,7 @@ func Open(ctx context.Context, config Config, acceptor BatchAcceptor, recorder R
 		readyTimeout: config.ReadyTimeout,
 		logger:       logger,
 	})
-	return &Server{grpc: grpcServer, listener: listener}, nil
+	return &Server{grpc: grpcServer, listener: listener, shutdownTimeout: config.ShutdownTimeout}, nil
 }
 
 func (s *Server) Run(ctx context.Context) error {
@@ -63,7 +65,22 @@ func (s *Server) Run(ctx context.Context) error {
 	case err := <-done:
 		return err
 	case <-ctx.Done():
-		s.grpc.Stop()
+		drained := make(chan struct{})
+		go func() {
+			s.grpc.GracefulStop()
+			close(drained)
+		}()
+
+		// Agent streams can remain open indefinitely. After the deadline, any
+		// batch without a receipt is retried by the agent on another replica.
+		deadline := time.NewTimer(s.shutdownTimeout)
+		defer deadline.Stop()
+		select {
+		case <-drained:
+		case <-deadline.C:
+			s.grpc.Stop()
+			<-drained
+		}
 		<-done
 		return nil
 	}

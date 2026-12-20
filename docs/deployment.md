@@ -56,6 +56,44 @@ Configure Keeper with quorum reads and a `keeper_map_path_prefix`. All backends 
 
 For Kafka, set `CARGOWATCH_BROKER_TYPE=kafka` and supply its bootstrap addresses in `CARGOWATCH_BROKER_URL` as comma-separated `host:port` pairs. Pass Kafka TLS or SASL settings as environment variables. Mount any files they reference at the configured container paths, with read-only access. [Broker settings](../internal/config/broker.go)
 
+## Run three backend replicas in Kubernetes
+
+Use Kubernetes 1.34 or newer for the migration Job's Pod replacement policy. Use a dedicated namespace per installation and assign each database to one installation. Prepare the same external ClickHouse with Keeper, broker and OIDC endpoints as for Docker, reachable from every worker. Set `image` to a release image that all nodes can pull. The namespace, registry credentials and external routing are managed by the operator.
+
+```sh
+namespace=cargowatch
+image=registry.example.com/cargowatch-backend:VERSION
+kubectl create namespace "$namespace"
+kubectl -n "$namespace" create secret generic cargowatch-runtime \
+  --from-env-file=/srv/cargowatch/installation.env
+kubectl -n "$namespace" create secret generic cargowatch-server-tls \
+  --from-file=ca.crt=/srv/cargowatch/tls/ca.crt \
+  --from-file=server.crt=/srv/cargowatch/tls/server.crt \
+  --from-file=server.key=/srv/cargowatch/tls/server.key
+```
+
+Create the fixed-name migration Job and wait for success before applying the backend. Its name prevents concurrent Job creation in the namespace. Kubernetes waits for a terminating Pod to finish before replacing it. Serialize migration runs for the database in the deployment pipeline, including manual runs. Inspect the Job status and logs before replacing a failed Job, and wait for its Pod to finish before retrying.
+
+```sh
+kubectl set image --local -f deploy/kubernetes/migrate/job.yaml migrate="$image" -o yaml \
+  | kubectl -n "$namespace" create -f -
+kubectl -n "$namespace" wait --for=condition=complete job/cargowatch-migrate --timeout=180s
+```
+
+After the Job succeeds, apply the backend and Services.
+
+```sh
+kubectl -n "$namespace" apply -f deploy/kubernetes/backend/services.yaml \
+  -f deploy/kubernetes/backend/disruption-budget.yaml
+kubectl set image --local -f deploy/kubernetes/backend/deployment.yaml backend="$image" -o yaml \
+  | kubectl -n "$namespace" apply -f -
+kubectl -n "$namespace" rollout status deployment/cargowatch --timeout=180s
+```
+
+Point the HTTPS reverse proxy at `cargowatch-http:8080` and the ingest TCP load balancer at `cargowatch-ingest:9090`. Use the public REST origin for `CARGOWATCH_PUBLIC_URL` and keep TLS passthrough on the ingest route. The deployment prefers spreading replicas across worker nodes. Allow room for a fourth Pod during rolling updates. Use a Kustomize overlay for installation-specific image, resources and optional mounts. When metrics are enabled, discover and scrape each Pod's HTTP port directly to retain per-replica metrics.
+
+Terminating Pods leave Service readiness while the backend stops taking new HTTP connections and new gRPC streams. The HTTP and gRPC shutdown budgets default to 10 and 5 seconds. If you change `CARGOWATCH_HTTP_SHUTDOWN_TIMEOUT` or `CARGOWATCH_GRPC_SHUTDOWN_TIMEOUT`, leave headroom above both in `terminationGracePeriodSeconds` for broker shutdown. Agents reconnect and resend batches for which they lack a receipt. Update Secrets and restart the Deployment to reload startup configuration and PEM files. For an image upgrade requiring a migration, delete the previous completed Job, then create and wait for the migration Job for the new image before updating the Deployment.
+
 ## Register the first cluster and agent
 
 Issue a client certificate with exactly one URI SAN, `urn:cargowatch:agent:<agent-uuid>`, using a canonical, nonzero UUID. Use a certificate chain trusted by the backend's `ca.crt` and a distinct agent identity for each monitored cluster.
