@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -51,16 +52,7 @@ func (p *Broker) OpenConsumer(ctx context.Context) (*Consumer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open ingest stream: %w", secret.RedactError(err))
 	}
-	_, err = p.client.CreateStream(ctx, jetstream.StreamConfig{
-		Name:              p.resources.quarantineStream,
-		Subjects:          []string{p.resources.quarantineSubject + ".*"},
-		Storage:           jetstream.FileStorage,
-		Discard:           jetstream.DiscardOld,
-		MaxMsgsPerSubject: quarantineCopiesPerBatch,
-		MaxBytes:          quarantineMaxBytes,
-		MaxAge:            quarantineMaxAge,
-	})
-	if err != nil {
+	if err := prepareQuarantine(ctx, p.client, p.resources); err != nil {
 		return nil, fmt.Errorf("open ingest quarantine: %w", secret.RedactError(err))
 	}
 	consumer, err := openDurableConsumer(ctx, stream, p.consumerAckWait)
@@ -82,6 +74,36 @@ func (p *Broker) OpenConsumer(ctx context.Context) (*Consumer, error) {
 		ackInterval:    max(ackWait/2, time.Nanosecond),
 		retryDelay:     p.retryDelay,
 	}, nil
+}
+
+func prepareQuarantine(ctx context.Context, client jetstream.JetStream, names resources) error {
+	subject := names.quarantineSubject + ".*"
+	stream, err := client.Stream(ctx, names.quarantineStream)
+	if errors.Is(err, jetstream.ErrStreamNotFound) {
+		stream, err = client.CreateStream(ctx, jetstream.StreamConfig{
+			Name:              names.quarantineStream,
+			Subjects:          []string{subject},
+			Storage:           jetstream.FileStorage,
+			Discard:           jetstream.DiscardOld,
+			MaxMsgsPerSubject: quarantineCopiesPerBatch,
+			MaxBytes:          quarantineMaxBytes,
+			MaxAge:            quarantineMaxAge,
+		})
+		if errors.Is(err, jetstream.ErrStreamNameAlreadyInUse) {
+			stream, err = client.Stream(ctx, names.quarantineStream)
+		}
+	}
+	if err != nil {
+		return err
+	}
+
+	// A compatible operator-managed stream keeps its replication and storage limits.
+	config := stream.CachedInfo().Config
+	if config.NoAck || config.Storage != jetstream.FileStorage || config.Retention != jetstream.LimitsPolicy ||
+		!slices.Equal(config.Subjects, []string{subject}) {
+		return fmt.Errorf("JetStream quarantine stream %s requires file storage, limits retention, acknowledgments and subject %s", names.quarantineStream, subject)
+	}
+	return nil
 }
 
 func openDurableConsumer(ctx context.Context, stream jetstream.Stream, ackWait time.Duration) (jetstream.Consumer, error) {

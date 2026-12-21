@@ -1,16 +1,44 @@
 # Deploy CargoWatch
 
-Run the CargoWatch release image with your ClickHouse with Keeper, NATS JetStream or Kafka, and Keycloak realm. Configure these services and the server's PEM files at deployment time. CargoAgent connects the monitored Kubernetes cluster.
+Run CargoWatch on your own infrastructure using a prebuilt image or a build from source. Your deployment defines the ClickHouse with Keeper, NATS JetStream or Kafka, and OIDC services, as well as network routing, certificates, replica count and resource limits. CargoAgent connects the monitored Kubernetes cluster. The backend can run on a container host, in Kubernetes, or directly on a host.
 
-## Prepare the host and Keycloak
+## Get CargoWatch
 
-- Prepare a fresh ClickHouse database with Keeper and a reachable JetStream or Kafka endpoint.
-- Choose an HTTPS origin for the REST API, such as `https://cargowatch.example.com`. Configure a reverse proxy on the Docker host to forward requests to `http://127.0.0.1:8080` with the original HTTP host.
-- Choose an ingest address reachable from the monitored clusters, such as `ingest.example.com:9090`. Port 9090 serves gRPC with mutual TLS. If a load balancer fronts it, use TCP passthrough so CargoWatch receives the agent's client certificate.
+Set `image` to the image reference you will use for the migrator and backend. Pull a prebuilt image from your registry.
+
+```sh
+image=registry.example.com/cargowatch-backend:VERSION
+docker pull "$image"
+```
+
+To build the image yourself, check out the source version you want to deploy and build under your chosen image reference.
+
+```sh
+docker build -t "$image" .
+```
+
+The default target uses Distroless. Use `--target debian` for the diagnostic image with a shell. For a multi-host installation, make your image available to each host through your registry.
+
+To run binaries directly, use the Go toolchain specified in [go.mod](../go.mod) and build from the same checkout.
+
+```sh
+go build -mod=readonly -o bin/cargowatch ./cmd/cargowatch
+go build -mod=readonly -o bin/cargowatch-migrate ./deploy/migrate
+```
+
+Run the binaries from your service directory with the installation environment. Both binaries also load `.env` from their working directory. Use the repository's `.env` and Compose for local development.
+
+## Configure dependencies and endpoints
+
+- Prepare a fresh ClickHouse database with Keeper and a reachable JetStream or Kafka endpoint. Give all replicas in one installation access to the same logical database, Keeper and broker. On a shared broker, use a unique `CARGOWATCH_BROKER_NAMESPACE` per installation and set it consistently across its replicas.
+- Choose a public HTTPS origin for the REST API, such as `https://cargowatch.example.com`. Configure HTTPS termination and forward requests to the backend HTTP listener with the original HTTP host. The backend HTTP listener is set with `-listen`. Its default is `0.0.0.0:8080` in the image and `127.0.0.1:8080` for a standalone binary.
+- Choose an ingest address reachable from the monitored clusters, such as `ingest.example.com:9090`. Set the backend gRPC listener with `CARGOWATCH_GRPC_ADDR`. Use TCP passthrough on any intervening load balancer so CargoWatch receives the agent's client certificate.
 - In Keycloak, create an OpenID Connect client named `cargowatch` with **Standard flow** enabled. Register `https://cargowatch.example.com/auth/callback` as the valid redirect URI. For a confidential client, enable **Client authentication** and save the client secret. [Keycloak Server Administration Guide](https://www.keycloak.org/docs/latest/server_admin/index.html)
 - On the client or an assigned default client scope, add a **Group Membership** mapper with token claim name `cargowatch_groups` and **Add to ID token** enabled. Add the initial operator to an administrator group and use the exact value from the claim, including the leading slash if the mapper emits full group paths. The backend and users' browsers must be able to reach the realm issuer. [Keycloak Group Membership mapper](https://www.keycloak.org/admin-api/protocol-mappers#group-membership)
 
-## Install the backend
+Configure Keeper with quorum reads and a `keeper_map_path_prefix`. All backends of an installation use the same logical database and Keeper namespace. Give independent installations distinct database names when they share Keeper. Back up and restore ClickHouse data and Keeper state together because the shared counters and registry are part of the installation state. [ClickHouse Keeper](https://clickhouse.com/clickhouse/keeper)
+
+## Configure the backend
 
 Place the following PEM files in a dedicated directory such as `/srv/cargowatch/tls`. The container runs as UID 65532 and must be able to traverse the directory and read the files. Restrict access to the server private key.
 
@@ -20,7 +48,7 @@ Place the following PEM files in a dedicated directory such as `/srv/cargowatch/
 | `server.key` | Private key for the server certificate. |
 | `ca.crt` | CA bundle that CargoWatch uses to verify agent client certificates. |
 
-Create `/srv/cargowatch/installation.env` with restricted access. Set the endpoints and credentials for your installation. URL-encode reserved characters in the DSN credentials. For a confidential OIDC client, set `CARGOWATCH_OIDC_CLIENT_SECRET` in this file.
+Supply the endpoints and credentials through your deployment environment and secret store, or use a restricted env file such as `/srv/cargowatch/installation.env` for Docker. URL-encode reserved characters in the DSN credentials. For a confidential OIDC client, supply `CARGOWATCH_OIDC_CLIENT_SECRET`.
 
 ```dotenv
 CARGOWATCH_CLICKHOUSE_DSN=clickhouse://cargowatch:replace-with-your-password@clickhouse.example.com:9000/cargowatch
@@ -34,10 +62,13 @@ CARGOWATCH_OIDC_CLIENT_ID=cargowatch
 CARGOWATCH_OIDC_ADMIN_GROUP=/CargoWatch/Admins
 ```
 
-Use the same image for the migrator and the backend. Run one migrator per database before starting any backend replicas. OIDC is enabled by default. In this Docker example, set `image` to the release image available to your host.
+The migrator uses `CARGOWATCH_CLICKHOUSE_DSN`. Run one migrator per database before starting any backend replicas, and wait for it to complete successfully. Use the same version of both binaries and serialize migration runs against the same database. The migrator accepts `-timeout` to set its execution deadline. OIDC is enabled by default.
+
+## Run on a Docker host
+
+This example publishes HTTP on loopback for a local reverse proxy and exposes the gRPC listener. Choose host bindings, container network, and port mappings that suit your deployment.
 
 ```sh
-image=registry.example.com/cargowatch-backend:VERSION
 docker run --rm --env-file /srv/cargowatch/installation.env \
   --entrypoint /usr/local/bin/cargowatch-migrate "$image"
 ```
@@ -52,47 +83,27 @@ docker run -d --name cargowatch --restart unless-stopped \
 curl --fail --silent --show-error --retry 10 --retry-connrefused http://127.0.0.1:8080/readyz
 ```
 
-Configure Keeper with quorum reads and a `keeper_map_path_prefix`. All backends of an installation use the same logical database and Keeper namespace. Give independent installations distinct database names when they share Keeper. Back up and restore ClickHouse data and Keeper state together because the shared counters and registry are part of the installation state. [ClickHouse Keeper](https://clickhouse.com/clickhouse/keeper)
+## Set broker policy
 
-For Kafka, set `CARGOWATCH_BROKER_TYPE=kafka` and supply its bootstrap addresses in `CARGOWATCH_BROKER_URL` as comma-separated `host:port` pairs. Pass Kafka TLS or SASL settings as environment variables. Mount any files they reference at the configured container paths, with read-only access. [Broker settings](../internal/config/broker.go)
+CargoWatch prepares missing ingest resources at startup. You can provision them ahead of time to set replication, retention and capacity according to your broker policy.
 
-## Run three backend replicas in Kubernetes
+- **Kafka.** Set `CARGOWATCH_BROKER_TYPE=kafka` and supply the bootstrap addresses in `CARGOWATCH_BROKER_URL` as comma-separated `host:port` pairs. Pass Kafka TLS or SASL settings as environment variables. Mount any files they reference read-only. CargoWatch uses `cargowatch.ingest.v1` and `cargowatch.ingest.quarantine.v1` with `.NAMESPACE` appended when configured. Use a delete retention policy because multiple distinct batches share the same cluster key. For newly created topics, Kafka supplies the partition count and replication factor. For existing topics, set retention through your broker configuration or explicitly override it with `CARGOWATCH_KAFKA_INGEST_RETENTION` and `CARGOWATCH_KAFKA_QUARANTINE_RETENTION`. Ingest processing runs on one consumer per partition, so more backend replicas alone do not increase parallelism on a single partition.
+- **JetStream.** CargoWatch uses `CARGOWATCH_INGEST_V1` and `CARGOWATCH_INGEST_QUARANTINE_V1`, with `_NAMESPACE` appended when configured. Both streams require file storage and publish acknowledgments. The ingest stream uses WorkQueue retention, a positive duplicate window and subject `cargowatch.ingest.v1.*.*`. With a namespace use `cargowatch.ingest.v1.NAMESPACE.*.*`. The quarantine stream uses Limits retention and subject `cargowatch.ingest-quarantine.v1.*` or `cargowatch.ingest-quarantine.v1.NAMESPACE.*`. Set stream replication and storage policy on the broker. The optional `CARGOWATCH_BROKER_STREAM_MAX_BYTES` and `CARGOWATCH_BROKER_DUPLICATE_WINDOW` override the ingest stream settings when supplied.
 
-Use Kubernetes 1.34 or newer for the migration Job's Pod replacement policy. Use a dedicated namespace per installation and assign each database to one installation. Prepare the same external ClickHouse with Keeper, broker and OIDC endpoints as for Docker, reachable from every worker. Set `image` to a release image that all nodes can pull. The namespace, registry credentials and external routing are managed by the operator.
+[Broker settings](../internal/config/broker.go)
 
-```sh
-namespace=cargowatch
-image=registry.example.com/cargowatch-backend:VERSION
-kubectl create namespace "$namespace"
-kubectl -n "$namespace" create secret generic cargowatch-runtime \
-  --from-env-file=/srv/cargowatch/installation.env
-kubectl -n "$namespace" create secret generic cargowatch-server-tls \
-  --from-file=ca.crt=/srv/cargowatch/tls/ca.crt \
-  --from-file=server.crt=/srv/cargowatch/tls/server.crt \
-  --from-file=server.key=/srv/cargowatch/tls/server.key
-```
+## Run in Kubernetes
 
-Create the fixed-name migration Job and wait for success before applying the backend. Its name prevents concurrent Job creation in the namespace. Kubernetes waits for a terminating Pod to finish before replacing it. Serialize migration runs for the database in the deployment pipeline, including manual runs. Inspect the Job status and logs before replacing a failed Job, and wait for its Pod to finish before retrying.
+Configure the workload and its dependencies in your own deployment configuration.
 
-```sh
-kubectl set image --local -f deploy/kubernetes/migrate/job.yaml migrate="$image" -o yaml \
-  | kubectl -n "$namespace" create -f -
-kubectl -n "$namespace" wait --for=condition=complete job/cargowatch-migrate --timeout=180s
-```
+- **Migration.** A Job can run `/usr/local/bin/cargowatch-migrate` from the same image as the backend. Set a single completion and ensure any prior attempt has exited before running another against the same database. Wait for success before rolling out the backend.
+- **Scale and placement.** Set `spec.replicas` in your Deployment to the count you need, for example `1` or `5`, or let a HorizontalPodAutoscaler manage it. Set requests and limits, placement constraints, rollout strategy and any PodDisruptionBudget according to your availability and capacity requirements. [Kubernetes Deployment](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/)
+- **Configuration and access.** Inject the runtime environment and mount the PEM files read-only at `CARGOWATCH_TLS_DIR`. Make the files readable by the container user. The backend uses HTTP and gRPC and needs no Kubernetes API access. Route HTTP and gRPC to the corresponding listeners. Use the public REST origin for `CARGOWATCH_PUBLIC_URL` and TCP passthrough for ingest.
+- **Health and metrics.** Use `/healthz` for liveness and `/readyz` for readiness on the HTTP listener. When metrics are enabled, scrape each Pod directly to retain per-replica metrics.
 
-After the Job succeeds, apply the backend and Services.
+During shutdown, the backend stops taking new HTTP connections and gRPC streams. The HTTP and gRPC shutdown budgets default to 10 and 5 seconds. Set the workload's termination grace period to cover the configured shutdown budgets and broker shutdown. Agents reconnect and resend batches for which they lack a receipt. Restart the backend to load updated startup settings and PEM files.
 
-```sh
-kubectl -n "$namespace" apply -f deploy/kubernetes/backend/services.yaml \
-  -f deploy/kubernetes/backend/disruption-budget.yaml
-kubectl set image --local -f deploy/kubernetes/backend/deployment.yaml backend="$image" -o yaml \
-  | kubectl -n "$namespace" apply -f -
-kubectl -n "$namespace" rollout status deployment/cargowatch --timeout=180s
-```
-
-Point the HTTPS reverse proxy at `cargowatch-http:8080` and the ingest TCP load balancer at `cargowatch-ingest:9090`. Use the public REST origin for `CARGOWATCH_PUBLIC_URL` and keep TLS passthrough on the ingest route. The deployment prefers spreading replicas across worker nodes. Allow room for a fourth Pod during rolling updates. Use a Kustomize overlay for installation-specific image, resources and optional mounts. When metrics are enabled, discover and scrape each Pod's HTTP port directly to retain per-replica metrics.
-
-Terminating Pods leave Service readiness while the backend stops taking new HTTP connections and new gRPC streams. The HTTP and gRPC shutdown budgets default to 10 and 5 seconds. If you change `CARGOWATCH_HTTP_SHUTDOWN_TIMEOUT` or `CARGOWATCH_GRPC_SHUTDOWN_TIMEOUT`, leave headroom above both in `terminationGracePeriodSeconds` for broker shutdown. Agents reconnect and resend batches for which they lack a receipt. Update Secrets and restart the Deployment to reload startup configuration and PEM files. For an image upgrade requiring a migration, delete the previous completed Job, then create and wait for the migration Job for the new image before updating the Deployment.
+After a rollout or a Pod eviction, check both the deployment rollout status and the processing backlog. A gRPC receipt confirms that the broker accepted a batch. Check `sourceProgress` for persistence and, when metrics are enabled, watch `cargowatch_broker_lag_batches` return to its usual level. With Kafka, a replica can accept new batches while the consumer group reassigns a partition from a terminated Pod.
 
 ## Register the first cluster and agent
 
