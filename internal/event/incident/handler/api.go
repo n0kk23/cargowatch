@@ -43,11 +43,17 @@ func List(service Service) http.HandlerFunc {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid cursor")
 			return
 		}
+		assignee := params.Get("assignee")
+		if _, ok := httpx.ParseUUID(assignee); assignee != "" && !ok {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid incident parameters")
+			return
+		}
+
 		page, err := service.List(r.Context(), incident.Query{
 			Scope:    scope(r),
 			Status:   incident.Status(params.Get("status")),
 			Severity: incident.Severity(params.Get("severity")),
-			Assignee: params.Get("assignee"),
+			Assignee: assignee,
 			Search:   strings.TrimSpace(params.Get("q")),
 			Limit:    limit,
 			After:    after,
@@ -102,6 +108,13 @@ func Create(service Service, actor Actor) http.HandlerFunc {
 		if !decode(w, r, &body) {
 			return
 		}
+		if body.Assignee != nil && *body.Assignee != "" {
+			if _, ok := httpx.ParseUUID(*body.Assignee); !ok {
+				httpx.WriteError(w, http.StatusBadRequest, "assignee must be a user UUID or empty")
+				return
+			}
+		}
+
 		result, err := service.Create(r.Context(), scope(r), body, actor(r.Context()))
 		if err != nil {
 			writeIncidentError(w, err)
@@ -127,6 +140,13 @@ func Update(service Service, actor Actor) http.HandlerFunc {
 			httpx.WriteError(w, http.StatusBadRequest, "revision is required")
 			return
 		}
+		if body.Assignee != nil && *body.Assignee != "" {
+			if _, ok := httpx.ParseUUID(*body.Assignee); !ok {
+				httpx.WriteError(w, http.StatusBadRequest, "assignee must be a user UUID or empty")
+				return
+			}
+		}
+
 		result, err := service.Update(r.Context(), scope(r), id, body.Revision, body.Edit, actor(r.Context()))
 		if err != nil {
 			writeIncidentError(w, err)

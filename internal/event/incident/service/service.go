@@ -27,7 +27,7 @@ type Store interface {
 }
 
 type Evidence interface {
-	Enrich(context.Context, string, string, []alert.Event) error
+	Enrich(context.Context, uuid.UUID, string, []alert.Event) error
 }
 
 type Service struct {
@@ -48,17 +48,9 @@ func New(store Store, evidence Evidence, timeouts event.StoreTimeouts, maxAlerts
 	}
 }
 
-func validAssignee(id string) bool {
-	if id == "" {
-		return true
-	}
-	parsed, err := uuid.Parse(id)
-	return err == nil && parsed != uuid.Nil() && parsed.String() == id
-}
-
 func (s *Service) List(ctx context.Context, q incident.Query) (event.Page[incident.Summary, incident.Key], error) {
 	var empty event.Page[incident.Summary, incident.Key]
-	if q.Status != "" && !q.Status.Valid() || q.Severity != "" && !q.Severity.Valid() || !validAssignee(q.Assignee) ||
+	if q.Status != "" && !q.Status.Valid() || q.Severity != "" && !q.Severity.Valid() ||
 		utf8.RuneCountInString(q.Search) > maxTitleRunes || q.After != nil && (q.After.ID == uuid.Nil() || q.After.UpdatedUS <= 0) {
 		return empty, incident.Invalid("invalid incident parameters")
 	}
@@ -125,7 +117,7 @@ func (s *Service) Get(ctx context.Context, scope incident.Scope, id uuid.UUID) (
 	if err != nil {
 		return result, err
 	}
-	if err := s.evidence.Enrich(ctx, record.ClusterID.String(), record.Namespace, records); err != nil {
+	if err := s.evidence.Enrich(ctx, record.ClusterID, record.Namespace, records); err != nil {
 		return result, err
 	}
 	result.Alerts = records
@@ -218,8 +210,6 @@ func apply(record incident.Record, edit *incident.Edit, maxAlerts int) (incident
 		return next, incident.Invalid("invalid severity")
 	case edit.Status != "" && !edit.Status.Valid():
 		return next, incident.Invalid("invalid status")
-	case edit.Assignee != nil && !validAssignee(*edit.Assignee):
-		return next, incident.Invalid("assignee must be a user UUID or empty")
 	case next.Status == incident.Resolved && (edit.Status != incident.Investigating || edit.Note == ""):
 		return next, incident.Invalid("reopen with investigating status and a note")
 	case (edit.Status == incident.Resolved) != (edit.Resolution != ""):

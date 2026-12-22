@@ -1,6 +1,10 @@
 package alert
 
-import "cargowatch/internal/detection"
+import (
+	"uuid"
+
+	"cargowatch/internal/detection"
+)
 
 type Key struct {
 	OccurredUS int64            `json:"occurredAtMicros"`
@@ -19,7 +23,7 @@ func (record Event) CursorKey() Key {
 }
 
 type Query struct {
-	ClusterID string
+	ClusterID uuid.UUID
 	Namespace string
 	RuleID    string
 	FromUS    int64

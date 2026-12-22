@@ -152,7 +152,7 @@ func verifyAlertFeed(t *testing.T, handler http.Handler, db *eventstore.ClickHou
 	const scanLimit = 1 // alerts inspected in each scan
 	service := alertservice.New(db, statusFixture{acceptedItem.ID.Digest(): {Status: alert.Acknowledged}}, scanLimit, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultAlertStatusTimeout})
 	query := alert.Query{
-		ClusterID: clusterID,
+		ClusterID: uuid.MustParse(clusterID),
 		FromUS:    when.UnixMicro(),
 		ThroughUS: when.UnixMicro(),
 		Status:    alert.Acknowledged,

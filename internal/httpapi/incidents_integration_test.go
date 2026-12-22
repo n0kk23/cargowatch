@@ -100,7 +100,15 @@ func verifyIncidents(t *testing.T, db *eventstore.ClickHouse, conn *sql.DB) {
 	}
 	const base = "?cluster_id=" + clusterID
 	const scope = base + "&namespace=" + namespace
-	create, err := json.Marshal(incident.Edit{Title: "Shell"})
+	badAssignee, err := json.Marshal(incident.Edit{Title: "Shell", Assignee: new("operator")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request(http.MethodPost, scope, badAssignee, http.StatusBadRequest)
+	request(http.MethodGet, scope+"&assignee=operator", nil, http.StatusBadRequest)
+
+	assignee := testProfileID.String()
+	create, err := json.Marshal(incident.Edit{Title: "Shell", Assignee: &assignee})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,13 +122,23 @@ func verifyIncidents(t *testing.T, db *eventstore.ClickHouse, conn *sql.DB) {
 	if err := json.Unmarshal(request(http.MethodGet, path, nil, http.StatusOK), &manual); err != nil {
 		t.Fatal(err)
 	}
-	if manual.AlertCount != 0 || manual.Alerts == nil || len(manual.Alerts) != 0 || manual.Status != incident.Open {
+	if manual.AlertCount != 0 || manual.Alerts == nil || len(manual.Alerts) != 0 ||
+		manual.Status != incident.Open || manual.Assignee != assignee {
 		t.Fatalf("unexpected manual incident: %+v", manual)
 	}
 
+	badPatch, err := json.Marshal(incidenthandler.UpdateRequest{
+		Revision: created.Revision,
+		Edit:     incident.Edit{Assignee: new("operator")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request(http.MethodPatch, path, badPatch, http.StatusBadRequest)
+
 	link, err := json.Marshal(incidenthandler.UpdateRequest{
 		Revision: created.Revision,
-		Edit:     incident.Edit{Add: []alert.ID{alertKey.ID()}},
+		Edit:     incident.Edit{Add: []alert.ID{alertKey.ID()}, Assignee: new("")},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -128,6 +146,9 @@ func verifyIncidents(t *testing.T, db *eventstore.ClickHouse, conn *sql.DB) {
 	var linked incident.Summary
 	if err := json.Unmarshal(request(http.MethodPatch, path, link, http.StatusOK), &linked); err != nil {
 		t.Fatal(err)
+	}
+	if linked.Assignee != "" {
+		t.Fatalf("assignee was not cleared: %q", linked.Assignee)
 	}
 	edit, err := json.Marshal(incidenthandler.UpdateRequest{
 		Revision: linked.Revision,

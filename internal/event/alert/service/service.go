@@ -76,18 +76,18 @@ func (s *Service) List(ctx context.Context, query alert.Query) (event.Page[alert
 		page.Next = scanned.Next
 	}
 
-	if err := s.attachEvidence(ctx, query.ClusterID, query.Namespace, page.Items); err != nil {
+	if err := s.attachEvidence(ctx, query.ClusterID.String(), query.Namespace, page.Items); err != nil {
 		return event.Page[alert.Event, alert.Key]{}, err
 	}
 	return page, nil
 }
 
 // Enrich attaches the same live evidence and status as the alert feed to an exact set of alerts.
-func (s *Service) Enrich(ctx context.Context, clusterID, namespace string, records []alert.Event) error {
+func (s *Service) Enrich(ctx context.Context, clusterID uuid.UUID, namespace string, records []alert.Event) error {
 	if err := s.attachStatuses(ctx, clusterID, records); err != nil {
 		return err
 	}
-	return s.attachEvidence(ctx, clusterID, namespace, records)
+	return s.attachEvidence(ctx, clusterID.String(), namespace, records)
 }
 
 func (s *Service) attachEvidence(ctx context.Context, clusterID, namespace string, records []alert.Event) error {

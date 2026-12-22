@@ -31,7 +31,7 @@ func (db *ClickHouse) AlertExists(ctx context.Context, clusterID, namespace stri
 
 func (db *ClickHouse) ListAlerts(ctx context.Context, query alert.Query) ([]alert.Event, error) {
 	params := queries.ListClusterAlertsParams{
-		ArgCluster:   query.ClusterID,
+		ArgCluster:   query.ClusterID.String(),
 		ArgNamespace: query.Namespace,
 		ArgFrom:      query.FromUS,
 		ArgThrough:   query.ThroughUS,

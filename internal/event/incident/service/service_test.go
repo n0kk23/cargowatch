@@ -23,7 +23,6 @@ func TestIncidentChanges(t *testing.T) {
 		"resolve without explanation": {Status: incident.Resolved, Resolution: "  "},
 		"premature resolution":        {Resolution: "complete"},
 		"empty comment":               {Note: "  "},
-		"invalid assignee":            {Assignee: new("operator")},
 		"reset":                       {Status: incident.Open},
 	} {
 		t.Run(name, func(t *testing.T) {

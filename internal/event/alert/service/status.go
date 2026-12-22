@@ -8,9 +8,6 @@ import (
 )
 
 func (s *Service) UpdateStatus(ctx context.Context, clusterID uuid.UUID, namespace string, key alert.Key, status alert.Status, actor *uuid.UUID) (alert.State, error) {
-	if status != alert.Acknowledged && status != alert.Resolved {
-		return alert.State{}, alert.ErrStatusConflict
-	}
 	if s.statuses == nil {
 		return alert.State{}, alert.ErrStatusUnavailable
 	}
@@ -28,7 +25,7 @@ func (s *Service) UpdateStatus(ctx context.Context, clusterID uuid.UUID, namespa
 	return s.statuses.SetAlertStatus(ctx, clusterID, key.ID().Digest(), status, actor)
 }
 
-func (s *Service) attachStatuses(ctx context.Context, clusterID string, records []alert.Event) error {
+func (s *Service) attachStatuses(ctx context.Context, clusterID uuid.UUID, records []alert.Event) error {
 	digests := make([]string, len(records))
 	for i := range records {
 		record := &records[i]
@@ -40,11 +37,7 @@ func (s *Service) attachStatuses(ctx context.Context, clusterID string, records 
 		return nil
 	}
 
-	cluster, err := uuid.Parse(clusterID)
-	if err != nil {
-		return err
-	}
-	states, err := s.statuses.ListAlertStatuses(ctx, cluster, digests)
+	states, err := s.statuses.ListAlertStatuses(ctx, clusterID, digests)
 	if err != nil {
 		return err
 	}

@@ -60,7 +60,7 @@ func List(reader Reader) http.HandlerFunc {
 		}
 
 		query := alert.Query{
-			ClusterID: scope.ClusterID.String(),
+			ClusterID: scope.ClusterID,
 			Namespace: scope.Namespace,
 			RuleID:    params.Get("rule_id"),
 			FromUS:    from,

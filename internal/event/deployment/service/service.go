@@ -25,8 +25,16 @@ func New(store Store, timeouts event.StoreTimeouts) *Service {
 }
 
 func (s *Service) Ingest(ctx context.Context, clusterID uuid.UUID, change deployment.Transition) error {
-	if clusterID == uuid.Nil() || !validTransition(change) {
+	if clusterID == uuid.Nil() || len(validation.IsDNS1123Label(change.Namespace)) != 0 ||
+		len(validation.IsDNS1123Subdomain(change.Deployment)) != 0 ||
+		change.DeploymentUID == "" || change.CreatedAt.IsZero() || change.ObservedAt.IsZero() ||
+		change.PreviousGeneration <= 0 || change.Generation <= change.PreviousGeneration || len(change.Changes) == 0 {
 		return event.ErrInvalidPayload
+	}
+	for _, field := range change.Changes {
+		if !validField(field) {
+			return event.ErrInvalidPayload
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, s.timeouts.Write)
@@ -47,22 +55,6 @@ func (s *Service) List(ctx context.Context, query deployment.Query) (event.Page[
 	return event.PageFrom(events, limit, deployment.Event.CursorKey), nil
 }
 
-func validTransition(change deployment.Transition) bool {
-	if len(validation.IsDNS1123Label(change.Namespace)) != 0 ||
-		len(validation.IsDNS1123Subdomain(change.Deployment)) != 0 ||
-		change.DeploymentUID == "" || change.CreatedAt.IsZero() || change.ObservedAt.IsZero() ||
-		change.PreviousGeneration <= 0 || change.Generation <= change.PreviousGeneration || len(change.Changes) == 0 {
-		return false
-	}
-
-	for _, field := range change.Changes {
-		if !validField(field) {
-			return false
-		}
-	}
-	return true
-}
-
 func validField(change deployment.Change) bool {
 	if len(validation.IsDNS1123Label(change.Container)) != 0 {
 		return false
@@ -74,7 +66,7 @@ func validField(change deployment.Change) bool {
 			return false
 		}
 	case deployment.EnvFrom:
-		if change.Variable != "" || len(change.Before)+len(change.After) == 0 {
+		if change.Variable != "" {
 			return false
 		}
 	default:
