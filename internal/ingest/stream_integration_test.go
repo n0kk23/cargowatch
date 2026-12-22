@@ -103,7 +103,7 @@ func TestStreamDelivery(t *testing.T) {
 		t.Fatal("invalid test CA")
 	}
 
-	readyClient := ingestClient(t, replicaB, roots, firstCert)
+	firstClientB := ingestClient(t, replicaB, roots, firstCert)
 	const reportIntervalSeconds int32 = 300
 	report := &ingestv1.ReadyRequest{
 		AgentVersion:          "0.1.0",
@@ -111,15 +111,15 @@ func TestStreamDelivery(t *testing.T) {
 		Source:                ingestv1.Source_SOURCE_TETRAGON,
 		ReportIntervalSeconds: reportIntervalSeconds,
 	}
-	if _, err := readyClient.Ready(ctx, report); err != nil {
+	if _, err := firstClientB.Ready(ctx, report); err != nil {
 		t.Fatalf("Ready with registered certificate: %v", err)
 	}
 	report.ReportIntervalSeconds = 0
-	if _, err := readyClient.Ready(ctx, report); status.Code(err) != codes.InvalidArgument {
+	if _, err := firstClientB.Ready(ctx, report); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("Ready with a zero report interval: %v", err)
 	}
 	report.ReportIntervalSeconds = reportIntervalSeconds
-	if _, err := readyClient.Ready(ctx, &ingestv1.ReadyRequest{}); status.Code(err) != codes.InvalidArgument {
+	if _, err := firstClientB.Ready(ctx, &ingestv1.ReadyRequest{}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("Ready without a source or version: %v", err)
 	}
 	if _, err := ingestClient(t, replicaB, roots, nil).Ready(ctx, report); status.Code(err) != codes.Unavailable {
@@ -140,8 +140,22 @@ func TestStreamDelivery(t *testing.T) {
 		t.Fatalf("after stopping replica A, got %v, want Unavailable", err)
 	}
 
-	retry := openStream(t, ctx, replicaB, roots, firstCert)
+	retry, err := firstClientB.Stream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
 	checkReceipt(t, retry, batch, true)
+	if _, err := firstClientB.Ready(ctx, report); err != nil {
+		t.Fatalf("Ready while the stream is open: %v", err)
+	}
+	checkReceipt(t, retry, batch, true)
+	if err := retry.CloseSend(); err != nil {
+		t.Fatal(err)
+	}
+	if receipt, err := retry.Recv(); !errors.Is(err, io.EOF) {
+		t.Fatalf("after closing the send side, got receipt %v, error %v, want EOF", receipt, err)
+	}
+
 	b := openStream(t, ctx, replicaB, roots, secondCert)
 	checkReceipt(t, b, batch, false)
 

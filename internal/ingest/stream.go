@@ -53,6 +53,8 @@ func (s *streamServer) Stream(stream ingestv1.Ingest_StreamServer) error {
 			return status.Error(codes.InvalidArgument, err.Error())
 		}
 
+		// CargoAgent waits for this batch's broker receipt before sending the
+		// next batch on the same stream.
 		duplicate, err := s.acceptor.Accept(ctx, agentID, input)
 		if err != nil {
 			return s.acceptError(agentID, input.ID, err)
