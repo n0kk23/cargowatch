@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"cargowatch/internal/account"
+	"cargowatch/internal/httpx"
 
 	alerthandler "cargowatch/internal/event/alert/handler"
 	audithandler "cargowatch/internal/event/audit/handler"
@@ -47,6 +48,7 @@ func registerEventRoutes(router chi.Router, config Config) {
 		mutate.Patch("/incidents/{incident_id}", incidenthandler.Update(config.Incidents, actor))
 	}
 	registerDetectionMode(router, config)
+	registerCustomDetectionRules(router, config)
 	registerAlertSettings(router, config)
 	read.Get("/events", audithandler.List(config.Audit))
 	read.Get("/events/{audit_id}/runtime", exechandler.Find(config.ExecMatcher))
@@ -91,4 +93,27 @@ func registerAlertSettings(router chi.Router, config Config) {
 	scoped.Get("/alert-routes", alerthandler.ListAlertRoutes(config.AlertSettings))
 	mutate.Post("/alert-routes", alerthandler.CreateAlertRoute(config.AlertSettings))
 	mutate.Delete("/alert-routes/{route_id}", alerthandler.DeleteAlertRoute(config.AlertSettings))
+}
+
+func registerCustomDetectionRules(router chi.Router, config Config) {
+	if config.CustomDetectionRules == nil {
+		return
+	}
+
+	rules := router.With(requireEventScope(config.Accounts != nil, account.ManageDetectionRules), requireClusterDetectionRules)
+	rules.Get("/custom-detection-rules", alerthandler.ListCustomDetectionRules(config.CustomDetectionRules))
+	mutate := rules.With(http.NewCrossOriginProtection().Handler)
+	mutate.Post("/custom-detection-rules", alerthandler.WriteCustomDetectionRule(config.CustomDetectionRules, true))
+	mutate.Put("/custom-detection-rules/{rule_id}", alerthandler.WriteCustomDetectionRule(config.CustomDetectionRules, false))
+}
+
+// A namespace grant may read or manage namespace data, while custom rule definitions affect the entire cluster.
+func requireClusterDetectionRules(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if httpx.EventScopeFrom(r.Context()).Namespace != "" {
+			httpx.WriteError(w, http.StatusBadRequest, "custom detection rules apply to the whole cluster")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }

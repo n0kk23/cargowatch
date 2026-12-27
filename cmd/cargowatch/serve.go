@@ -139,13 +139,15 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	if err != nil {
 		return fmt.Errorf("initialize detection mode: %w", secret.RedactError(err))
 	}
-	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db, settings.ExecSequenceQuerySize), db, db, settings.DetectionTimeout, detectionObserver, logger)
+	customRules := detection.NewManagedRules(engine, db, settings.EventStoreTimeouts)
+	detector := detection.NewService(customRules, execservice.NewSequenceMatcher(db, settings.ExecSequenceQuerySize), db, db, settings.DetectionTimeout, detectionObserver, logger)
 
 	var channels []string
 	if settings.Alertmanager != nil {
 		channels = settings.Alertmanager.Channels
 	}
-	api.AlertSettings = alertservice.NewSettings(db, engine.Rules(), channels, settings.EventStoreTimeouts)
+	api.AlertSettings = alertservice.NewSettings(db, customRules, channels, settings.EventStoreTimeouts)
+	api.CustomDetectionRules = customRules
 
 	if settings.OIDC != nil {
 		provider, secure, err := oidc.New(ctx, *settings.OIDC, accounthandler.CallbackPath)

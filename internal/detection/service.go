@@ -39,8 +39,16 @@ type Observer interface {
 	DetectionFailed(Source, FailureStage, int)
 }
 
+type EngineSource interface {
+	EngineFor(context.Context, uuid.UUID) (*Engine, error)
+}
+
+func (e *Engine) EngineFor(context.Context, uuid.UUID) (*Engine, error) {
+	return e, nil
+}
+
 type Service struct {
-	engine    *Engine
+	engines   EngineSource
 	sequences SequenceMatcher
 	store     AlertStore
 	settings  RuleSettingsReader
@@ -49,9 +57,9 @@ type Service struct {
 	logger    *zap.Logger
 }
 
-func NewService(engine *Engine, sequences SequenceMatcher, store AlertStore, settings RuleSettingsReader, timeout time.Duration, observer Observer, logger *zap.Logger) *Service {
+func NewService(engines EngineSource, sequences SequenceMatcher, store AlertStore, settings RuleSettingsReader, timeout time.Duration, observer Observer, logger *zap.Logger) *Service {
 	return &Service{
-		engine:    engine,
+		engines:   engines,
 		sequences: sequences,
 		store:     store,
 		settings:  settings,
@@ -62,6 +70,11 @@ func NewService(engine *Engine, sequences SequenceMatcher, store AlertStore, set
 }
 
 func (s *Service) DetectAudit(ctx context.Context, clusterID uuid.UUID, records []audit.Event) error {
+	engine, err := s.engineFor(ctx, clusterID)
+	if err != nil {
+		return err
+	}
+
 	settings, err := s.ruleSettings(ctx, clusterID)
 	if err != nil {
 		return err
@@ -74,7 +87,7 @@ func (s *Service) DetectAudit(ctx context.Context, clusterID uuid.UUID, records 
 		if record.Target != nil {
 			namespace = record.Target.Namespace
 		}
-		matches, err := s.engine.matchAudit(record, settings)
+		matches, err := engine.matchAudit(record, settings)
 		return record.CursorKey().RequestedUS, namespace, matches, err
 	})
 	if err != nil && !errors.Is(err, event.ErrDetectionEvaluation) {
@@ -89,6 +102,11 @@ func (s *Service) DetectAudit(ctx context.Context, clusterID uuid.UUID, records 
 }
 
 func (s *Service) DetectProcess(ctx context.Context, clusterID uuid.UUID, records []process.Event) error {
+	engine, err := s.engineFor(ctx, clusterID)
+	if err != nil {
+		return err
+	}
+
 	settings, err := s.ruleSettings(ctx, clusterID)
 	if err != nil {
 		return err
@@ -97,7 +115,7 @@ func (s *Service) DetectProcess(ctx context.Context, clusterID uuid.UUID, record
 	cluster := clusterID.String()
 	err = collect(ctx, s, Tetragon, cluster, records, func(cluster string, record process.Event) (int64, string, []Match[process.Key], error) {
 		record.ClusterID = cluster
-		matches, err := s.engine.MatchProcess(record)
+		matches, err := engine.MatchProcess(record)
 		return record.CursorKey().OccurredUS, record.Namespace, matches, err
 	})
 	if err != nil && !errors.Is(err, event.ErrDetectionEvaluation) {
@@ -112,7 +130,12 @@ func (s *Service) DetectProcess(ctx context.Context, clusterID uuid.UUID, record
 }
 
 func (s *Service) DetectFlow(ctx context.Context, clusterID uuid.UUID, records []flow.Observation) error {
-	if len(s.engine.flowRules) == 0 {
+	engine, err := s.engineFor(ctx, clusterID)
+	if err != nil {
+		return err
+	}
+
+	if len(engine.flowRules) == 0 {
 		return nil
 	}
 	return collect(ctx, s, Hubble, clusterID.String(), records, func(cluster string, observation flow.Observation) (int64, string, []Match[flow.Key], error) {
@@ -121,19 +144,30 @@ func (s *Service) DetectFlow(ctx context.Context, clusterID uuid.UUID, records [
 		if record.Source.Namespace == record.Destination.Namespace {
 			namespace = record.Source.Namespace
 		}
-		matches, err := s.engine.MatchFlow(record)
+		matches, err := engine.MatchFlow(record)
 		return record.CursorKey().ObservedUS, namespace, matches, err
 	})
 }
 
 func (s *Service) DetectPodSecurity(ctx context.Context, record podsecurity.Event) error {
-	if len(s.engine.podSecurityRules) == 0 {
+	engine, err := s.engineFor(ctx, record.ClusterID)
+	if err != nil {
+		return err
+	}
+
+	if len(engine.podSecurityRules) == 0 {
 		return nil
 	}
 	return collect(ctx, s, PodSecurity, record.ClusterID.String(), []podsecurity.Event{record}, func(_ string, record podsecurity.Event) (int64, string, []Match[podsecurity.Key], error) {
-		matches, err := s.engine.MatchPodSecurity(record)
+		matches, err := engine.MatchPodSecurity(record)
 		return record.CursorKey().ObservedAtMicros, record.Namespace, matches, err
 	})
+}
+
+func (s *Service) engineFor(ctx context.Context, clusterID uuid.UUID) (*Engine, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	return s.engines.EngineFor(ctx, clusterID)
 }
 
 func collect[E audit.Event | process.Event | flow.Observation | podsecurity.Event, K audit.Key | process.Key | flow.Key | podsecurity.Key](

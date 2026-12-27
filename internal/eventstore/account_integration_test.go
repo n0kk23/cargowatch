@@ -21,6 +21,8 @@ import (
 	"cargowatch/internal/account"
 	accounthandler "cargowatch/internal/account/handler"
 	accountservice "cargowatch/internal/account/service"
+	"cargowatch/internal/detection"
+	"cargowatch/internal/event"
 	"cargowatch/internal/eventstore"
 	"cargowatch/internal/eventstore/queries"
 	"cargowatch/internal/httpapi"
@@ -250,8 +252,14 @@ func checkRESTAdministration(t *testing.T, ctx context.Context, db *eventstore.C
 	t.Helper()
 
 	const timeout = 5 * time.Second // time budget for each registry request
+	base, err := detection.LoadRules("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := detection.NewManagedRules(base, db, event.StoreTimeouts{Read: timeout, Write: timeout})
 	router := httpapi.New(httpapi.Config{
 		Accounts:             accounthandler.New(nil, sessions, false),
+		CustomDetectionRules: rules,
 		RoleBindings:         accountservice.NewRoleBindings(store, issuer, timeout),
 		RolePermissions:      accountservice.NewRolePermissions(store, timeout),
 		AgentRegistrar:       db,
@@ -287,6 +295,7 @@ func checkRESTAdministration(t *testing.T, ctx context.Context, db *eventstore.C
 	const readerPolicyPath = policiesPath + "/reader/permissions"
 	const adminPolicyPath = policiesPath + "/admin/permissions"
 	const addAlertPermission = `{"permissions":["events.read","clusters.read","alerts.updateStatus"]}`
+	const addRulePermission = `{"permissions":["events.read","clusters.read","alerts.updateStatus","alerts.manageRules"]}`
 	const revokeAlertPermission = `{"permissions":["events.read","clusters.read"]}`
 	request(http.MethodGet, policiesPath, "", viewerToken, http.StatusForbidden)
 	request(http.MethodGet, policiesPath, "", adminToken, http.StatusOK)
@@ -302,7 +311,23 @@ func checkRESTAdministration(t *testing.T, ctx context.Context, db *eventstore.C
 		t.Fatalf("role permission escaped its assigned scope or was missing: %+v, err=%v", viewer, err)
 	}
 
+	clusterBinding := `{"group":"` + group + `","role":"reader","clusterId":"` + secondCluster.String() + `"}`
+	request(http.MethodPost, rolesPath, clusterBinding, adminToken, http.StatusNoContent)
+
+	const customRulesPath = "/v1/custom-detection-rules?cluster_id="
+	scopedRules := customRulesPath + firstCluster.String()
+	clusterRules := customRulesPath + secondCluster.String()
+	request(http.MethodGet, scopedRules, "", adminToken, http.StatusOK)
+	request(http.MethodPost, clusterRules, `{}`, viewerToken, http.StatusForbidden)
+	request(http.MethodPut, readerPolicyPath, addRulePermission, adminToken, http.StatusNoContent)
+	request(http.MethodGet, clusterRules, "", viewerToken, http.StatusOK)
+	request(http.MethodPost, clusterRules, `{}`, viewerToken, http.StatusBadRequest)
+	request(http.MethodPost, scopedRules+"&namespace="+namespace, `{}`, viewerToken, http.StatusForbidden)
+
 	request(http.MethodPut, readerPolicyPath, revokeAlertPermission, adminToken, http.StatusNoContent)
+	request(http.MethodPost, clusterRules, `{}`, viewerToken, http.StatusForbidden)
+	clusterParams := url.Values{"group": {group}, "role": {"reader"}, "cluster_id": {secondCluster.String()}}
+	request(http.MethodDelete, rolesPath+"?"+clusterParams.Encode(), "", adminToken, http.StatusNoContent)
 	viewer, err = sessions.Profile(ctx, viewerToken)
 	if err != nil || viewer.Can(account.UpdateAlerts, account.Scope{ClusterID: firstCluster, Namespace: namespace}) {
 		t.Fatalf("role permission was not revoked in the active session: %+v, err=%v", viewer, err)

@@ -22,6 +22,7 @@ type detectionModeResponse struct {
 
 type ruleSettingResponse struct {
 	ID           string           `json:"id"`
+	Name         string           `json:"name,omitempty"`
 	Source       detection.Source `json:"source"`
 	Enabled      bool             `json:"enabled"`
 	Configurable bool             `json:"configurable"`
@@ -37,4 +38,19 @@ type alertRouteResponse struct {
 	RuleID  string    `json:"ruleId"`
 	Channel string    `json:"channel"`
 	From    time.Time `json:"from"`
+}
+
+type customDetectionRuleRequest struct {
+	Name      string           `json:"name"`
+	Source    detection.Source `json:"source"`
+	Condition string           `json:"condition"`
+	Enabled   *bool            `json:"enabled"`
+}
+
+type customDetectionRuleResponse struct {
+	ID        uuid.UUID        `json:"id"`
+	Name      string           `json:"name"`
+	Source    detection.Source `json:"source"`
+	Condition string           `json:"condition"`
+	Enabled   bool             `json:"enabled"`
 }

@@ -265,4 +265,31 @@ The default installation administrator and cluster operator roles have `alerts.m
 
 Add `&namespace=production` to list, create or delete routes for that exact namespace, or to list channels with a namespace-scoped assignment. Without a namespace, routes cover the entire cluster, including detections without a namespace. Create one route per destination. Deleting a route prevents future sends through that route. A batch already picked up by a delivery worker may still be posted.
 
-Changes to rule switches become visible to new batches without a backend restart. The effective rule list includes file-based CEL rules with `configurable: false`. They can be routed through the same API and continue to be managed in the deployment YAML. Disabling a built-in rule stops future detections while preserving its stored alerts and source events.
+Changes to rule switches become visible to new batches without a backend restart. The effective rule list includes both deployment YAML and REST-managed CEL rules with `configurable: false` because the built-in switch endpoint does not edit them. Both kinds can be used in notification routes. Disabling a built-in rule stops future detections while preserving its stored alerts and source events.
+
+### Manage custom CEL rules
+
+Set `CARGOWATCH_OIDC_ADMIN_GROUP` to the exact group reported by the OIDC provider for the installation's initial administrators. The development realm includes `/CargoWatch/Admins`. Add the initial administrator to that group in Keycloak.
+
+Administrators can bind groups to CargoWatch roles with `POST /v1/role-bindings` and manage the rights of each role through `GET /v1/roles` and `PUT /v1/roles/<role>/permissions`. The `admin` role includes `alerts.manageRules` by default. To delegate custom rules to `operator`, fetch its current permissions, add `alerts.manageRules` and send the complete list as the `permissions` array. A delegated user needs a cluster-wide assignment for the target cluster. Permission changes apply to open sessions. With authentication disabled, these endpoints follow the deployment's unauthenticated user API access.
+
+| Operation | Endpoint |
+| --- | --- |
+| List custom rule definitions | `GET /v1/custom-detection-rules?cluster_id=<uuid>` |
+| Create a custom rule | `POST /v1/custom-detection-rules?cluster_id=<uuid>` |
+| Replace or disable a custom rule | `PUT /v1/custom-detection-rules/<ruleId>?cluster_id=<uuid>` |
+
+Create a rule with a display `name`, an event `source`, a boolean CEL `condition` and an `enabled` flag. On success, CargoWatch returns a generated UUID in `id`. Use that UUID in the PUT path, alert filters and notification routes. For example, send this JSON body to flag dropped traffic to the production namespace.
+
+```json
+{
+  "name": "Dropped production traffic",
+  "source": "hubble",
+  "condition": "verdict == \"DROPPED\" && destinationNamespace == \"production\"",
+  "enabled": true
+}
+```
+
+Supported sources are `kubernetes_audit`, `tetragon`, `hubble` and `pod_security`. Custom rule names are editable. Renaming a rule preserves its UUID, existing alerts and notification routes. Built-in and deployment YAML rules retain their configured keys.
+
+A PUT sends the full rule definition, with the ID fixed by the URL. To disable a rule, send its name, source and condition with `"enabled": false`. CargoWatch validates the CEL expression before saving it. Administrators can prepare rules while installation-wide detection is off. Every replica reads the latest definitions before evaluating a new batch. Updates affect future evaluations and preserve already stored alerts.

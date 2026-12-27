@@ -88,7 +88,7 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const lastBaselineVersion = 22
+	const lastBaselineVersion = 23
 	checkMigrationVersion := func() {
 		t.Helper()
 

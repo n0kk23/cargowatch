@@ -24,9 +24,12 @@ import (
 	accountservice "cargowatch/internal/account/service"
 	"cargowatch/internal/cluster"
 	clusterservice "cargowatch/internal/cluster/service"
+	"cargowatch/internal/detection"
 	"cargowatch/internal/event"
+	alertservice "cargowatch/internal/event/alert/service"
 	"cargowatch/internal/event/audit"
 	auditservice "cargowatch/internal/event/audit/service"
+	"cargowatch/internal/event/flow"
 	"cargowatch/internal/eventstore"
 	"cargowatch/internal/eventstore/queries"
 	"cargowatch/internal/httpapi"
@@ -117,6 +120,101 @@ func TestClickHouseClusterRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	initialID := initial.ID
+	t.Run("custom detection rules take effect on another replica", func(t *testing.T) {
+		base, err := detection.LoadRules("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		timeouts := event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}
+		router := httpapi.New(httpapi.Config{CustomDetectionRules: detection.NewManagedRules(base, db, timeouts)})
+		rules := detection.NewManagedRules(base, peer, timeouts)
+		const initialName = "Network Drops"
+		managed := detection.ManagedRuleDefinition{
+			Name:      initialName,
+			Source:    detection.Hubble,
+			Condition: "unknownVariable",
+			Enabled:   true,
+		}
+		const collection = "/v1/custom-detection-rules"
+		send := func(method, path string, clusterID uuid.UUID, status int) *httptest.ResponseRecorder {
+			t.Helper()
+			body, err := json.Marshal(managed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, httptest.NewRequestWithContext(ctx, method, path+"?cluster_id="+clusterID.String(), strings.NewReader(string(body))))
+			if response.Code != status {
+				t.Fatalf("%s %s = %d, want %d, body %s", method, path, response.Code, status, response.Body)
+			}
+			return response
+		}
+		var id uuid.UUID
+		check := func(clusterID uuid.UUID, matchesRule bool) {
+			t.Helper()
+			engine, err := rules.EngineFor(ctx, clusterID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			observation := flow.Event{ClusterID: clusterID.String(), Observation: flow.Observation{Verdict: flow.Dropped}}
+			matches, err := engine.MatchFlow(observation)
+			if err != nil || matchesRule && (len(matches) != 1 || matches[0].RuleID != id.String()) || !matchesRule && len(matches) != 0 {
+				t.Fatalf("rule matches = %v, want match %t, error = %v", matches, matchesRule, err)
+			}
+		}
+
+		send(http.MethodPost, collection, initialID, http.StatusBadRequest)
+		managed.Condition = `verdict == "DROPPED"`
+		send(http.MethodPut, collection+"/network-drop", initialID, http.StatusBadRequest)
+		send(http.MethodPut, collection+"/619ccc30-a105-4af9-9414-1493833543be", initialID, http.StatusNotFound)
+		response := send(http.MethodPost, collection, initialID, http.StatusCreated)
+		var created detection.ManagedRule
+		if err := json.Unmarshal(response.Body.Bytes(), &created); err != nil || created.ID == uuid.Nil() || created.Name != initialName {
+			t.Fatalf("create response = %s, error = %v", response.Body, err)
+		}
+		id = created.ID
+		item := collection + "/" + id.String()
+		check(initialID, true)
+
+		anotherCluster, err := db.CreateCluster(ctx, "Custom-rule isolation")
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(anotherCluster.ID, false)
+		send(http.MethodPut, item, anotherCluster.ID, http.StatusNotFound)
+		if err := db.DeleteCluster(ctx, anotherCluster.ID); err != nil {
+			t.Fatal(err)
+		}
+
+		const channel = "operations"
+		scope := account.Scope{ClusterID: initialID}
+		settings := alertservice.NewSettings(peer, rules, []string{channel}, timeouts)
+		route, err := settings.CreateRoute(ctx, scope, id.String(), channel)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		managed.Name = "Dropped production traffic"
+		send(http.MethodPut, item, initialID, http.StatusOK)
+		check(initialID, true)
+		ruleList, err := rules.List(ctx, initialID)
+		if err != nil || len(ruleList) != 1 || ruleList[0].ID != id || ruleList[0].Name != managed.Name {
+			t.Fatalf("rules after rename = %+v, error = %v", ruleList, err)
+		}
+		routeList, err := settings.ListRoutes(ctx, scope)
+		if err != nil || len(routeList) != 1 || routeList[0].ID != route.ID || routeList[0].RuleID != id.String() {
+			t.Fatalf("routes after rename = %+v, error = %v", routeList, err)
+		}
+
+		managed.Condition = `verdict == "FORWARDED"`
+		send(http.MethodPut, item, initialID, http.StatusOK)
+		check(initialID, false)
+
+		managed.Enabled = false
+		managed.Condition = `verdict == "DROPPED"`
+		send(http.MethodPut, item, initialID, http.StatusOK)
+		check(initialID, false)
+	})
 	firstAgent := ingestservice.AgentID(uuid.MustParse("00000000-0000-0000-0000-000000000101"))
 	if err := db.RegisterAgent(ctx, firstAgent, initialID); err != nil {
 		t.Fatal(err)

@@ -7,6 +7,14 @@
   "registrationEmailAsUsername": true,
   "duplicateEmailsAllowed": false,
   "bruteForceProtected": true,
+  "groups": [
+    {
+      "name": "CargoWatch",
+      "subGroups": [
+        { "name": "Admins" }
+      ]
+    }
+  ],
   "clients": [
     {
       "clientId": "cargowatch-web",

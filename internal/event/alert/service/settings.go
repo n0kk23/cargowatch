@@ -22,12 +22,12 @@ type SettingsStore interface {
 
 type Settings struct {
 	store    SettingsStore
-	rules    []detection.RuleInfo
+	rules    *detection.ManagedRules
 	channels []string
 	timeouts event.StoreTimeouts
 }
 
-func NewSettings(store SettingsStore, rules []detection.RuleInfo, channels []string, timeouts event.StoreTimeouts) *Settings {
+func NewSettings(store SettingsStore, rules *detection.ManagedRules, channels []string, timeouts event.StoreTimeouts) *Settings {
 	return &Settings{store: store, rules: rules, channels: channels, timeouts: timeouts}
 }
 
@@ -46,13 +46,19 @@ func (s *Settings) ListRules(ctx context.Context, clusterID uuid.UUID) ([]alert.
 		return nil, err
 	}
 
-	rules := make([]alert.RuleSetting, 0, len(s.rules))
-	for _, rule := range s.rules {
+	catalog, err := s.catalog(ctx, clusterID)
+	if err != nil {
+		return nil, err
+	}
+
+	rules := make([]alert.RuleSetting, 0, len(catalog))
+	for _, rule := range catalog {
 		enabled, configured := overrides[rule.ID]
 		rules = append(rules, alert.RuleSetting{
 			ID:           rule.ID,
+			Name:         rule.Name,
 			Source:       rule.Source,
-			Enabled:      !rule.Configurable || !configured || enabled,
+			Enabled:      !rule.Disabled && (!rule.Configurable || !configured || enabled),
 			Configurable: rule.Configurable,
 		})
 	}
@@ -60,18 +66,22 @@ func (s *Settings) ListRules(ctx context.Context, clusterID uuid.UUID) ([]alert.
 }
 
 func (s *Settings) SetRule(ctx context.Context, clusterID uuid.UUID, ruleID string, enabled bool) error {
-	i := slices.IndexFunc(s.rules, func(rule detection.RuleInfo) bool { return rule.ID == ruleID })
-	if i == -1 {
-		return alert.ErrUnknownRule
-	}
-	if !s.rules[i].Configurable {
-		return alert.ErrFixedRule
-	}
-
 	ctx, cancel := context.WithTimeout(ctx, s.timeouts.Write)
 	defer cancel()
 	if err := s.store.CheckClusterExists(ctx, clusterID); err != nil {
 		return err
+	}
+
+	catalog, err := s.catalog(ctx, clusterID)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(catalog, func(rule detection.RuleInfo) bool { return rule.ID == ruleID })
+	if i == -1 {
+		return alert.ErrUnknownRule
+	}
+	if !catalog[i].Configurable {
+		return alert.ErrFixedRule
 	}
 	return s.store.WriteDetectionSetting(ctx, clusterID, ruleID, enabled)
 }
@@ -86,9 +96,6 @@ func (s *Settings) ListRoutes(ctx context.Context, scope account.Scope) ([]alert
 }
 
 func (s *Settings) CreateRoute(ctx context.Context, scope account.Scope, ruleID, channel string) (alert.Route, error) {
-	if !slices.ContainsFunc(s.rules, func(rule detection.RuleInfo) bool { return rule.ID == ruleID }) {
-		return alert.Route{}, alert.ErrUnknownRule
-	}
 	if !slices.Contains(s.channels, channel) {
 		return alert.Route{}, alert.ErrUnknownChannel
 	}
@@ -98,7 +105,21 @@ func (s *Settings) CreateRoute(ctx context.Context, scope account.Scope, ruleID,
 	if err := s.store.CheckClusterExists(ctx, scope.ClusterID); err != nil {
 		return alert.Route{}, err
 	}
+	catalog, err := s.catalog(ctx, scope.ClusterID)
+	if err != nil {
+		return alert.Route{}, err
+	}
+	if !slices.ContainsFunc(catalog, func(rule detection.RuleInfo) bool { return rule.ID == ruleID }) {
+		return alert.Route{}, alert.ErrUnknownRule
+	}
 	return s.store.CreateAlertRoute(ctx, scope, ruleID, channel)
+}
+
+func (s *Settings) catalog(ctx context.Context, clusterID uuid.UUID) ([]detection.RuleInfo, error) {
+	if s.rules == nil {
+		return nil, nil
+	}
+	return s.rules.Catalog(ctx, clusterID)
 }
 
 func (s *Settings) DeleteRoute(ctx context.Context, scope account.Scope, routeID uuid.UUID) error {

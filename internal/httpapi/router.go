@@ -37,6 +37,7 @@ type Config struct {
 	AlertStatuses        alerthandler.StatusUpdater
 	AlertSettings        alerthandler.Settings
 	DetectionMode        alerthandler.DetectionMode
+	CustomDetectionRules alerthandler.CustomDetectionRules
 	Audit                audithandler.Service
 	AuditReader          auditkubernetes.Reader
 	Runtime              processhandler.Service

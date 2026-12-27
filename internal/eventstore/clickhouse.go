@@ -63,6 +63,9 @@ func (db *ClickHouse) Check(ctx context.Context) error {
 	if err := db.queries.CheckDetectionSettings(ctx); err != nil {
 		return err
 	}
+	if err := db.queries.CheckCustomDetectionRules(ctx); err != nil {
+		return err
+	}
 	return db.queries.CheckAlertRoutes(ctx)
 }
 

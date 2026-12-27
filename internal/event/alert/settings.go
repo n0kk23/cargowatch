@@ -16,6 +16,7 @@ var (
 
 type RuleSetting struct {
 	ID           string
+	Name         string
 	Source       detection.Source
 	Enabled      bool
 	Configurable bool

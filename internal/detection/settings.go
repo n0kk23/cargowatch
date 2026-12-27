@@ -11,8 +11,10 @@ import (
 
 type RuleInfo struct {
 	ID           string
+	Name         string
 	Source       Source
 	Configurable bool
+	Disabled     bool
 }
 
 type RuleSettingsReader interface {

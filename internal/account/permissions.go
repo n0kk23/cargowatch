@@ -9,16 +9,17 @@ import (
 type Permission string
 
 const (
-	ReadEvents      Permission = "events.read"
-	UpdateAlerts    Permission = "alerts.updateStatus"
-	ManageIncidents Permission = "incidents.manage"
-	ManageAlerts    Permission = "alerts.manageSettings"
-	ReadClusters    Permission = "clusters.read"
-	CreateClusters  Permission = "clusters.create"
-	UpdateClusters  Permission = "clusters.update"
-	DeleteClusters  Permission = "clusters.delete"
-	RegisterAgents  Permission = "agents.register"
-	ManageAccess    Permission = "access.manage"
+	ReadEvents           Permission = "events.read"
+	UpdateAlerts         Permission = "alerts.updateStatus"
+	ManageIncidents      Permission = "incidents.manage"
+	ManageAlerts         Permission = "alerts.manageSettings"
+	ManageDetectionRules Permission = "alerts.manageRules"
+	ReadClusters         Permission = "clusters.read"
+	CreateClusters       Permission = "clusters.create"
+	UpdateClusters       Permission = "clusters.update"
+	DeleteClusters       Permission = "clusters.delete"
+	RegisterAgents       Permission = "agents.register"
+	ManageAccess         Permission = "access.manage"
 )
 
 type Scope struct {
@@ -36,7 +37,7 @@ var ErrInvalidRolePermissions = errors.New("invalid role permissions")
 func DefaultRolePermissions(role Role) []Permission {
 	switch role {
 	case InstallationAdmin:
-		return []Permission{ReadEvents, UpdateAlerts, ManageAlerts, ManageIncidents, ReadClusters, CreateClusters, UpdateClusters, DeleteClusters, RegisterAgents, ManageAccess}
+		return []Permission{ReadEvents, UpdateAlerts, ManageAlerts, ManageDetectionRules, ManageIncidents, ReadClusters, CreateClusters, UpdateClusters, DeleteClusters, RegisterAgents, ManageAccess}
 	case ClusterOperator:
 		return []Permission{ReadEvents, UpdateAlerts, ManageAlerts, ManageIncidents, ReadClusters, UpdateClusters}
 	case ClusterReader:
@@ -75,7 +76,7 @@ func (p Profile) Can(permission Permission, scope Scope) bool {
 		if scope.ClusterID != uuid.Nil() || scope.Namespace != "" {
 			return false
 		}
-	case ReadClusters, UpdateClusters:
+	case ReadClusters, UpdateClusters, ManageDetectionRules:
 		if scope.ClusterID == uuid.Nil() || scope.Namespace != "" {
 			return false
 		}
