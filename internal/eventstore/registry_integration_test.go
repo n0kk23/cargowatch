@@ -85,6 +85,27 @@ func TestClickHouseClusterRegistry(t *testing.T) {
 	}
 	checkReady(http.StatusOK)
 
+	t.Run("detection mode is shared and survives initialization", func(t *testing.T) {
+		if err := db.InitializeDetectionMode(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := peer.InitializeDetectionMode(ctx, true); err != nil {
+			t.Fatal(err)
+		}
+		if enabled, err := peer.DetectionEnabled(ctx); err != nil || enabled {
+			t.Fatalf("detection mode after starting second replica = %t, %v, want disabled", enabled, err)
+		}
+		if err := peer.SetDetectionMode(ctx, true); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.InitializeDetectionMode(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+		if enabled, err := db.DetectionEnabled(ctx); err != nil || !enabled {
+			t.Fatalf("detection mode after restarting first replica = %t, %v, want enabled", enabled, err)
+		}
+	})
+
 	sqlDB, err := sql.Open("clickhouse", dsn)
 	if err != nil {
 		t.Fatal(err)

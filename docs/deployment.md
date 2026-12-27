@@ -164,18 +164,22 @@ In the signed-in browser, open `/v1/clusters`. Check the cluster's `agentSources
 
 ## Enable metrics and alerts
 
-Set these switches in the backend runtime environment and restart the backend. Use the same values on every backend replica.
+Set startup options in the backend environment. Use the same detection rules file and Alertmanager configuration on every replica.
 
-| Setting | Default | When set to `true` |
+| Setting | Default | Effect |
 | --- | --- | --- |
-| `CARGOWATCH_METRICS_ENABLED` | `false` | Collects Prometheus metrics and exposes them at `/metrics`. The endpoint is outside OIDC authentication. Restrict access to your monitoring network. |
-| `CARGOWATCH_ALERTS_ENABLED` | `false` | Runs detection on processed event batches and enables the alert and rule management APIs. |
+| `CARGOWATCH_METRICS_ENABLED` | `false` | Set to `true` to collect Prometheus metrics and expose `/metrics`. The endpoint is outside OIDC authentication. Restrict access to your monitoring network. |
+| `CARGOWATCH_ALERTS_ENABLED` | `false` | Seeds the installation's detection mode when the first replica starts against an uninitialized database. Subsequent starts use the value stored in ClickHouse. |
 
-The backend continues to ingest and store source events with alerts disabled. Existing alerts and settings remain in ClickHouse. Enabling alerts resumes detection for batches processed from that point forward.
+After deployment, an installation administrator can read the current mode with `GET /v1/detection-mode` and change it with `PUT /v1/detection-mode` and a JSON body such as `{"enabled":true}`. The update returns HTTP 204. All replicas use the shared setting, and the change takes effect without a restart. When deploying this version over a running installation, keep the startup value consistent with the previous mode. Change the mode through the API after all replicas run the new version.
+
+Each processing attempt reads the mode before handling a batch that supports detection. A batch already in progress uses the value it read, and a retry reads the current value. A failed read leaves the batch eligible for retry. Detection resumes on newly processed batches, including broker backlog. Previously acknowledged events remain available in history.
+
+The backend continues to store events while detection is disabled. Alert history, status updates, and investigations remain available. Rule and notification route management and Alertmanager delivery follow the shared mode. Rule and Alertmanager configuration is loaded at startup so detection can be enabled at runtime.
 
 ## Deliver alerts through Alertmanager
 
-With `CARGOWATCH_ALERTS_ENABLED=true`, set `CARGOWATCH_ALERTMANAGER_URL` to the base URL of your Alertmanager, for example `https://alerts.example.com/alertmanager`. CargoWatch appends `/api/v2/alerts` to the base path. Set `CARGOWATCH_ALERTMANAGER_CHANNELS` to the comma-separated channel IDs operators may select, for example `security-email,secops-telegram,incident-webhook`. Allowed IDs use lowercase DNS label syntax. Delivery requires both a URL and at least one channel. [Alertmanager Alerts API](https://github.com/prometheus/alertmanager/blob/main/docs/alerts_api.md)
+Set `CARGOWATCH_ALERTMANAGER_URL` to the base URL of your Alertmanager, for example `https://alerts.example.com/alertmanager`. CargoWatch appends `/api/v2/alerts` to the base path. Set `CARGOWATCH_ALERTMANAGER_CHANNELS` to the comma-separated channel IDs operators may select, for example `security-email,secops-telegram,incident-webhook`. Allowed IDs use lowercase DNS label syntax. Delivery requires both a URL and at least one channel. [Alertmanager Alerts API](https://github.com/prometheus/alertmanager/blob/main/docs/alerts_api.md)
 
 Use HTTPS with a certificate trusted by the backend. For basic authentication, supply `CARGOWATCH_ALERTMANAGER_USERNAME` and `CARGOWATCH_ALERTMANAGER_PASSWORD`. For a proxy that accepts bearer authentication, supply `CARGOWATCH_ALERTMANAGER_BEARER_TOKEN`. Supply credentials through the deployment's secret store or a restricted runtime env file.
 

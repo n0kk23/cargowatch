@@ -151,7 +151,7 @@ func checkAuditPersistence(
 	processes := processservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout})
 	flows := flowservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout})
 	podSecurity := podsecurityservice.New(db, 5*time.Second)
-	processor := NewProcessor(auditservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}), kubernetes.Reader{}, deploymentservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}), processes, flows, imageservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}), podSecurity, detector, nil, zap.NewNop())
+	processor := NewProcessor(auditservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}), kubernetes.Reader{}, deploymentservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}), processes, flows, imageservice.New(db, event.StoreTimeouts{Read: event.DefaultReadTimeout, Write: event.DefaultWriteTimeout}), podSecurity, detector, nil, nil, zap.NewNop())
 	broker, err := nats.Open(ctx, nats.Config{URL: secret.New(brokerURL)}, zap.NewNop())
 	if err != nil {
 		t.Fatal(err)

@@ -44,8 +44,8 @@ func TestServerOptionalFeatures(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if server.HTTP.MetricsEnabled != enabled || server.AlertsEnabled != enabled || (server.Alertmanager != nil) != enabled {
-			t.Fatalf("metrics, alerts and configured Alertmanager should have enabled=%t", enabled)
+		if server.HTTP.MetricsEnabled != enabled || server.InitialAlertsEnabled != enabled || server.Alertmanager == nil {
+			t.Fatalf("expected metrics and the initial detection mode to be %t, with Alertmanager configured", enabled)
 		}
 	}
 }

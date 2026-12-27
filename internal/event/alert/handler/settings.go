@@ -52,7 +52,7 @@ func SetRule(settings Settings) http.HandlerFunc {
 			httpx.WriteError(w, http.StatusBadRequest, "detection settings apply to the whole cluster")
 			return
 		}
-		var body ruleSettingRequest
+		var body enabledRequest
 		if !decodeSettingsRequest(w, r, &body) || body.Enabled == nil {
 			httpx.WriteError(w, http.StatusBadRequest, "enabled is required")
 			return

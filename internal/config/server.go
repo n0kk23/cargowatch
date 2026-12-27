@@ -22,7 +22,7 @@ import (
 const minHTTPImportTokenBytes = 32 // minimum length in bytes when HTTP import is enabled
 
 type Server struct {
-	AlertsEnabled         bool
+	InitialAlertsEnabled  bool
 	Alertmanager          *Alertmanager
 	Database              Database
 	Broker                Broker
@@ -71,7 +71,7 @@ type httpEnv struct {
 }
 
 type serverEnv struct {
-	AlertsEnabled         bool `env:"CARGOWATCH_ALERTS_ENABLED" envDefault:"false"`
+	InitialAlertsEnabled  bool `env:"CARGOWATCH_ALERTS_ENABLED" envDefault:"false"`
 	Alertmanager          alertmanagerEnv
 	Database              databaseEnv
 	Broker                brokerEnv
@@ -173,22 +173,19 @@ func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 		return Server{}, errors.New("invalid CARGOWATCH_ALERT_STATUS_SCAN_LIMIT")
 	}
 
-	var alertmanager *Alertmanager
-	if settings.AlertsEnabled {
-		if settings.ExecSequenceQuerySize < 1 {
-			return Server{}, errors.New("CARGOWATCH_EXEC_SEQUENCE_QUERY_SIZE must be positive")
-		}
-		alertmanager, err = settings.Alertmanager.config()
-		if err != nil {
-			return Server{}, err
-		}
+	if settings.ExecSequenceQuerySize < 1 {
+		return Server{}, errors.New("CARGOWATCH_EXEC_SEQUENCE_QUERY_SIZE must be positive")
+	}
+	alertmanager, err := settings.Alertmanager.config()
+	if err != nil {
+		return Server{}, err
 	}
 
 	return Server{
-		AlertsEnabled: settings.AlertsEnabled,
-		Alertmanager:  alertmanager,
-		Database:      database,
-		Broker:        broker,
+		InitialAlertsEnabled: settings.InitialAlertsEnabled,
+		Alertmanager:         alertmanager,
+		Database:             database,
+		Broker:               broker,
 		GRPC: ingest.Config{
 			Address:         settings.GRPC.Address,
 			TLSDirectory:    settings.GRPC.TLSDirectory,

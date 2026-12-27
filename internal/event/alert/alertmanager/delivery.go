@@ -19,6 +19,7 @@ type Store interface {
 
 type Delivery struct {
 	Store     Store
+	Enabled   func(context.Context) (bool, error)
 	Client    *Client
 	Logger    *zap.Logger
 	Timeouts  event.StoreTimeouts
@@ -49,6 +50,16 @@ func (d Delivery) Run(ctx context.Context) error {
 }
 
 func (d Delivery) deliver(ctx context.Context) (bool, error) {
+	if d.Enabled != nil {
+		enabled, err := d.Enabled(ctx)
+		if err != nil {
+			return false, fmt.Errorf("read detection mode: %w", secret.RedactError(err))
+		}
+		if !enabled {
+			return false, nil
+		}
+	}
+
 	readCtx, cancelRead := context.WithTimeout(ctx, d.Timeouts.Read)
 	alerts, err := d.Store.ListUndeliveredAlerts(readCtx, d.Channels, d.BatchSize)
 	cancelRead()

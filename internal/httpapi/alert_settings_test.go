@@ -61,6 +61,60 @@ func TestAlertSettingsScope(t *testing.T) {
 	}
 }
 
+func TestDetectionModeRequiresInstallationAdmin(t *testing.T) {
+	const path = "/v1/detection-mode"
+	const enableDetection = `{"enabled":true}`
+	clusterID := uuid.MustParse(testClusterID)
+	sessions := &testSessions{active: true}
+	mode := &detectionModeFixture{}
+	handler := New(Config{
+		Accounts:      accounthandler.New(nil, sessions, false),
+		DetectionMode: mode,
+	})
+	request := func(method, body string, authenticated bool, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if authenticated {
+			req.AddCookie(&http.Cookie{Name: "cargowatch_session", Value: "token"})
+		}
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, req)
+		if response.Code != want {
+			t.Fatalf("%s %s = %d, want %d, body %s", method, path, response.Code, want, response.Body)
+		}
+		return response
+	}
+
+	request(http.MethodPut, enableDetection, false, http.StatusUnauthorized)
+	sessions.grants = []account.Grant{{Role: account.ClusterOperator, ClusterID: &clusterID}}
+	request(http.MethodPut, enableDetection, true, http.StatusForbidden)
+	request(http.MethodGet, "", true, http.StatusForbidden)
+	if mode.enabled {
+		t.Fatal("unauthorized caller enabled detection")
+	}
+
+	sessions.grants = []account.Grant{{Role: account.InstallationAdmin}}
+	request(http.MethodPut, `{}`, true, http.StatusBadRequest)
+	request(http.MethodPut, enableDetection, true, http.StatusNoContent)
+	response := request(http.MethodGet, "", true, http.StatusOK)
+	if !mode.enabled || strings.TrimSpace(response.Body.String()) != enableDetection {
+		t.Fatalf("expected detection to be enabled, response body %s", response.Body)
+	}
+}
+
+type detectionModeFixture struct {
+	enabled bool
+}
+
+func (m *detectionModeFixture) DetectionEnabled(context.Context) (bool, error) {
+	return m.enabled, nil
+}
+
+func (m *detectionModeFixture) SetDetectionMode(_ context.Context, enabled bool) error {
+	m.enabled = enabled
+	return nil
+}
+
 type alertSettingsFixture struct {
 	alerthandler.Settings
 	routeScope   account.Scope

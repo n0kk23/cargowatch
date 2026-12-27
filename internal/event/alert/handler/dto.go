@@ -12,8 +12,12 @@ type statusRequest struct {
 	Status alert.Status `json:"status"`
 }
 
-type ruleSettingRequest struct {
+type enabledRequest struct {
 	Enabled *bool `json:"enabled"`
+}
+
+type detectionModeResponse struct {
+	Enabled bool `json:"enabled"`
 }
 
 type ruleSettingResponse struct {

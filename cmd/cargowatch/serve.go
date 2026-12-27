@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -38,6 +39,7 @@ import (
 	"cargowatch/internal/httpapi"
 	"cargowatch/internal/ingest"
 	ingestservice "cargowatch/internal/ingest/service"
+	"cargowatch/internal/secret"
 	"cargowatch/internal/telemetry"
 )
 
@@ -60,6 +62,11 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 
 	db := eventstore.Open(settings.Database.ClickHouse)
 	defer func() { _ = db.Close() }()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	mode := alertservice.NewDetectionMode(db, settings.EventStoreTimeouts)
+
 	audit := auditservice.New(db, settings.EventStoreTimeouts)
 	auditReader := auditkubernetes.Reader{CaptureExecCommand: settings.AuditExecCommand}
 	images := imageservice.New(db, settings.EventStoreTimeouts)
@@ -71,6 +78,18 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	// Operators can investigate past alerts even when new detections are disabled.
 	alerts := alertservice.New(db, db, settings.AlertStatusScanLimit, event.StoreTimeouts{Read: settings.EventStoreTimeouts.Read, Write: settings.AlertStatusTimeout})
 	clusters := clusterservice.New(db, settings.RegistryTimeout)
+
+	checkReady := func(ctx context.Context) error {
+		enabled, err := mode.DetectionEnabled(ctx)
+		if err != nil {
+			return err
+		}
+		if enabled {
+			return db.Check(ctx)
+		}
+		return db.CheckEvents(ctx)
+	}
+
 	api := httpapi.Config{
 		OperatorActions:      operatorservice.New(db, settings.EventStoreTimeouts.Read),
 		Logger:               logger,
@@ -79,6 +98,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		ReadyTimeout:         settings.HTTP.ReadyTimeout,
 		Alerts:               alerts,
 		AlertStatuses:        alerts,
+		DetectionMode:        mode,
 		Incidents:            incidentservice.New(db, alerts, settings.EventStoreTimeouts, settings.IncidentMaxAlerts),
 		Audit:                audit,
 		AuditReader:          auditReader,
@@ -90,7 +110,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		ExecMatcher:          execservice.New(db, settings.ExecNetworkFlowLimit, settings.EventStoreTimeouts.Read),
 		PodTimeline:          timelineservice.New(db, settings.EventStoreTimeouts.Read),
 		PodHistoryMaxWindow:  settings.PodHistoryMaxWindow,
-		CheckReady:           db.CheckEvents,
+		CheckReady:           checkReady,
 		CheckRegistry:        db.CheckRegistry,
 		Clusters:             clusters,
 		AgentRegistrar:       db,
@@ -108,24 +128,25 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		deliveryObserver, eventObserver, detectionObserver = metrics, metrics, metrics
 	}
 
-	var detector ingest.Detector
-	if settings.AlertsEnabled {
-		engine, err := detection.LoadRules(settings.DetectionRulesFile)
-		if err != nil {
-			return err
-		}
-		detector = detection.NewService(engine, execservice.NewSequenceMatcher(db, settings.ExecSequenceQuerySize), db, db, settings.DetectionTimeout, detectionObserver, logger)
-
-		var channels []string
-		if settings.Alertmanager != nil {
-			channels = settings.Alertmanager.Channels
-		}
-		api.AlertSettings = alertservice.NewSettings(db, engine.Rules(), channels, settings.EventStoreTimeouts)
-		api.CheckReady = db.Check
+	engine, err := detection.LoadRules(settings.DetectionRulesFile)
+	if err != nil {
+		return err
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	initCtx, cancelInit := context.WithTimeout(ctx, settings.EventStoreTimeouts.Write)
+	err = db.InitializeDetectionMode(initCtx, settings.InitialAlertsEnabled)
+	cancelInit()
+	if err != nil {
+		return fmt.Errorf("initialize detection mode: %w", secret.RedactError(err))
+	}
+	detector := detection.NewService(engine, execservice.NewSequenceMatcher(db, settings.ExecSequenceQuerySize), db, db, settings.DetectionTimeout, detectionObserver, logger)
+
+	var channels []string
+	if settings.Alertmanager != nil {
+		channels = settings.Alertmanager.Channels
+	}
+	api.AlertSettings = alertservice.NewSettings(db, engine.Rules(), channels, settings.EventStoreTimeouts)
+
 	if settings.OIDC != nil {
 		provider, secure, err := oidc.New(ctx, *settings.OIDC, accounthandler.CallbackPath)
 		if err != nil {
@@ -158,7 +179,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 		return err
 	}
 
-	processor := ingest.NewProcessor(audit, auditReader, deployments, processes, flows, images, podSecurity, detector, eventObserver, logger)
+	processor := ingest.NewProcessor(audit, auditReader, deployments, processes, flows, images, podSecurity, detector, mode, eventObserver, logger)
 	process := processor.Process
 	if metrics != nil {
 		process = metrics.MeasureProcessing(process)
@@ -172,6 +193,7 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	if options := settings.Alertmanager; options != nil && len(options.Channels) != 0 {
 		delivery := alertmanager.Delivery{
 			Store:     db,
+			Enabled:   mode.DetectionEnabled,
 			Client:    alertmanager.NewClient(options.Client),
 			Logger:    logger,
 			Timeouts:  settings.EventStoreTimeouts,

@@ -22,6 +22,7 @@ import (
 	"cargowatch/internal/event/process"
 	"cargowatch/internal/event/process/tetragon"
 	"cargowatch/internal/ingest/service"
+	"cargowatch/internal/secret"
 )
 
 type AuditIngester interface {
@@ -55,6 +56,10 @@ type Detector interface {
 	DetectPodSecurity(context.Context, podsecurity.Event) error
 }
 
+type DetectionMode interface {
+	DetectionEnabled(context.Context) (bool, error)
+}
+
 type EventWriteObserver interface {
 	EventsStored(service.AcceptedBatch)
 }
@@ -67,12 +72,13 @@ type Processor struct {
 	flows       FlowIngester
 	images      ImageIngester
 	podSecurity PodSecurityIngester
-	detector    Detector // nil disables detection while keeping source events
+	detector    Detector
+	mode        DetectionMode
 	observer    EventWriteObserver
 	logger      *zap.Logger
 }
 
-func NewProcessor(audit AuditIngester, auditReader kubernetes.Reader, deployments DeploymentIngester, processes ProcessIngester, flows FlowIngester, images ImageIngester, podSecurity PodSecurityIngester, detector Detector, observer EventWriteObserver, logger *zap.Logger) *Processor {
+func NewProcessor(audit AuditIngester, auditReader kubernetes.Reader, deployments DeploymentIngester, processes ProcessIngester, flows FlowIngester, images ImageIngester, podSecurity PodSecurityIngester, detector Detector, mode DetectionMode, observer EventWriteObserver, logger *zap.Logger) *Processor {
 	return &Processor{
 		audit:       audit,
 		auditReader: auditReader,
@@ -82,12 +88,29 @@ func NewProcessor(audit AuditIngester, auditReader kubernetes.Reader, deployment
 		images:      images,
 		podSecurity: podSecurity,
 		detector:    detector,
+		mode:        mode,
 		observer:    observer,
 		logger:      logger,
 	}
 }
 
 func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch) error {
+	detector := p.detector
+	switch accepted.Batch.Source {
+	case service.Audit, service.Tetragon, service.Hubble, service.PodSecurity:
+		if detector != nil && p.mode != nil {
+			// Read the shared mode once per attempt. A failed read must leave
+			// the batch eligible for retry, since detection might be enabled.
+			enabled, err := p.mode.DetectionEnabled(ctx)
+			if err != nil {
+				return fmt.Errorf("read detection mode: %w", secret.RedactError(err))
+			}
+			if !enabled {
+				detector = nil
+			}
+		}
+	}
+
 	stored := func(err error) error {
 		if err == nil && p.observer != nil {
 			p.observer.EventsStored(accepted)
@@ -102,12 +125,12 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 		if err != nil {
 			return fmt.Errorf("%w: %w", event.ErrInvalidPayload, err)
 		}
-		if err := stored(p.audit.Ingest(ctx, accepted.ClusterID, records)); err != nil || p.detector == nil {
+		if err := stored(p.audit.Ingest(ctx, accepted.ClusterID, records)); err != nil || detector == nil {
 			return err
 		}
 		// Detection reads persisted events. On failure the broker retries the
 		// batch, whose events and alerts retain their ClickHouse keys.
-		return p.detector.DetectAudit(ctx, accepted.ClusterID, records)
+		return detector.DetectAudit(ctx, accepted.ClusterID, records)
 	case service.Tetragon:
 		batch, err := tetragon.Read(payload, service.MaxPayloadBytes+1)
 		if err != nil {
@@ -119,8 +142,8 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 		if err := stored(p.processes.Ingest(ctx, accepted.ClusterID, batch.Records)); err != nil {
 			return err
 		}
-		if p.detector != nil {
-			if err := p.detector.DetectProcess(ctx, accepted.ClusterID, batch.Records); err != nil {
+		if detector != nil {
+			if err := detector.DetectProcess(ctx, accepted.ClusterID, batch.Records); err != nil {
 				return err
 			}
 		}
@@ -140,10 +163,10 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 		if err != nil {
 			return err
 		}
-		if err := stored(p.flows.Ingest(ctx, accepted.ClusterID, records)); err != nil || p.detector == nil {
+		if err := stored(p.flows.Ingest(ctx, accepted.ClusterID, records)); err != nil || detector == nil {
 			return err
 		}
-		return p.detector.DetectFlow(ctx, accepted.ClusterID, records)
+		return detector.DetectFlow(ctx, accepted.ClusterID, records)
 	case service.DeploymentChange:
 		var change deployment.Transition
 		decoder := json.NewDecoder(payload)
@@ -178,10 +201,10 @@ func (p *Processor) Process(ctx context.Context, accepted service.AcceptedBatch)
 			return event.ErrInvalidPayload
 		}
 		record := podsecurity.Event{ID: uuid.UUID(accepted.Batch.ID), ClusterID: accepted.ClusterID, Observation: security}
-		if err := stored(p.podSecurity.Ingest(ctx, record)); err != nil || p.detector == nil {
+		if err := stored(p.podSecurity.Ingest(ctx, record)); err != nil || detector == nil {
 			return err
 		}
-		return p.detector.DetectPodSecurity(ctx, record)
+		return detector.DetectPodSecurity(ctx, record)
 	default:
 		return event.ErrInvalidPayload
 	}

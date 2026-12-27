@@ -46,6 +46,7 @@ func registerEventRoutes(router chi.Router, config Config) {
 		mutate.Post("/incidents", incidenthandler.Create(config.Incidents, actor))
 		mutate.Patch("/incidents/{incident_id}", incidenthandler.Update(config.Incidents, actor))
 	}
+	registerDetectionMode(router, config)
 	registerAlertSettings(router, config)
 	read.Get("/events", audithandler.List(config.Audit))
 	read.Get("/events/{audit_id}/runtime", exechandler.Find(config.ExecMatcher))
@@ -61,12 +62,28 @@ func registerEventRoutes(router chi.Router, config Config) {
 	}
 }
 
+func registerDetectionMode(router chi.Router, config Config) {
+	if config.DetectionMode == nil {
+		return
+	}
+
+	admin := router
+	if config.Accounts != nil {
+		admin = admin.With(requireInstallationPermission(account.ManageAccess))
+	}
+	admin.Get("/detection-mode", alerthandler.GetDetectionMode(config.DetectionMode))
+	admin.With(http.NewCrossOriginProtection().Handler).Put("/detection-mode", alerthandler.SetDetectionMode(config.DetectionMode))
+}
+
 func registerAlertSettings(router chi.Router, config Config) {
 	if config.AlertSettings == nil {
 		return
 	}
 
 	scoped := router.With(requireEventScope(config.Accounts != nil, account.ManageAlerts))
+	if config.DetectionMode != nil {
+		scoped = scoped.With(alerthandler.RequireDetectionEnabled(config.DetectionMode))
+	}
 	mutate := scoped.With(http.NewCrossOriginProtection().Handler)
 	scoped.Get("/detection-rules", alerthandler.ListRules(config.AlertSettings))
 	mutate.Put("/detection-rules/{rule_id}", alerthandler.SetRule(config.AlertSettings))
