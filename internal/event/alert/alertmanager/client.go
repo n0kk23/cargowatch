@@ -29,6 +29,8 @@ type Client struct {
 	http     http.Client
 }
 
+var errRequestTooLarge = fmt.Errorf("unexpected HTTP %d from Alertmanager", http.StatusRequestEntityTooLarge)
+
 type postableAlert struct {
 	Labels      map[string]string `json:"labels"`
 	Annotations map[string]string `json:"annotations"`
@@ -99,6 +101,9 @@ func (c *Client) Send(ctx context.Context, alerts []alert.Notification) error {
 	// Bound reads from proxies and error handlers. Their responses may contain secrets.
 	const responseLimit = 4_096 // bytes
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, responseLimit))
+	if response.StatusCode == http.StatusRequestEntityTooLarge {
+		return errRequestTooLarge
+	}
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		return fmt.Errorf("unexpected HTTP %d from Alertmanager", response.StatusCode)
 	}

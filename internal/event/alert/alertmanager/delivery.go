@@ -2,6 +2,7 @@ package alertmanager
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -69,8 +70,25 @@ func (d Delivery) deliver(ctx context.Context) (bool, error) {
 	if len(alerts) == 0 {
 		return false, nil
 	}
-	if err := d.Client.Send(ctx, alerts); err != nil {
+	if err := d.sendAndConfirm(ctx, alerts); err != nil {
 		return false, err
+	}
+	return uint64(len(alerts)) == d.BatchSize, nil
+}
+
+func (d Delivery) sendAndConfirm(ctx context.Context, alerts []alert.Notification) error {
+	if err := d.Client.Send(ctx, alerts); err != nil {
+		if !errors.Is(err, errRequestTooLarge) || len(alerts) == 1 {
+			return err
+		}
+
+		// Confirm each accepted half before sending the next so a later
+		// error leaves only the unconfirmed alerts pending.
+		middle := len(alerts) / 2
+		if err := d.sendAndConfirm(ctx, alerts[:middle]); err != nil {
+			return err
+		}
+		return d.sendAndConfirm(ctx, alerts[middle:])
 	}
 
 	// Finish recording an accepted POST during graceful shutdown. A replica
@@ -78,7 +96,7 @@ func (d Delivery) deliver(ctx context.Context) (bool, error) {
 	writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), d.Timeouts.Write)
 	defer cancelWrite()
 	if err := d.Store.ConfirmAlertDelivery(writeCtx, alerts); err != nil {
-		return false, fmt.Errorf("confirm Alertmanager delivery: %w", secret.RedactError(err))
+		return fmt.Errorf("confirm Alertmanager delivery: %w", secret.RedactError(err))
 	}
-	return uint64(len(alerts)) == d.BatchSize, nil
+	return nil
 }
