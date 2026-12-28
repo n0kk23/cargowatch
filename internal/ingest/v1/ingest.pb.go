@@ -217,7 +217,7 @@ func (x *Batch) GetPayload() []byte {
 	return nil
 }
 
-// Receipt confirms that JetStream accepted the batch. Processing is asynchronous.
+// Receipt confirms that the broker accepted the batch. Processing is asynchronous.
 type Receipt struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -270,6 +270,53 @@ func (x *Receipt) GetDuplicate() bool {
 	return false
 }
 
+// A gRPC status detail for a batch rejected before broker publication.
+// Sent only for an empty payload (INVALID_ARGUMENT) or a payload above the
+// fixed limit (RESOURCE_EXHAUSTED). The ID is the canonical UUID of that batch.
+type BatchRejection struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BatchRejection) Reset() {
+	*x = BatchRejection{}
+	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BatchRejection) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BatchRejection) ProtoMessage() {}
+
+func (x *BatchRejection) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BatchRejection.ProtoReflect.Descriptor instead.
+func (*BatchRejection) Descriptor() ([]byte, []int) {
+	return file_internal_ingest_v1_ingest_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *BatchRejection) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
 // Published only by the backend. Routing identifiers come from the registry
 // and the authenticated certificate rather than from batch fields.
 type AcceptedBatch struct {
@@ -282,7 +329,7 @@ type AcceptedBatch struct {
 
 func (x *AcceptedBatch) Reset() {
 	*x = AcceptedBatch{}
-	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[3]
+	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -294,7 +341,7 @@ func (x *AcceptedBatch) String() string {
 func (*AcceptedBatch) ProtoMessage() {}
 
 func (x *AcceptedBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[3]
+	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -307,7 +354,7 @@ func (x *AcceptedBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptedBatch.ProtoReflect.Descriptor instead.
 func (*AcceptedBatch) Descriptor() ([]byte, []int) {
-	return file_internal_ingest_v1_ingest_proto_rawDescGZIP(), []int{3}
+	return file_internal_ingest_v1_ingest_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *AcceptedBatch) GetClusterId() string {
@@ -340,7 +387,9 @@ const file_internal_ingest_v1_ingest_proto_rawDesc = "" +
 	"\apayload\x18\x03 \x01(\fR\apayload\"7\n" +
 	"\aReceipt\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
-	"\tduplicate\x18\x02 \x01(\bR\tduplicate\"a\n" +
+	"\tduplicate\x18\x02 \x01(\bR\tduplicate\" \n" +
+	"\x0eBatchRejection\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"a\n" +
 	"\rAcceptedBatch\x12\x1d\n" +
 	"\n" +
 	"cluster_id\x18\x01 \x01(\tR\tclusterId\x121\n" +
@@ -370,14 +419,15 @@ func file_internal_ingest_v1_ingest_proto_rawDescGZIP() []byte {
 }
 
 var file_internal_ingest_v1_ingest_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_internal_ingest_v1_ingest_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_internal_ingest_v1_ingest_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_internal_ingest_v1_ingest_proto_goTypes = []any{
-	(Source)(0),           // 0: cargowatch.ingest.v1.Source
-	(*ReadyRequest)(nil),  // 1: cargowatch.ingest.v1.ReadyRequest
-	(*Batch)(nil),         // 2: cargowatch.ingest.v1.Batch
-	(*Receipt)(nil),       // 3: cargowatch.ingest.v1.Receipt
-	(*AcceptedBatch)(nil), // 4: cargowatch.ingest.v1.AcceptedBatch
-	(*emptypb.Empty)(nil), // 5: google.protobuf.Empty
+	(Source)(0),            // 0: cargowatch.ingest.v1.Source
+	(*ReadyRequest)(nil),   // 1: cargowatch.ingest.v1.ReadyRequest
+	(*Batch)(nil),          // 2: cargowatch.ingest.v1.Batch
+	(*Receipt)(nil),        // 3: cargowatch.ingest.v1.Receipt
+	(*BatchRejection)(nil), // 4: cargowatch.ingest.v1.BatchRejection
+	(*AcceptedBatch)(nil),  // 5: cargowatch.ingest.v1.AcceptedBatch
+	(*emptypb.Empty)(nil),  // 6: google.protobuf.Empty
 }
 var file_internal_ingest_v1_ingest_proto_depIdxs = []int32{
 	0, // 0: cargowatch.ingest.v1.ReadyRequest.source:type_name -> cargowatch.ingest.v1.Source
@@ -385,7 +435,7 @@ var file_internal_ingest_v1_ingest_proto_depIdxs = []int32{
 	2, // 2: cargowatch.ingest.v1.AcceptedBatch.batch:type_name -> cargowatch.ingest.v1.Batch
 	1, // 3: cargowatch.ingest.v1.Ingest.Ready:input_type -> cargowatch.ingest.v1.ReadyRequest
 	2, // 4: cargowatch.ingest.v1.Ingest.Stream:input_type -> cargowatch.ingest.v1.Batch
-	5, // 5: cargowatch.ingest.v1.Ingest.Ready:output_type -> google.protobuf.Empty
+	6, // 5: cargowatch.ingest.v1.Ingest.Ready:output_type -> google.protobuf.Empty
 	3, // 6: cargowatch.ingest.v1.Ingest.Stream:output_type -> cargowatch.ingest.v1.Receipt
 	5, // [5:7] is the sub-list for method output_type
 	3, // [3:5] is the sub-list for method input_type
@@ -405,7 +455,7 @@ func file_internal_ingest_v1_ingest_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_internal_ingest_v1_ingest_proto_rawDesc), len(file_internal_ingest_v1_ingest_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   4,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

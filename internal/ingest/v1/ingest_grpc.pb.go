@@ -30,7 +30,8 @@ const (
 type IngestClient interface {
 	// Records startup and periodic contact. The authenticated agent identifies its cluster.
 	Ready(ctx context.Context, in *ReadyRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
-	// A batch can be retried unchanged with the same ID after reconnecting.
+	// After reconnecting, retry the batch unchanged unless the status includes
+	// a BatchRejection for its ID.
 	Stream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[Batch, Receipt], error)
 }
 
@@ -71,7 +72,8 @@ type Ingest_StreamClient = grpc.BidiStreamingClient[Batch, Receipt]
 type IngestServer interface {
 	// Records startup and periodic contact. The authenticated agent identifies its cluster.
 	Ready(context.Context, *ReadyRequest) (*emptypb.Empty, error)
-	// A batch can be retried unchanged with the same ID after reconnecting.
+	// After reconnecting, retry the batch unchanged unless the status includes
+	// a BatchRejection for its ID.
 	Stream(grpc.BidiStreamingServer[Batch, Receipt]) error
 	mustEmbedUnimplementedIngestServer()
 }

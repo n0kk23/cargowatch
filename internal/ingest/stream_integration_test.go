@@ -176,11 +176,42 @@ func TestStreamDelivery(t *testing.T) {
 
 	distinct := proto.CloneOf(batch)
 	distinct.Id = "00000000-0000-0000-0003-000000000002"
-	checkStreamError(t, b, distinct, codes.Unavailable)
+	if details := checkStreamError(t, b, distinct, codes.Unavailable).Details(); len(details) != 0 {
+		t.Fatalf("unconfirmed publication returned status details: %v", details)
+	}
 
 	checkStreamError(t, openStream(t, ctx, replicaB, roots, nil), batch, codes.Unavailable)
 	distinct.Source = ingestv1.Source_SOURCE_UNSPECIFIED
-	checkStreamError(t, openStream(t, ctx, replicaB, roots, firstCert), distinct, codes.InvalidArgument)
+	badSource := checkStreamError(t, openStream(t, ctx, replicaB, roots, firstCert), distinct, codes.InvalidArgument)
+	if details := badSource.Details(); len(details) != 0 {
+		t.Fatalf("unsupported source returned status details: %v", details)
+	}
+
+	t.Run("permanent rejection before publication", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			payload []byte
+			code    codes.Code
+		}{
+			{"empty payload", nil, codes.InvalidArgument},
+			{"oversized payload", make([]byte, service.MaxPayloadBytes+1), codes.ResourceExhausted},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				rejected := proto.CloneOf(batch)
+				rejected.Id = distinct.GetId()
+				rejected.Payload = tc.payload
+				stream := openStream(t, ctx, replicaB, roots, firstCert)
+				details := checkStreamError(t, stream, rejected, tc.code).Details()
+				if len(details) != 1 {
+					t.Fatalf("want one batch rejection detail, got %v", details)
+				}
+				rejection, ok := details[0].(*ingestv1.BatchRejection)
+				if !ok || rejection.GetId() != rejected.GetId() {
+					t.Fatalf("unexpected batch rejection: %v", details[0])
+				}
+			})
+		}
+	})
 
 	t.Run("event persistence", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
@@ -284,21 +315,23 @@ func checkReceipt(t *testing.T, stream ingestv1.Ingest_StreamClient, batch *inge
 	}
 }
 
-func checkStreamError(t *testing.T, stream ingestv1.Ingest_StreamClient, batch *ingestv1.Batch, want codes.Code) {
+func checkStreamError(t *testing.T, stream ingestv1.Ingest_StreamClient, batch *ingestv1.Batch, want codes.Code) *status.Status {
 	t.Helper()
 
 	if stream == nil {
 		if want != codes.Unavailable {
 			t.Fatal("stream failed before sending batch")
 		}
-		return
+		return nil
 	}
 	if err := stream.Send(batch); err != nil && !errors.Is(err, io.EOF) {
 		t.Fatal(err)
 	}
-	if receipt, err := stream.Recv(); status.Code(err) != want {
+	receipt, err := stream.Recv()
+	if status.Code(err) != want {
 		t.Fatalf("receipt = %v, error = %v, want %v", receipt, err, want)
 	}
+	return status.Convert(err)
 }
 
 func containerEndpoint(t *testing.T, ctx context.Context, image, port string, options ...testcontainers.ContainerCustomizer) string {

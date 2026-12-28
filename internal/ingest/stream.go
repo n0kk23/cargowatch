@@ -77,11 +77,21 @@ func (s *streamServer) acceptError(agentID service.AgentID, batchID service.Batc
 	case errors.Is(err, service.ErrAgentUnavailable):
 		return status.Error(codes.PermissionDenied, service.ErrAgentUnavailable.Error())
 	case errors.Is(err, event.ErrInvalidPayload):
-		return status.Error(codes.InvalidArgument, "empty payload")
+		// DecodeBatch already validated the ID and source, so only an empty payload can reach here.
+		return batchRejection(codes.InvalidArgument, "empty payload", batchID)
 	case errors.Is(err, service.ErrPayloadTooLarge):
-		return status.Error(codes.ResourceExhausted, service.ErrPayloadTooLarge.Error())
+		return batchRejection(codes.ResourceExhausted, service.ErrPayloadTooLarge.Error(), batchID)
 	default:
 		s.logger.Warn("Batch intake failed", zap.Stringer("batchId", batchID), zap.Error(secret.RedactError(err)))
 		return status.Error(codes.Unavailable, service.ErrBatchUnconfirmed.Error())
 	}
+}
+
+func batchRejection(code codes.Code, message string, batchID service.BatchID) error {
+	rejected := status.New(code, message)
+	withDetail, err := rejected.WithDetails(&ingestv1.BatchRejection{Id: batchID.String()})
+	if err != nil {
+		return rejected.Err()
+	}
+	return withDetail.Err()
 }
