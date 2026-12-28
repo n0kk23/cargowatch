@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,20 +21,39 @@ type Alertmanager struct {
 }
 
 type alertmanagerEnv struct {
-	Channels     []string         `env:"CARGOWATCH_ALERTMANAGER_CHANNELS"`
-	URL          envSecret        `env:"CARGOWATCH_ALERTMANAGER_URL"`
-	BearerToken  envSecret        `env:"CARGOWATCH_ALERTMANAGER_BEARER_TOKEN"`
-	Username     envSecret        `env:"CARGOWATCH_ALERTMANAGER_USERNAME"`
-	Password     envSecret        `env:"CARGOWATCH_ALERTMANAGER_PASSWORD"`
-	Timeout      positiveDuration `env:"CARGOWATCH_ALERTMANAGER_TIMEOUT" envDefault:"5s"`
-	ActiveFor    positiveDuration `env:"CARGOWATCH_ALERTMANAGER_ACTIVE_FOR" envDefault:"5m"`
-	PollInterval positiveDuration `env:"CARGOWATCH_ALERTMANAGER_POLL_INTERVAL" envDefault:"10s"`
-	BatchSize    uint64           `env:"CARGOWATCH_ALERTMANAGER_BATCH_SIZE" envDefault:"100"`
+	Channels    []string  `env:"CARGOWATCH_ALERTMANAGER_CHANNELS"`
+	URL         envSecret `env:"CARGOWATCH_ALERTMANAGER_URL"`
+	BearerToken envSecret `env:"CARGOWATCH_ALERTMANAGER_BEARER_TOKEN"`
+	Username    envSecret `env:"CARGOWATCH_ALERTMANAGER_USERNAME"`
+	Password    envSecret `env:"CARGOWATCH_ALERTMANAGER_PASSWORD"`
+
+	// Keep these values raw until a URL is configured.
+	Timeout      string `env:"CARGOWATCH_ALERTMANAGER_TIMEOUT" envDefault:"5s"`
+	ActiveFor    string `env:"CARGOWATCH_ALERTMANAGER_ACTIVE_FOR" envDefault:"5m"`
+	PollInterval string `env:"CARGOWATCH_ALERTMANAGER_POLL_INTERVAL" envDefault:"10s"`
+	BatchSize    string `env:"CARGOWATCH_ALERTMANAGER_BATCH_SIZE" envDefault:"100"`
 }
 
 func (settings alertmanagerEnv) config() (*Alertmanager, error) {
 	if settings.URL.IsEmpty() {
 		return nil, nil
+	}
+
+	timeout, err := parseDurationEnv("CARGOWATCH_ALERTMANAGER_TIMEOUT", settings.Timeout)
+	if err != nil {
+		return nil, err
+	}
+	activeFor, err := parseDurationEnv("CARGOWATCH_ALERTMANAGER_ACTIVE_FOR", settings.ActiveFor)
+	if err != nil {
+		return nil, err
+	}
+	pollInterval, err := parseDurationEnv("CARGOWATCH_ALERTMANAGER_POLL_INTERVAL", settings.PollInterval)
+	if err != nil {
+		return nil, err
+	}
+	batchSize, err := strconv.ParseUint(settings.BatchSize, 10, 64)
+	if err != nil {
+		return nil, errors.New("invalid environment value for CARGOWATCH_ALERTMANAGER_BATCH_SIZE")
 	}
 
 	endpoint, err := url.Parse(settings.URL.Reveal())
@@ -57,10 +77,10 @@ func (settings alertmanagerEnv) config() (*Alertmanager, error) {
 	if hasBasic && strings.Contains(settings.Username.Reveal(), ":") {
 		return nil, errors.New("invalid CARGOWATCH_ALERTMANAGER_USERNAME")
 	}
-	if settings.BatchSize == 0 {
+	if batchSize == 0 {
 		return nil, errors.New("CARGOWATCH_ALERTMANAGER_BATCH_SIZE must be positive")
 	}
-	if settings.ActiveFor <= settings.Timeout {
+	if activeFor <= timeout {
 		return nil, errors.New("CARGOWATCH_ALERTMANAGER_ACTIVE_FOR must exceed CARGOWATCH_ALERTMANAGER_TIMEOUT")
 	}
 
@@ -76,11 +96,11 @@ func (settings alertmanagerEnv) config() (*Alertmanager, error) {
 			BearerToken: settings.BearerToken.Secret,
 			Username:    settings.Username.Secret,
 			Password:    settings.Password.Secret,
-			Timeout:     time.Duration(settings.Timeout),
-			ActiveFor:   time.Duration(settings.ActiveFor),
+			Timeout:     timeout,
+			ActiveFor:   activeFor,
 		},
 		Channels:     settings.Channels,
-		PollInterval: time.Duration(settings.PollInterval),
-		BatchSize:    settings.BatchSize,
+		PollInterval: pollInterval,
+		BatchSize:    batchSize,
 	}, nil
 }

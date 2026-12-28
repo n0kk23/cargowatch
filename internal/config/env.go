@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/caarlos0/env/v11"
 	"github.com/joho/godotenv"
@@ -31,6 +32,14 @@ func (s *envSecret) UnmarshalText(value []byte) error {
 
 func readEnv[T any]() (T, error) {
 	return parseEnv[T](env.Options{})
+}
+
+func parseDurationEnv(name, raw string) (time.Duration, error) {
+	var duration positiveDuration
+	if err := duration.UnmarshalText([]byte(raw)); err != nil {
+		return 0, fmt.Errorf("invalid environment value for %s: %w", name, err)
+	}
+	return time.Duration(duration), nil
 }
 
 func parseEnv[T any](options env.Options) (T, error) {

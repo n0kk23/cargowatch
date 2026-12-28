@@ -60,8 +60,9 @@ type HTTP struct {
 }
 
 type httpEnv struct {
-	MetricsEnabled       bool             `env:"CARGOWATCH_METRICS_ENABLED" envDefault:"false"`
-	MetricsBrokerTimeout positiveDuration `env:"CARGOWATCH_METRICS_BROKER_TIMEOUT" envDefault:"1s"`
+	MetricsEnabled bool `env:"CARGOWATCH_METRICS_ENABLED" envDefault:"false"`
+	// Decode the broker timeout only when the metrics endpoint is enabled.
+	MetricsBrokerTimeout string           `env:"CARGOWATCH_METRICS_BROKER_TIMEOUT" envDefault:"1s"`
 	ReadyTimeout         positiveDuration `env:"CARGOWATCH_READINESS_TIMEOUT" envDefault:"2s"`
 	ReadHeaderTimeout    positiveDuration `env:"CARGOWATCH_HTTP_READ_HEADER_TIMEOUT" envDefault:"5s"`
 	ReadTimeout          positiveDuration `env:"CARGOWATCH_HTTP_READ_TIMEOUT" envDefault:"10s"`
@@ -176,9 +177,18 @@ func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 	if settings.ExecSequenceQuerySize < 1 {
 		return Server{}, errors.New("CARGOWATCH_EXEC_SEQUENCE_QUERY_SIZE must be positive")
 	}
+
 	alertmanager, err := settings.Alertmanager.config()
 	if err != nil {
 		return Server{}, err
+	}
+
+	var metricsBrokerTimeout time.Duration
+	if settings.HTTP.MetricsEnabled {
+		metricsBrokerTimeout, err = parseDurationEnv("CARGOWATCH_METRICS_BROKER_TIMEOUT", settings.HTTP.MetricsBrokerTimeout)
+		if err != nil {
+			return Server{}, err
+		}
 	}
 
 	return Server{
@@ -204,7 +214,7 @@ func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 		IngestAcceptTimeout: cmp.Or(time.Duration(settings.IngestAcceptTimeout), ingestservice.DefaultAcceptTimeout),
 		HTTP: HTTP{
 			MetricsEnabled:       settings.HTTP.MetricsEnabled,
-			MetricsBrokerTimeout: time.Duration(settings.HTTP.MetricsBrokerTimeout),
+			MetricsBrokerTimeout: metricsBrokerTimeout,
 			ReadyTimeout:         time.Duration(settings.HTTP.ReadyTimeout),
 			ReadHeaderTimeout:    time.Duration(settings.HTTP.ReadHeaderTimeout),
 			ReadTimeout:          time.Duration(settings.HTTP.ReadTimeout),

@@ -50,6 +50,49 @@ func TestServerOptionalFeatures(t *testing.T) {
 	}
 }
 
+func TestServerValidatesOnlyConfiguredMetricsAndAlertmanagerSettings(t *testing.T) {
+	const invalidValue = "unparseable-value"
+
+	for _, test := range []struct {
+		option    string
+		switchEnv string
+		enabled   string
+	}{
+		{option: "CARGOWATCH_METRICS_BROKER_TIMEOUT", switchEnv: "CARGOWATCH_METRICS_ENABLED", enabled: "true"},
+		{option: "CARGOWATCH_ALERTMANAGER_TIMEOUT", switchEnv: "CARGOWATCH_ALERTMANAGER_URL", enabled: "https://alerts.example.test"},
+		{option: "CARGOWATCH_ALERTMANAGER_ACTIVE_FOR", switchEnv: "CARGOWATCH_ALERTMANAGER_URL", enabled: "https://alerts.example.test"},
+		{option: "CARGOWATCH_ALERTMANAGER_POLL_INTERVAL", switchEnv: "CARGOWATCH_ALERTMANAGER_URL", enabled: "https://alerts.example.test"},
+		{option: "CARGOWATCH_ALERTMANAGER_BATCH_SIZE", switchEnv: "CARGOWATCH_ALERTMANAGER_URL", enabled: "https://alerts.example.test"},
+	} {
+		t.Run(test.option, func(t *testing.T) {
+			options := env.Options{Environment: map[string]string{
+				"CARGOWATCH_CLICKHOUSE_DSN": "clickhouse://db.example.test:9000/cargowatch",
+				"CARGOWATCH_BROKER_URL":     "nats://broker.example.test:4222",
+				"CARGOWATCH_GRPC_ADDR":      "127.0.0.1:50051",
+				"CARGOWATCH_AUTH_ENABLED":   "false",
+				test.option:                 invalidValue,
+			}}
+			settings, err := parseEnv[serverEnv](options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			server, err := settings.config(NATS)
+			if err != nil || server.HTTP.MetricsEnabled || server.Alertmanager != nil {
+				t.Fatalf("expected startup with both features disabled, got error %v", err)
+			}
+
+			options.Environment[test.switchEnv] = test.enabled
+			settings, err = parseEnv[serverEnv](options)
+			if err == nil {
+				_, err = settings.config(NATS)
+			}
+			if err == nil || !strings.Contains(err.Error(), test.option) || strings.Contains(err.Error(), invalidValue) {
+				t.Fatalf("expected a redacted diagnostic for %s, got %v", test.option, err)
+			}
+		})
+	}
+}
+
 func TestServerImportTokenLength(t *testing.T) {
 	const tokenEnv = "CARGOWATCH_HTTP_IMPORT_TOKEN"
 
