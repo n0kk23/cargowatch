@@ -1,59 +1,38 @@
 # CargoWatch
 
-CargoWatch is a self-hosted SIEM backend for Kubernetes. It brings audit and runtime activity from multiple clusters into one place so security teams can detect suspicious activity and investigate what happened.
+CargoWatch is a self-hosted security monitoring and investigation backend (SIEM) for Kubernetes. [CargoAgent](https://github.com/n0kk23/cargoagent) collects audit, runtime, network and Pod security events from monitored clusters and sends batches over gRPC with mutual TLS. CargoWatch queues the batches in NATS JetStream or Apache Kafka, evaluates CEL detection rules and stores events and alerts in ClickHouse. Its REST API supports investigations, incident tracking and administration with OIDC sign-in and scoped roles.
 
-## Architecture
+## Deployment
 
-```mermaid
----
-config:
-  htmlLabels: false
-  flowchart:
-    nodeSpacing: 28
-    rankSpacing: 32
-    wrappingWidth: 215
----
-flowchart TB
-    subgraph Clusters["Monitored Kubernetes clusters"]
-        Prod["Production<br/>CargoAgent"]
-        Stage["Staging<br/>CargoAgent"]
-        Dev["Development<br/>CargoAgent"]
-    end
+1. Prepare ClickHouse with Keeper, either NATS JetStream or Apache Kafka, and an OIDC client such as Keycloak. Configure the OIDC callback at `<public-url>/auth/callback` and include the groups claim in the ID token.
+2. Use the CargoWatch image with the default Distroless target or build it with `docker build -t cargowatch .`. Run `/usr/local/bin/cargowatch-migrate` from the same image once per database before starting backend replicas.
+3. Set the environment below. Mount `server.crt`, `server.key` and `ca.crt` read-only in the TLS directory and make them readable by UID 65532. Expose REST over HTTPS and route agent gRPC with TLS passthrough. The image listens for REST on port `8080` by default. Check `/readyz` before sending traffic.
+4. Register each monitored cluster and agent in CargoWatch, then deploy [CargoAgent](https://github.com/n0kk23/cargoagent) in those clusters. The backend can run outside Kubernetes.
 
-    subgraph Installation["CargoWatch"]
-        Ingest["gRPC ingest<br/>Agent identity and cluster UUID"]
-        Broker["Message broker<br/>NATS JetStream or Apache Kafka"]
-        Worker["Event processing<br/>Normalize, persist, run CEL rules"]
-        DB[("ClickHouse<br/>Events, alerts, cluster registry, roles")]
-        API["REST API<br/>Investigations and administration"]
+The root [Compose file](compose.yaml) and [`.env`](.env) provide local development settings. Run `CARGOWATCH_BROKER_TYPE=nats just dev` or select `kafka`.
 
-        Ingest -->|Publish batches| Broker
-        Broker -->|Consume asynchronously| Worker
-        Worker -->|Write events and alerts| DB
-        Ingest -.->|Look up agent registration| DB
-        API <-->|Read and update| DB
-    end
+## Environment variables
 
-    Dev -->|mTLS| Ingest
-    Stage -->|mTLS| Ingest
-    Prod -->|mTLS| Ingest
-    Analyst["Analyst or API client"] -->|HTTPS| API
-    Provider["Identity provider"] <-->|OIDC| API
+| Variable | Purpose and default |
+| --- | --- |
+| `CARGOWATCH_CLICKHOUSE_DSN` | Required by the backend and migrator. ClickHouse connection DSN. |
+| `CARGOWATCH_BROKER_TYPE` | Required. `nats` or `kafka`. |
+| `CARGOWATCH_BROKER_URL` | Required. NATS URL or comma-separated Kafka bootstrap addresses. |
+| `CARGOWATCH_BROKER_NAMESPACE` | Optional resource namespace. Set a distinct value per installation on a shared broker. |
+| `CARGOWATCH_BROKER_CREDENTIALS` | Optional path to a NATS credentials file. |
+| `CARGOWATCH_KAFKA_TLS_ENABLED`, `CARGOWATCH_KAFKA_TLS_CA_FILE` | Enable Kafka TLS and optionally supply a CA bundle. |
+| `CARGOWATCH_KAFKA_SASL_MECHANISM`, `CARGOWATCH_KAFKA_SASL_USERNAME`, `CARGOWATCH_KAFKA_SASL_PASSWORD` | Optional Kafka SASL settings. Require TLS. |
+| `CARGOWATCH_GRPC_ADDR` | Required. gRPC listen address, for example `0.0.0.0:9090` in a container. |
+| `CARGOWATCH_TLS_DIR` | Directory containing the mTLS PEM files. Defaults to `/etc/cargowatch/tls`. |
+| `CARGOWATCH_AUTH_ENABLED` | User API authentication. Defaults to `true`. |
+| `CARGOWATCH_PUBLIC_URL`, `CARGOWATCH_OIDC_ISSUER`, `CARGOWATCH_OIDC_CLIENT_ID` | Required with authentication enabled. Public site origin, OIDC issuer URL and client ID. |
+| `CARGOWATCH_OIDC_CLIENT_SECRET` | Secret for a confidential OIDC client. |
+| `CARGOWATCH_OIDC_ADMIN_GROUP` | Exact OIDC group name for initial administrator access. |
+| `CARGOWATCH_OIDC_GROUPS_CLAIM`, `CARGOWATCH_OIDC_GROUPS_SCOPE` | Groups claim defaults to `cargowatch_groups`. The extra scope is optional. |
+| `CARGOWATCH_METRICS_ENABLED` | Expose Prometheus metrics at `/metrics`. Defaults to `false`. |
+| `CARGOWATCH_ALERTS_ENABLED` | Initial automatic detection mode on a fresh database. Defaults to `false`. |
+| `CARGOWATCH_DETECTION_RULES_FILE` | Optional YAML file with additional CEL rules. |
+| `CARGOWATCH_ALERTMANAGER_URL`, `CARGOWATCH_ALERTMANAGER_CHANNELS` | Enable Alertmanager delivery and list available channels. |
+| `CARGOWATCH_HTTP_IMPORT_TOKEN` | Optional token for manual HTTP event import. At least 32 bytes. |
 
-    style Clusters fill:transparent,stroke:#5981c5
-    style Installation fill:transparent,stroke:#8264b0
-    classDef agent fill:#e7f0ff,stroke:#5981c5,color:#142d53,stroke-width:2px
-    classDef backend fill:#ede8fa,stroke:#8264b0,color:#322452,stroke-width:2px
-    classDef data fill:#dff4ec,stroke:#3e8873,color:#133e34,stroke-width:2px
-    class Prod,Stage,Dev agent
-    class Ingest,Worker,API backend
-    class Broker,DB data
-```
-
-1. [CargoAgent](https://github.com/n0kk23/cargoagent) runs in monitored clusters and sends batches of audit and runtime events over gRPC with mutual TLS. CargoWatch verifies the agent certificate and uses the agent registry to identify the source cluster.
-2. CargoWatch queues accepted batches in NATS JetStream or Apache Kafka. The Go backend processes them asynchronously, normalizes events, evaluates detection rules, and stores events and alerts in ClickHouse.
-3. Analysts use the REST API to investigate events and review alerts. CargoWatch uses OIDC for sign-in and applies role permissions at the installation, cluster, or namespace level.
-
-CargoWatch can monitor multiple clusters from outside Kubernetes. The backend, broker, and ClickHouse run on the operator's infrastructure. ClickHouse Keeper coordinates changes to shared installation state.
-
-[Deployment guide](docs/deployment.md)
+Additional limits, timeouts and delivery settings are defined in [`internal/config`](internal/config).
