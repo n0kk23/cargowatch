@@ -50,7 +50,7 @@ dev listen="" *args:
         nats) services+=(broker) ;;
         kafka)
             services+=(kafka)
-            # The bundled .env URL is for NATS. Use the Compose listener for local Kafka.
+            # Use the Compose listener for local Kafka when the URL is absent or configured for NATS.
             case "${CARGOWATCH_BROKER_URL:-}" in
                 ''|nats://*) export CARGOWATCH_BROKER_URL=kafka://localhost:9092 ;;
             esac

@@ -5,3 +5,5 @@
 /.cargowatch-git/
 /bin/
 /coverage.out
+/.env
+/compose.yaml
