@@ -2,6 +2,7 @@
 SELECT payload
 FROM cargowatch_cluster_audit_events FINAL
 WHERE cluster_id = {filter_cluster:String}
+  AND requested_us BETWEEN {from_us:Int64} AND {through_us:Int64}
   AND ({filter_actor:String} = '' OR actor = {filter_actor:String})
   AND ({filter_namespace:String} = '' OR namespace = {filter_namespace:String})
   AND ({filter_outcome:String} = '' OR outcome = {filter_outcome:String})

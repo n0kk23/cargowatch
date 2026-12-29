@@ -71,6 +71,7 @@ const listRuntimeEvents = `-- name: ListRuntimeEvents :many
 SELECT payload
 FROM cargowatch_cluster_runtime_events FINAL
 WHERE cluster_id = {filter_cluster:String}
+  AND occurred_us BETWEEN {from_us:Int64} AND {through_us:Int64}
   AND ({filter_namespace:String} = '' OR namespace = {filter_namespace:String})
   AND ({filter_pod:String} = '' OR pod = {filter_pod:String})
   AND ({filter_container:String} = '' OR container = {filter_container:String})
@@ -93,6 +94,8 @@ LIMIT {page_limit:UInt64};
 
 type ListRuntimeEventsParams struct {
 	FilterCluster   string
+	FromUs          int64
+	ThroughUs       int64
 	FilterNamespace string
 	FilterPod       string
 	FilterContainer string
@@ -110,6 +113,8 @@ type ListRuntimeEventsParams struct {
 func (q *Queries) ListRuntimeEvents(ctx context.Context, arg ListRuntimeEventsParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, listRuntimeEvents,
 		sql.Named("filter_cluster", arg.FilterCluster),
+		sql.Named("from_us", arg.FromUs),
+		sql.Named("through_us", arg.ThroughUs),
 		sql.Named("filter_namespace", arg.FilterNamespace),
 		sql.Named("filter_pod", arg.FilterPod),
 		sql.Named("filter_container", arg.FilterContainer),

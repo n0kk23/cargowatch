@@ -284,6 +284,7 @@ Administrators can bind groups to CargoWatch roles with `POST /v1/role-bindings`
 | List custom rule definitions | `GET /v1/custom-detection-rules?cluster_id=<uuid>` |
 | Create a custom rule | `POST /v1/custom-detection-rules?cluster_id=<uuid>` |
 | Replace or disable a custom rule | `PUT /v1/custom-detection-rules/<ruleId>?cluster_id=<uuid>` |
+| Preview a rule against stored events | `POST /v1/custom-detection-rules/preview?cluster_id=<uuid>` |
 
 Create a rule with a display `name`, an event `source`, a boolean CEL `condition` and an `enabled` flag. On success, CargoWatch returns a generated UUID in `id`. Use that UUID in the PUT path, alert filters and notification routes. For example, send this JSON body to flag dropped traffic to the production namespace.
 
@@ -299,3 +300,20 @@ Create a rule with a display `name`, an event `source`, a boolean CEL `condition
 Supported sources are `kubernetes_audit`, `tetragon`, `hubble` and `pod_security`. Custom rule names are editable. Renaming a rule preserves its UUID, existing alerts and notification routes. Built-in and deployment YAML rules retain their configured keys.
 
 A PUT sends the full rule definition, with the ID fixed by the URL. To disable a rule, send its name, source and condition with `"enabled": false`. CargoWatch validates the CEL expression before saving it. Administrators can prepare rules while installation-wide detection is off. Every replica reads the latest definitions before evaluating a new batch. Updates affect future evaluations and preserve already stored alerts.
+
+#### Preview a rule against history
+
+Send `source`, `condition`, `from` and `through` to the preview endpoint. The range is inclusive. Use RFC3339 timestamps with up to microsecond precision. Add `namespace` to the query string to filter the preview. The caller needs `alerts.manageRules` for the cluster and `events.read` for the requested scope. When event access is limited to a namespace, only flows with both endpoints in that namespace are evaluated.
+
+```json
+{
+  "source": "hubble",
+  "condition": "verdict == \"DROPPED\"",
+  "from": "2026-12-01T12:00:00Z",
+  "through": "2026-12-01T13:00:00Z"
+}
+```
+
+The result includes `scanned`, `matched`, `evaluationErrors`, `truncated`, `byNamespace` and up to five `examples` containing matching events and their keys. The empty namespace key groups cluster-level events and flows between namespaces. The scan starts with the newest events. `truncated` means there were additional events after the scan limit, so the counts describe the scanned subset. `evaluationErrors` counts events whose conditions could not be evaluated. Preview works with automatic detection disabled and creates no rules, alerts or notifications.
+
+The defaults are a 24-hour window, at most 5,000 evaluated events and a five-second request budget. Set `CARGOWATCH_DETECTION_PREVIEW_MAX_WINDOW`, `CARGOWATCH_DETECTION_PREVIEW_MAX_EVENTS` and `CARGOWATCH_DETECTION_PREVIEW_TIMEOUT` to adjust these limits. A request that exceeds the timeout returns HTTP 503.

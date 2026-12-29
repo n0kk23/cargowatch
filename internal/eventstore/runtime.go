@@ -51,7 +51,10 @@ func (db *ClickHouse) ListRuntime(ctx context.Context, query process.Query) ([]p
 		return nil, errors.New("invalid ClickHouse query limit")
 	}
 
+	from, through := eventTimeBounds(query.From, query.Through)
 	params := queries.ListRuntimeEventsParams{
+		FromUs:          from,
+		ThroughUs:       through,
 		FilterCluster:   query.ClusterID,
 		FilterNamespace: query.Namespace,
 		FilterPod:       query.Pod,

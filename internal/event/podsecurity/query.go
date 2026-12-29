@@ -1,6 +1,9 @@
 package podsecurity
 
-import "uuid"
+import (
+	"time"
+	"uuid"
+)
 
 type Key struct {
 	ObservedAtMicros int64     `json:"observedAtMicros"`
@@ -15,6 +18,8 @@ type Query struct {
 	ClusterID uuid.UUID
 	Namespace string
 	PodUID    string
+	From      *time.Time
+	Through   *time.Time
 	After     *Key
 	Limit     int
 }

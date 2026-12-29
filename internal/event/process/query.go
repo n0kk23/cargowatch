@@ -1,5 +1,7 @@
 package process
 
+import "time"
+
 type Key struct {
 	OccurredUS int64  `json:"occurredAtMicros"`
 	ClusterID  string `json:"clusterId"`
@@ -25,6 +27,8 @@ type Query struct {
 	Container string
 	Type      Type
 	ExecID    string
+	From      *time.Time
+	Through   *time.Time
 	After     *Key
 	Limit     int
 }

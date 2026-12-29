@@ -28,7 +28,10 @@ func (db *ClickHouse) InsertPodSecurity(ctx context.Context, event podsecurity.E
 }
 
 func (db *ClickHouse) ListPodSecurity(ctx context.Context, query podsecurity.Query) ([]podsecurity.Event, error) {
+	from, through := eventTimeBounds(query.From, query.Through)
 	params := queries.ListPodSecurityEventsParams{
+		FromUs:       from,
+		ThroughUs:    through,
 		ArgCluster:   query.ClusterID.String(),
 		ArgNamespace: query.Namespace,
 		ArgPodUid:    query.PodUID,

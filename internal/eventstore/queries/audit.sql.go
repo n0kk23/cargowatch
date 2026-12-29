@@ -74,6 +74,7 @@ const listEvents = `-- name: ListEvents :many
 SELECT payload
 FROM cargowatch_cluster_audit_events FINAL
 WHERE cluster_id = {filter_cluster:String}
+  AND requested_us BETWEEN {from_us:Int64} AND {through_us:Int64}
   AND ({filter_actor:String} = '' OR actor = {filter_actor:String})
   AND ({filter_namespace:String} = '' OR namespace = {filter_namespace:String})
   AND ({filter_outcome:String} = '' OR outcome = {filter_outcome:String})
@@ -93,6 +94,8 @@ LIMIT {page_limit:UInt64};
 
 type ListEventsParams struct {
 	FilterCluster   string
+	FromUs          int64
+	ThroughUs       int64
 	FilterActor     string
 	FilterNamespace string
 	FilterOutcome   string
@@ -108,6 +111,8 @@ type ListEventsParams struct {
 func (q *Queries) ListEvents(ctx context.Context, arg ListEventsParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, listEvents,
 		sql.Named("filter_cluster", arg.FilterCluster),
+		sql.Named("from_us", arg.FromUs),
+		sql.Named("through_us", arg.ThroughUs),
 		sql.Named("filter_actor", arg.FilterActor),
 		sql.Named("filter_namespace", arg.FilterNamespace),
 		sql.Named("filter_outcome", arg.FilterOutcome),

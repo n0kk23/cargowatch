@@ -72,3 +72,10 @@ func (e *Engine) matchAudit(record audit.Event, settings map[string]bool) ([]Mat
 
 	return evaluate(e.auditRules, input, record.CursorKey(), settings)
 }
+
+func auditNamespace(record audit.Event) string {
+	if record.Target == nil {
+		return ""
+	}
+	return record.Target.Namespace
+}

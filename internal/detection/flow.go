@@ -58,3 +58,11 @@ func (e *Engine) MatchFlow(record flow.Event) ([]Match[flow.Key], error) {
 
 	return evaluate(e.flowRules, input, record.CursorKey(), nil)
 }
+
+// A flow belongs to a namespace only when both endpoints are in it.
+func flowNamespace(record flow.Event) string {
+	if record.Source.Namespace != record.Destination.Namespace {
+		return ""
+	}
+	return record.Source.Namespace
+}

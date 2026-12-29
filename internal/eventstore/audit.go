@@ -55,7 +55,10 @@ func (db *ClickHouse) ListAudit(ctx context.Context, query audit.Query) ([]audit
 		return nil, errors.New("invalid ClickHouse query limit")
 	}
 
+	from, through := eventTimeBounds(query.From, query.Through)
 	params := queries.ListEventsParams{
+		FromUs:          from,
+		ThroughUs:       through,
 		FilterCluster:   query.ClusterID,
 		FilterActor:     query.Actor,
 		FilterNamespace: query.Namespace,

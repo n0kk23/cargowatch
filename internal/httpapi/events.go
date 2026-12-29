@@ -96,6 +96,13 @@ func registerAlertSettings(router chi.Router, config Config) {
 }
 
 func registerCustomDetectionRules(router chi.Router, config Config) {
+	if config.DetectionPreview != nil {
+		router.With(
+			requireEventScope(config.Accounts != nil, account.ReadEvents, account.ManageDetectionRules),
+			http.NewCrossOriginProtection().Handler,
+		).Post("/custom-detection-rules/preview", alerthandler.PreviewDetectionRule(config.DetectionPreview, config.DetectionPreviewMaxWindow))
+	}
+
 	if config.CustomDetectionRules == nil {
 		return
 	}

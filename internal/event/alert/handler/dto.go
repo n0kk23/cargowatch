@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"time"
 	"uuid"
 
@@ -53,4 +54,26 @@ type customDetectionRuleResponse struct {
 	Source    detection.Source `json:"source"`
 	Condition string           `json:"condition"`
 	Enabled   bool             `json:"enabled"`
+}
+
+type detectionPreviewRequest struct {
+	Source    detection.Source `json:"source"`
+	Condition string           `json:"condition"`
+	From      time.Time        `json:"from"`
+	Through   time.Time        `json:"through"`
+}
+
+type detectionPreviewResponse struct {
+	Scanned          int                       `json:"scanned"`
+	Matched          int                       `json:"matched"`
+	EvaluationErrors int                       `json:"evaluationErrors"`
+	Truncated        bool                      `json:"truncated"`
+	ByNamespace      map[string]int            `json:"byNamespace"`
+	Examples         []detectionPreviewExample `json:"examples"`
+}
+
+type detectionPreviewExample struct {
+	Namespace string          `json:"namespace"`
+	EventKey  json.RawMessage `json:"eventKey"`
+	Event     json.RawMessage `json:"event"`
 }

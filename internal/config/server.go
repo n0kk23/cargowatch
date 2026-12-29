@@ -46,6 +46,10 @@ type Server struct {
 	IngestProgressTimeout time.Duration
 	ReportStaleIntervals  int32
 	PodSecurityDBTimeout  time.Duration
+
+	DetectionPreviewMaxWindow time.Duration
+	DetectionPreviewTimeout   time.Duration
+	DetectionPreviewMaxEvents int
 }
 
 type HTTP struct {
@@ -98,6 +102,10 @@ type serverEnv struct {
 	IngestProgressTimeout positiveDuration `env:"CARGOWATCH_INGEST_PROGRESS_TIMEOUT" envDefault:"1s"`
 	ReportStaleIntervals  *int32           `env:"CARGOWATCH_AGENT_REPORT_STALE_INTERVALS"`
 	PodSecurityDBTimeout  positiveDuration `env:"CARGOWATCH_POD_SECURITY_DB_TIMEOUT" envDefault:"5s"`
+
+	DetectionPreviewMaxWindow positiveDuration `env:"CARGOWATCH_DETECTION_PREVIEW_MAX_WINDOW" envDefault:"24h"`
+	DetectionPreviewTimeout   positiveDuration `env:"CARGOWATCH_DETECTION_PREVIEW_TIMEOUT" envDefault:"5s"`
+	DetectionPreviewMaxEvents int              `env:"CARGOWATCH_DETECTION_PREVIEW_MAX_EVENTS" envDefault:"5000"`
 }
 
 type grpcEnv struct {
@@ -178,6 +186,10 @@ func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 		return Server{}, errors.New("CARGOWATCH_EXEC_SEQUENCE_QUERY_SIZE must be positive")
 	}
 
+	if settings.DetectionPreviewMaxEvents < 1 {
+		return Server{}, errors.New("CARGOWATCH_DETECTION_PREVIEW_MAX_EVENTS must be positive")
+	}
+
 	alertmanager, err := settings.Alertmanager.config()
 	if err != nil {
 		return Server{}, err
@@ -233,5 +245,9 @@ func (settings serverEnv) config(brokerType BrokerType) (Server, error) {
 		IngestProgressTimeout: time.Duration(settings.IngestProgressTimeout),
 		ReportStaleIntervals:  staleIntervals,
 		PodSecurityDBTimeout:  time.Duration(settings.PodSecurityDBTimeout),
+
+		DetectionPreviewMaxWindow: time.Duration(settings.DetectionPreviewMaxWindow),
+		DetectionPreviewTimeout:   time.Duration(settings.DetectionPreviewTimeout),
+		DetectionPreviewMaxEvents: settings.DetectionPreviewMaxEvents,
 	}, nil
 }

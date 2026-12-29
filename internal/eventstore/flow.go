@@ -6,7 +6,6 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
-	"math"
 
 	"cargowatch/internal/event/flow"
 	"cargowatch/internal/eventstore/queries"
@@ -41,22 +40,17 @@ func (db *ClickHouse) ListFlows(ctx context.Context, query flow.Query) ([]flow.E
 		return nil, errors.New("invalid ClickHouse query limit")
 	}
 
+	from, through := eventTimeBounds(query.From, query.Through)
 	params := queries.ListNetworkFlowsParams{
+		FromUs:          from,
+		ThroughUs:       through,
 		ClusterID:       query.ClusterID,
 		FilterVerdict:   string(query.Verdict),
 		FilterProtocol:  string(query.Protocol),
 		FilterNamespace: query.Namespace,
 		WithinNamespace: query.WithinNamespace,
 		FilterPod:       query.Pod,
-		FromUs:          math.MinInt64,
-		ThroughUs:       math.MaxInt64,
 		PageLimit:       uint64(query.Limit),
-	}
-	if query.From != nil {
-		params.FromUs = query.From.UnixMicro()
-	}
-	if query.Through != nil {
-		params.ThroughUs = query.Through.UnixMicro()
 	}
 	if key := query.After; key != nil {
 		params.HasCursor = 1

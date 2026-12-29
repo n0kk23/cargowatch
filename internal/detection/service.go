@@ -83,12 +83,8 @@ func (s *Service) DetectAudit(ctx context.Context, clusterID uuid.UUID, records 
 	cluster := clusterID.String()
 	err = collect(ctx, s, KubernetesAudit, cluster, records, func(cluster string, record audit.Event) (int64, string, []Match[audit.Key], error) {
 		record.ClusterID = cluster
-		var namespace string
-		if record.Target != nil {
-			namespace = record.Target.Namespace
-		}
 		matches, err := engine.matchAudit(record, settings)
-		return record.CursorKey().RequestedUS, namespace, matches, err
+		return record.CursorKey().RequestedUS, auditNamespace(record), matches, err
 	})
 	if err != nil && !errors.Is(err, event.ErrDetectionEvaluation) {
 		return err
@@ -140,12 +136,8 @@ func (s *Service) DetectFlow(ctx context.Context, clusterID uuid.UUID, records [
 	}
 	return collect(ctx, s, Hubble, clusterID.String(), records, func(cluster string, observation flow.Observation) (int64, string, []Match[flow.Key], error) {
 		record := flow.Event{ClusterID: cluster, Observation: observation}
-		var namespace string
-		if record.Source.Namespace == record.Destination.Namespace {
-			namespace = record.Source.Namespace
-		}
 		matches, err := engine.MatchFlow(record)
-		return record.CursorKey().ObservedUS, namespace, matches, err
+		return record.CursorKey().ObservedUS, flowNamespace(record), matches, err
 	})
 }
 

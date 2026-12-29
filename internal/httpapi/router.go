@@ -63,6 +63,9 @@ type Config struct {
 	AgentRegistryTimeout time.Duration
 	ReportStaleIntervals int32
 	IsClusterEnabled     func(context.Context, uuid.UUID) (bool, error)
+
+	DetectionPreview          alerthandler.DetectionPreview
+	DetectionPreviewMaxWindow time.Duration
 }
 
 func New(config Config) http.Handler {

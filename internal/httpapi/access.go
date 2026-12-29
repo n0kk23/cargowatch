@@ -11,7 +11,7 @@ import (
 	"cargowatch/internal/httpx"
 )
 
-func requireEventScope(authorize bool, permission account.Permission) func(http.Handler) http.Handler {
+func requireEventScope(authorize bool, permissions ...account.Permission) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			params, err := url.ParseQuery(r.URL.RawQuery)
@@ -41,7 +41,10 @@ func requireEventScope(authorize bool, permission account.Permission) func(http.
 			scope.Namespace = namespace
 			if authorize {
 				user := account.CurrentUser(r.Context())
-				if !user.Can(permission, account.Scope{ClusterID: id}) {
+				for _, permission := range permissions {
+					if user.Can(permission, account.Scope{ClusterID: id}) {
+						continue
+					}
 					if !user.Can(permission, account.Scope{ClusterID: id, Namespace: namespace}) {
 						httpx.WriteError(w, http.StatusForbidden, "cluster access denied")
 						return

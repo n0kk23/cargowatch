@@ -1,6 +1,8 @@
 package audit
 
 import (
+	"time"
+
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
 )
 
@@ -26,6 +28,8 @@ type Query struct {
 	Namespace string
 	Outcome   Outcome
 	Verb      string
+	From      *time.Time
+	Through   *time.Time
 	After     *Key
 	Limit     int
 }

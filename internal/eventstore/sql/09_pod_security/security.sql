@@ -2,6 +2,7 @@
 SELECT payload
 FROM cargowatch_pod_security_events FINAL
 WHERE cluster_id = {arg_cluster:String}
+  AND observed_us BETWEEN {from_us:Int64} AND {through_us:Int64}
   AND ({arg_namespace:String} = '' OR namespace = {arg_namespace:String})
   AND ({arg_pod_uid:String} = '' OR pod_uid = {arg_pod_uid:String})
   AND ({has_cursor:UInt8} = 0

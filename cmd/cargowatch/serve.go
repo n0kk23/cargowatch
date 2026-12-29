@@ -148,6 +148,8 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	}
 	api.AlertSettings = alertservice.NewSettings(db, customRules, channels, settings.EventStoreTimeouts)
 	api.CustomDetectionRules = customRules
+	api.DetectionPreview = detection.NewPreview(db, settings.DetectionPreviewTimeout, settings.DetectionPreviewMaxEvents)
+	api.DetectionPreviewMaxWindow = settings.DetectionPreviewMaxWindow
 
 	if settings.OIDC != nil {
 		provider, secure, err := oidc.New(ctx, *settings.OIDC, accounthandler.CallbackPath)
