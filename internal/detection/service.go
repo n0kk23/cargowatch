@@ -170,7 +170,7 @@ func (s *Service) engineFor(ctx context.Context, clusterID uuid.UUID) (*Engine, 
 	return s.engines.EngineFor(ctx, clusterID)
 }
 
-func collect[E audit.Event | process.Event | flow.Observation | podsecurity.Event, K audit.Key | process.Key | flow.Key | podsecurity.Key](
+func collect[E audit.Event | process.Event | flow.Observation | podsecurity.Event, K eventKey](
 	ctx context.Context,
 	s *Service,
 	source Source,

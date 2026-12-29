@@ -24,7 +24,11 @@ type Rule struct {
 	Condition string `yaml:"condition"`
 }
 
-type Match[K audit.Key | process.Key | flow.Key | podsecurity.Key] struct {
+type eventKey interface {
+	audit.Key | process.Key | flow.Key | podsecurity.Key
+}
+
+type Match[K eventKey] struct {
 	RuleID   string
 	EventKey K
 }

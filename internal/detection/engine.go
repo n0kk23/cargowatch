@@ -7,11 +7,6 @@ import (
 
 	"github.com/google/cel-go/cel"
 	"github.com/google/cel-go/common/types"
-
-	"cargowatch/internal/event/audit"
-	"cargowatch/internal/event/flow"
-	"cargowatch/internal/event/podsecurity"
-	"cargowatch/internal/event/process"
 )
 
 // ruleCostLimit bounds a single evaluation in CEL runtime cost units.
@@ -102,7 +97,7 @@ func Compile(rules []Rule) (*Engine, error) {
 	return engine, nil
 }
 
-func evaluate[K audit.Key | process.Key | flow.Key | podsecurity.Key](rules []compiledRule, input cel.Activation, key K, settings map[string]bool) ([]Match[K], error) {
+func evaluate[K eventKey](rules []compiledRule, input cel.Activation, key K, settings map[string]bool) ([]Match[K], error) {
 	var matches []Match[K]
 	var failures []error
 	for _, rule := range rules {
