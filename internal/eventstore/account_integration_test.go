@@ -51,7 +51,7 @@ func checkRevocations(t *testing.T, ctx context.Context, db *eventstore.ClickHou
 		UserID:    "00000000-0000-0000-0000-000000000301",
 		Issuer:    issuer,
 		Groups:    []string{group},
-		ExpiresUs: time.Date(2099, time.January, 1, 0, 0, 0, 0, time.UTC).UnixMicro(),
+		ExpiresAt: time.Date(2099, time.January, 1, 0, 0, 0, 0, time.UTC).UnixMicro(),
 	}
 	binding := account.RoleBinding{Group: group, Grant: account.Grant{Role: account.ClusterReader, ClusterID: &clusterID}}
 	q := queries.New(conn)

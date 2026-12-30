@@ -42,7 +42,7 @@ func (s *AccountStore) StartSession(ctx context.Context, identity account.Identi
 		EmailVerified: identity.EmailVerified,
 		Name:          identity.Name,
 		Groups:        identity.Groups,
-		ExpiresUs:     time.Now().Add(lifetime).UnixMicro(),
+		ExpiresAt:     time.Now().Add(lifetime).UnixMicro(),
 	})
 }
 

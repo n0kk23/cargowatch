@@ -1,17 +1,17 @@
 -- name: StartUserSession :exec
-INSERT INTO user_sessions (token_hash, user_id, issuer, email, email_verified, name, groups, expires_us, revoked)
+INSERT INTO user_sessions (token_hash, user_id, issuer, email, email_verified, name, groups, expires_at, revoked)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, false);
 
 -- name: FindUserSession :one
 SELECT user_id, issuer, email, email_verified, name, groups
 FROM user_sessions FINAL
-WHERE token_hash = sqlc.arg(token_hash) AND NOT revoked AND expires_us > toUnixTimestamp64Micro(now64(6));
+WHERE token_hash = sqlc.arg(token_hash) AND NOT revoked AND expires_at > toUnixTimestamp64Micro(now64(6));
 
 -- name: EndUserSession :exec
-INSERT INTO user_sessions (token_hash, user_id, issuer, email, email_verified, name, groups, expires_us, revoked)
-SELECT token_hash, user_id, issuer, email, email_verified, name, groups, expires_us, true
+INSERT INTO user_sessions (token_hash, user_id, issuer, email, email_verified, name, groups, expires_at, revoked)
+SELECT token_hash, user_id, issuer, email, email_verified, name, groups, expires_at, true
 FROM user_sessions FINAL
-WHERE token_hash = sqlc.arg(token_hash) AND NOT revoked AND expires_us > toUnixTimestamp64Micro(now64(6));
+WHERE token_hash = sqlc.arg(token_hash) AND NOT revoked AND expires_at > toUnixTimestamp64Micro(now64(6));
 
 -- name: ListRoleBindings :many
 SELECT group_name, role, cluster_id, namespace

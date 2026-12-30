@@ -621,7 +621,7 @@ func checkKafkaBatchReceipts(t *testing.T, ctx context.Context, db, peer *events
 	if err := q.WriteKafkaReceipt(ctx, queries.WriteKafkaReceiptParams{
 		ClusterID: clusterID.String(),
 		BatchID:   expiredID.String(),
-		ExpiresUs: time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC).UnixMicro(),
+		ExpiresAt: time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC).UnixMicro(),
 	}); err != nil {
 		t.Fatal(err)
 	}

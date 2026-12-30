@@ -71,7 +71,7 @@ func (s *KafkaBatchStore) once(ctx context.Context, batch service.AcceptedBatch,
 		ClusterID: key.ClusterID,
 		BatchID:   key.BatchID,
 		Processed: key.Processed,
-		ExpiresUs: time.Now().Add(s.window).UnixMicro(),
+		ExpiresAt: time.Now().Add(s.window).UnixMicro(),
 	}); err != nil {
 		return false, fmt.Errorf("confirm Kafka receipt: %w", secret.RedactError(err))
 	}

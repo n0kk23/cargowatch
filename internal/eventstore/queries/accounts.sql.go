@@ -22,10 +22,10 @@ func (q *Queries) CheckAccounts(ctx context.Context) error {
 }
 
 const endUserSession = `-- name: EndUserSession :exec
-INSERT INTO user_sessions (token_hash, user_id, issuer, email, email_verified, name, groups, expires_us, revoked)
-SELECT token_hash, user_id, issuer, email, email_verified, name, groups, expires_us, true
+INSERT INTO user_sessions (token_hash, user_id, issuer, email, email_verified, name, groups, expires_at, revoked)
+SELECT token_hash, user_id, issuer, email, email_verified, name, groups, expires_at, true
 FROM user_sessions FINAL
-WHERE token_hash = ? AND NOT revoked AND expires_us > toUnixTimestamp64Micro(now64(6));
+WHERE token_hash = ? AND NOT revoked AND expires_at > toUnixTimestamp64Micro(now64(6));
 `
 
 type EndUserSessionParams struct {
@@ -40,7 +40,7 @@ func (q *Queries) EndUserSession(ctx context.Context, arg EndUserSessionParams) 
 const findUserSession = `-- name: FindUserSession :one
 SELECT user_id, issuer, email, email_verified, name, groups
 FROM user_sessions FINAL
-WHERE token_hash = ? AND NOT revoked AND expires_us > toUnixTimestamp64Micro(now64(6));
+WHERE token_hash = ? AND NOT revoked AND expires_at > toUnixTimestamp64Micro(now64(6));
 `
 
 type FindUserSessionParams struct {
@@ -176,7 +176,7 @@ func (q *Queries) ReplaceRolePermissions(ctx context.Context, arg ReplaceRolePer
 }
 
 const startUserSession = `-- name: StartUserSession :exec
-INSERT INTO user_sessions (token_hash, user_id, issuer, email, email_verified, name, groups, expires_us, revoked)
+INSERT INTO user_sessions (token_hash, user_id, issuer, email, email_verified, name, groups, expires_at, revoked)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, false);
 `
 
@@ -188,7 +188,7 @@ type StartUserSessionParams struct {
 	EmailVerified bool
 	Name          string
 	Groups        []string
-	ExpiresUs     int64
+	ExpiresAt     int64
 }
 
 func (q *Queries) StartUserSession(ctx context.Context, arg StartUserSessionParams) error {
@@ -200,7 +200,7 @@ func (q *Queries) StartUserSession(ctx context.Context, arg StartUserSessionPara
 		arg.EmailVerified,
 		arg.Name,
 		arg.Groups,
-		arg.ExpiresUs,
+		arg.ExpiresAt,
 	)
 	return err
 }

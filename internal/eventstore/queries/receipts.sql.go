@@ -10,7 +10,7 @@ import (
 )
 
 const checkKafkaReceipts = `-- name: CheckKafkaReceipts :exec
-SELECT cluster_id, batch_id, processed, expires_us FROM kafka_batch_receipts LIMIT 0;
+SELECT cluster_id, batch_id, processed, expires_at FROM kafka_receipts LIMIT 0;
 `
 
 func (q *Queries) CheckKafkaReceipts(ctx context.Context) error {
@@ -19,10 +19,10 @@ func (q *Queries) CheckKafkaReceipts(ctx context.Context) error {
 }
 
 const findKafkaReceipt = `-- name: FindKafkaReceipt :one
-SELECT expires_us
-FROM kafka_batch_receipts FINAL
+SELECT expires_at
+FROM kafka_receipts FINAL
 WHERE cluster_id = ? AND batch_id = ?
-  AND processed = ? AND expires_us > toUnixTimestamp64Micro(now64(6));
+  AND processed = ? AND expires_at > toUnixTimestamp64Micro(now64(6));
 `
 
 type FindKafkaReceiptParams struct {
@@ -33,20 +33,20 @@ type FindKafkaReceiptParams struct {
 
 func (q *Queries) FindKafkaReceipt(ctx context.Context, arg FindKafkaReceiptParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, findKafkaReceipt, arg.ClusterID, arg.BatchID, arg.Processed)
-	var expires_us int64
-	err := row.Scan(&expires_us)
-	return expires_us, err
+	var expires_at int64
+	err := row.Scan(&expires_at)
+	return expires_at, err
 }
 
 const writeKafkaReceipt = `-- name: WriteKafkaReceipt :exec
-INSERT INTO kafka_batch_receipts (cluster_id, batch_id, processed, expires_us) VALUES (?, ?, ?, ?);
+INSERT INTO kafka_receipts (cluster_id, batch_id, processed, expires_at) VALUES (?, ?, ?, ?);
 `
 
 type WriteKafkaReceiptParams struct {
 	ClusterID string
 	BatchID   string
 	Processed bool
-	ExpiresUs int64
+	ExpiresAt int64
 }
 
 func (q *Queries) WriteKafkaReceipt(ctx context.Context, arg WriteKafkaReceiptParams) error {
@@ -54,7 +54,7 @@ func (q *Queries) WriteKafkaReceipt(ctx context.Context, arg WriteKafkaReceiptPa
 		arg.ClusterID,
 		arg.BatchID,
 		arg.Processed,
-		arg.ExpiresUs,
+		arg.ExpiresAt,
 	)
 	return err
 }
