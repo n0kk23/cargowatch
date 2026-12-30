@@ -20,26 +20,33 @@ docker pull ghcr.io/n0kk23/cargowatch:0.1.0-debian
 
 ## Environment variables
 
-| Variable | Purpose and default |
-| --- | --- |
-| `CARGOWATCH_CLICKHOUSE_DSN` | Required by the backend and migrator. ClickHouse connection DSN. |
-| `CARGOWATCH_BROKER_TYPE` | Required. `nats` or `kafka`. |
-| `CARGOWATCH_BROKER_URL` | Required. NATS URL or comma-separated Kafka bootstrap addresses. |
-| `CARGOWATCH_BROKER_NAMESPACE` | Optional resource namespace. Set a distinct value per installation on a shared broker. |
-| `CARGOWATCH_BROKER_CREDENTIALS` | Optional path to a NATS credentials file. |
-| `CARGOWATCH_KAFKA_TLS_ENABLED`, `CARGOWATCH_KAFKA_TLS_CA_FILE` | Enable Kafka TLS and optionally supply a CA bundle. |
-| `CARGOWATCH_KAFKA_SASL_MECHANISM`, `CARGOWATCH_KAFKA_SASL_USERNAME`, `CARGOWATCH_KAFKA_SASL_PASSWORD` | Optional Kafka SASL settings. Require TLS. |
-| `CARGOWATCH_GRPC_ADDR` | Required. gRPC listen address, for example `0.0.0.0:9090` in a container. |
-| `CARGOWATCH_TLS_DIR` | Directory containing the mTLS PEM files. Defaults to `/etc/cargowatch/tls`. |
-| `CARGOWATCH_AUTH_ENABLED` | User API authentication. Defaults to `true`. |
-| `CARGOWATCH_PUBLIC_URL`, `CARGOWATCH_OIDC_ISSUER`, `CARGOWATCH_OIDC_CLIENT_ID` | Required with authentication enabled. Public site origin, OIDC issuer URL and client ID. |
-| `CARGOWATCH_OIDC_CLIENT_SECRET` | Secret for a confidential OIDC client. |
-| `CARGOWATCH_OIDC_ADMIN_GROUP` | Exact OIDC group name for initial administrator access. |
-| `CARGOWATCH_OIDC_GROUPS_CLAIM`, `CARGOWATCH_OIDC_GROUPS_SCOPE` | Groups claim defaults to `cargowatch_groups`. The extra scope is optional. |
-| `CARGOWATCH_METRICS_ENABLED` | Expose Prometheus metrics at `/metrics`. Defaults to `false`. |
-| `CARGOWATCH_ALERTS_ENABLED` | Initial automatic detection mode on a fresh database. Defaults to `false`. |
-| `CARGOWATCH_DETECTION_RULES_FILE` | Optional YAML file with additional CEL rules. |
-| `CARGOWATCH_ALERTMANAGER_URL`, `CARGOWATCH_ALERTMANAGER_CHANNELS` | Enable Alertmanager delivery and list available channels. |
-| `CARGOWATCH_HTTP_IMPORT_TOKEN` | Optional token for manual HTTP event import. At least 32 bytes. |
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `CARGOWATCH_CLICKHOUSE_DSN` | Empty | ClickHouse connection DSN. Required by the backend and migrator. |
+| `CARGOWATCH_BROKER_TYPE` | Empty | Broker type. Required, either `nats` or `kafka`. |
+| `CARGOWATCH_BROKER_URL` | Empty | NATS URL or comma-separated Kafka bootstrap addresses. Required. |
+| `CARGOWATCH_BROKER_NAMESPACE` | Empty | Broker resource namespace. Set a distinct value per installation on a shared broker. |
+| `CARGOWATCH_BROKER_CREDENTIALS` | Empty | Path to a NATS credentials file. |
+| `CARGOWATCH_KAFKA_TLS_ENABLED` | `false` | Enable Kafka TLS. |
+| `CARGOWATCH_KAFKA_TLS_CA_FILE` | Empty | Path to a custom CA bundle for Kafka TLS. |
+| `CARGOWATCH_KAFKA_SASL_MECHANISM` | Empty | Kafka SASL mechanism. Requires TLS. |
+| `CARGOWATCH_KAFKA_SASL_USERNAME` | Empty | Username. Required when Kafka SASL is enabled. |
+| `CARGOWATCH_KAFKA_SASL_PASSWORD` | Empty | Password. Required when Kafka SASL is enabled. |
+| `CARGOWATCH_GRPC_ADDR` | Empty | gRPC listen address, for example `0.0.0.0:9090` in a container. Required. |
+| `CARGOWATCH_TLS_DIR` | `/etc/cargowatch/tls` | Directory containing the mTLS PEM files. |
+| `CARGOWATCH_AUTH_ENABLED` | `true` | Enable user API authentication. |
+| `CARGOWATCH_PUBLIC_URL` | Empty | Public site origin. Required with authentication enabled. |
+| `CARGOWATCH_OIDC_ISSUER` | Empty | OIDC issuer URL. Required with authentication enabled. |
+| `CARGOWATCH_OIDC_CLIENT_ID` | Empty | OIDC client ID. Required with authentication enabled. |
+| `CARGOWATCH_OIDC_CLIENT_SECRET` | Empty | Secret for a confidential OIDC client. |
+| `CARGOWATCH_OIDC_ADMIN_GROUP` | Empty | Exact OIDC group name for initial administrator access. |
+| `CARGOWATCH_OIDC_GROUPS_CLAIM` | `cargowatch_groups` | Claim containing the user's groups. |
+| `CARGOWATCH_OIDC_GROUPS_SCOPE` | Empty | Extra OIDC scope for group membership. |
+| `CARGOWATCH_METRICS_ENABLED` | `false` | Expose Prometheus metrics at `/metrics`. |
+| `CARGOWATCH_ALERTS_ENABLED` | `false` | Initial automatic detection mode on a fresh database. |
+| `CARGOWATCH_DETECTION_RULES_FILE` | Empty | Path to a YAML file with additional CEL rules. |
+| `CARGOWATCH_ALERTMANAGER_URL` | Empty | Base URL that enables Alertmanager delivery. |
+| `CARGOWATCH_ALERTMANAGER_CHANNELS` | Empty | Available Alertmanager delivery channels. |
+| `CARGOWATCH_HTTP_IMPORT_TOKEN` | Empty | Token for manual HTTP event import. At least 32 bytes. |
 
 Additional limits, timeouts and delivery settings are defined in [`internal/config`](internal/config).
