@@ -2,10 +2,7 @@ package main
 
 import (
 	"context"
-	"errors"
-	"flag"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"os/signal"
@@ -43,18 +40,7 @@ import (
 	"cargowatch/internal/telemetry"
 )
 
-func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
-	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
-	flags.SetOutput(diagnostics)
-	listen := flags.String("listen", "127.0.0.1:8080", "HTTP listen address")
-
-	if err := flags.Parse(args); err != nil {
-		return err
-	}
-	if flags.NArg() != 0 {
-		return errors.New("usage: cargowatch [-listen ADDRESS]")
-	}
-
+func serve(listen string, logger *zap.Logger) error {
 	settings, err := config.LoadServer()
 	if err != nil {
 		return err
@@ -210,14 +196,14 @@ func serve(args []string, diagnostics io.Writer, logger *zap.Logger) error {
 	}
 
 	server := http.Server{
-		Addr:              *listen,
+		Addr:              listen,
 		Handler:           httpapi.New(api),
 		ReadHeaderTimeout: settings.HTTP.ReadHeaderTimeout,
 		ReadTimeout:       settings.HTTP.ReadTimeout,
 		WriteTimeout:      settings.HTTP.WriteTimeout,
 		IdleTimeout:       settings.HTTP.IdleTimeout,
 	}
-	logger.Info("Starting CargoWatch HTTP server", zap.String("address", *listen))
+	logger.Info("Starting CargoWatch HTTP server", zap.String("address", listen), zap.String("version", buildVersion()))
 	group.Go(func() error { return runServer(groupCtx, &server, settings.HTTP.ShutdownTimeout) })
 	return group.Wait()
 }
