@@ -1,0 +1,23 @@
+# Load via Prometheus rule_files and scrape CargoWatch with CARGOWATCH_METRICS_ENABLED=true.
+groups:
+  - name: cargowatch-agent
+    rules:
+      - alert: CargoWatchAgentQueueGrowing
+        expr: |
+          (deriv(cargowatch_agent_collector_queue_bytes[5m]) > 0)
+          and (cargowatch_agent_collector_queue_bytes > 0)
+        for: 5m
+        annotations:
+          summary: 'CargoAgent queue keeps growing on {{ $labels.node_name }} ({{ $labels.source }})'
+      - alert: CargoWatchAgentDeliveryStalled
+        expr: |
+          (cargowatch_agent_collector_unacknowledged_seconds >= 300)
+          and (cargowatch_agent_collector_queue_batches > 0)
+        annotations:
+          summary: 'CargoAgent has pending batches without a receipt for at least five minutes on {{ $labels.node_name }} ({{ $labels.source }})'
+      - alert: CargoWatchAgentExportRecordsDiscarded
+        expr: |
+          (increase(cargowatch_agent_collector_discarded_records_total[5m]) >= 100)
+          and cargowatch_agent_collector_discarded_records_total
+        annotations:
+          summary: 'CargoAgent discarded at least 100 export records in five minutes on {{ $labels.node_name }} ({{ $labels.source }})'

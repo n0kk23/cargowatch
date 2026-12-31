@@ -118,6 +118,19 @@ func (db *ClickHouse) ListClusters(ctx context.Context) ([]cluster.Cluster, erro
 		if agentClusters[row.AgentID] != row.ClusterID {
 			continue
 		}
+		var diagnostics *ingestservice.CollectorDiagnostics
+		if row.HasDiagnostics {
+			diagnostics = &ingestservice.CollectorDiagnostics{
+				QueueBytes:   row.QueueBytes,
+				QueueBatches: row.QueueBatches,
+			}
+			if row.UnacknowledgedSeconds.Valid {
+				diagnostics.UnacknowledgedSeconds = &row.UnacknowledgedSeconds.Int64
+			}
+			if row.DiscardedRecords.Valid {
+				diagnostics.DiscardedRecords = &row.DiscardedRecords.Int64
+			}
+		}
 		record.AgentSources = append(record.AgentSources, cluster.AgentSource{
 			AgentID:               agentID,
 			NodeName:              row.NodeName,
@@ -125,6 +138,7 @@ func (db *ClickHouse) ListClusters(ctx context.Context) ([]cluster.Cluster, erro
 			AgentVersion:          row.AgentVersion,
 			ReportedAt:            time.UnixMicro(row.ReportedUs).UTC(),
 			ReportIntervalSeconds: row.ReportIntervalSeconds,
+			Diagnostics:           diagnostics,
 		})
 	}
 

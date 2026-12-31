@@ -50,6 +50,21 @@ func (s *streamServer) Ready(ctx context.Context, request *ingestv1.ReadyRequest
 		return nil, status.Error(codes.InvalidArgument, "report interval must be positive")
 	}
 
+	var diagnostics *service.CollectorDiagnostics
+	if snapshot := request.GetDiagnostics(); snapshot != nil {
+		if snapshot.QueueBytes < 0 || snapshot.QueueBatches < 0 ||
+			snapshot.GetUnacknowledgedSeconds() < 0 || snapshot.GetDiscardedRecords() < 0 ||
+			(snapshot.QueueBatches == 0 && snapshot.UnacknowledgedSeconds != nil) {
+			return nil, status.Error(codes.InvalidArgument, "invalid collector diagnostics")
+		}
+		diagnostics = &service.CollectorDiagnostics{
+			QueueBytes:            snapshot.QueueBytes,
+			QueueBatches:          snapshot.QueueBatches,
+			UnacknowledgedSeconds: snapshot.UnacknowledgedSeconds,
+			DiscardedRecords:      snapshot.DiscardedRecords,
+		}
+	}
+
 	ctx, cancel := context.WithTimeout(ctx, s.readyTimeout)
 	defer cancel()
 	recorded, err := s.recorder.RecordAgentReady(ctx, agentID, service.ReadyReport{
@@ -57,6 +72,7 @@ func (s *streamServer) Ready(ctx context.Context, request *ingestv1.ReadyRequest
 		Source:                source,
 		AgentVersion:          version,
 		ReportIntervalSeconds: interval,
+		Diagnostics:           diagnostics,
 	})
 	if err != nil {
 		s.logger.Warn("Agent readiness write failed", zap.Stringer("agentId", agentID), zap.Error(secret.RedactError(err)))

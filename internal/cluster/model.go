@@ -57,6 +57,7 @@ type AgentSource struct {
 	AgentVersion          string
 	ReportedAt            time.Time
 	ReportIntervalSeconds int32
+	Diagnostics           *ingestservice.CollectorDiagnostics
 }
 
 func (s AgentSource) ReportStale(now time.Time, intervals int32) bool {

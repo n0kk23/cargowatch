@@ -92,7 +92,8 @@ type ReadyRequest struct {
 	NodeName     string                 `protobuf:"bytes,2,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
 	Source       Source                 `protobuf:"varint,3,opt,name=source,proto3,enum=cargowatch.ingest.v1.Source" json:"source,omitempty"`
 	// The collector's configured interval between successful reports, in seconds.
-	ReportIntervalSeconds int32 `protobuf:"varint,4,opt,name=report_interval_seconds,json=reportIntervalSeconds,proto3" json:"report_interval_seconds,omitempty"`
+	ReportIntervalSeconds int32                 `protobuf:"varint,4,opt,name=report_interval_seconds,json=reportIntervalSeconds,proto3" json:"report_interval_seconds,omitempty"`
+	Diagnostics           *CollectorDiagnostics `protobuf:"bytes,5,opt,name=diagnostics,proto3" json:"diagnostics,omitempty"`
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -155,6 +156,85 @@ func (x *ReadyRequest) GetReportIntervalSeconds() int32 {
 	return 0
 }
 
+func (x *ReadyRequest) GetDiagnostics() *CollectorDiagnostics {
+	if x != nil {
+		return x.Diagnostics
+	}
+	return nil
+}
+
+type CollectorDiagnostics struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	QueueBytes   int64                  `protobuf:"varint,1,opt,name=queue_bytes,json=queueBytes,proto3" json:"queue_bytes,omitempty"`
+	QueueBatches int64                  `protobuf:"varint,2,opt,name=queue_batches,json=queueBatches,proto3" json:"queue_batches,omitempty"`
+	// Seconds since the later of the oldest pending batch and the last receipt.
+	// Absent for an empty queue or when the age is unavailable.
+	UnacknowledgedSeconds *int64 `protobuf:"varint,3,opt,name=unacknowledged_seconds,json=unacknowledgedSeconds,proto3,oneof" json:"unacknowledged_seconds,omitempty"`
+	// Cumulative for this process, excluding events filtered by design.
+	// Present for collectors that read an event export.
+	DiscardedRecords *int64 `protobuf:"varint,4,opt,name=discarded_records,json=discardedRecords,proto3,oneof" json:"discarded_records,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *CollectorDiagnostics) Reset() {
+	*x = CollectorDiagnostics{}
+	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CollectorDiagnostics) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CollectorDiagnostics) ProtoMessage() {}
+
+func (x *CollectorDiagnostics) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CollectorDiagnostics.ProtoReflect.Descriptor instead.
+func (*CollectorDiagnostics) Descriptor() ([]byte, []int) {
+	return file_internal_ingest_v1_ingest_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *CollectorDiagnostics) GetQueueBytes() int64 {
+	if x != nil {
+		return x.QueueBytes
+	}
+	return 0
+}
+
+func (x *CollectorDiagnostics) GetQueueBatches() int64 {
+	if x != nil {
+		return x.QueueBatches
+	}
+	return 0
+}
+
+func (x *CollectorDiagnostics) GetUnacknowledgedSeconds() int64 {
+	if x != nil && x.UnacknowledgedSeconds != nil {
+		return *x.UnacknowledgedSeconds
+	}
+	return 0
+}
+
+func (x *CollectorDiagnostics) GetDiscardedRecords() int64 {
+	if x != nil && x.DiscardedRecords != nil {
+		return *x.DiscardedRecords
+	}
+	return 0
+}
+
 type Batch struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Canonical UUID, unique within the cluster for the lifetime of the batch.
@@ -168,7 +248,7 @@ type Batch struct {
 
 func (x *Batch) Reset() {
 	*x = Batch{}
-	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[1]
+	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -180,7 +260,7 @@ func (x *Batch) String() string {
 func (*Batch) ProtoMessage() {}
 
 func (x *Batch) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[1]
+	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -193,7 +273,7 @@ func (x *Batch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Batch.ProtoReflect.Descriptor instead.
 func (*Batch) Descriptor() ([]byte, []int) {
-	return file_internal_ingest_v1_ingest_proto_rawDescGZIP(), []int{1}
+	return file_internal_ingest_v1_ingest_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *Batch) GetId() string {
@@ -228,7 +308,7 @@ type Receipt struct {
 
 func (x *Receipt) Reset() {
 	*x = Receipt{}
-	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[2]
+	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -240,7 +320,7 @@ func (x *Receipt) String() string {
 func (*Receipt) ProtoMessage() {}
 
 func (x *Receipt) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[2]
+	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -253,7 +333,7 @@ func (x *Receipt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Receipt.ProtoReflect.Descriptor instead.
 func (*Receipt) Descriptor() ([]byte, []int) {
-	return file_internal_ingest_v1_ingest_proto_rawDescGZIP(), []int{2}
+	return file_internal_ingest_v1_ingest_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Receipt) GetId() string {
@@ -282,7 +362,7 @@ type BatchRejection struct {
 
 func (x *BatchRejection) Reset() {
 	*x = BatchRejection{}
-	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[3]
+	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -294,7 +374,7 @@ func (x *BatchRejection) String() string {
 func (*BatchRejection) ProtoMessage() {}
 
 func (x *BatchRejection) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[3]
+	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -307,7 +387,7 @@ func (x *BatchRejection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BatchRejection.ProtoReflect.Descriptor instead.
 func (*BatchRejection) Descriptor() ([]byte, []int) {
-	return file_internal_ingest_v1_ingest_proto_rawDescGZIP(), []int{3}
+	return file_internal_ingest_v1_ingest_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *BatchRejection) GetId() string {
@@ -329,7 +409,7 @@ type AcceptedBatch struct {
 
 func (x *AcceptedBatch) Reset() {
 	*x = AcceptedBatch{}
-	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[4]
+	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -341,7 +421,7 @@ func (x *AcceptedBatch) String() string {
 func (*AcceptedBatch) ProtoMessage() {}
 
 func (x *AcceptedBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[4]
+	mi := &file_internal_ingest_v1_ingest_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -354,7 +434,7 @@ func (x *AcceptedBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptedBatch.ProtoReflect.Descriptor instead.
 func (*AcceptedBatch) Descriptor() ([]byte, []int) {
-	return file_internal_ingest_v1_ingest_proto_rawDescGZIP(), []int{4}
+	return file_internal_ingest_v1_ingest_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *AcceptedBatch) GetClusterId() string {
@@ -375,12 +455,21 @@ var File_internal_ingest_v1_ingest_proto protoreflect.FileDescriptor
 
 const file_internal_ingest_v1_ingest_proto_rawDesc = "" +
 	"\n" +
-	"\x1finternal/ingest/v1/ingest.proto\x12\x14cargowatch.ingest.v1\x1a\x1bgoogle/protobuf/empty.proto\"\xbe\x01\n" +
+	"\x1finternal/ingest/v1/ingest.proto\x12\x14cargowatch.ingest.v1\x1a\x1bgoogle/protobuf/empty.proto\"\x8c\x02\n" +
 	"\fReadyRequest\x12#\n" +
 	"\ragent_version\x18\x01 \x01(\tR\fagentVersion\x12\x1b\n" +
 	"\tnode_name\x18\x02 \x01(\tR\bnodeName\x124\n" +
 	"\x06source\x18\x03 \x01(\x0e2\x1c.cargowatch.ingest.v1.SourceR\x06source\x126\n" +
-	"\x17report_interval_seconds\x18\x04 \x01(\x05R\x15reportIntervalSeconds\"g\n" +
+	"\x17report_interval_seconds\x18\x04 \x01(\x05R\x15reportIntervalSeconds\x12L\n" +
+	"\vdiagnostics\x18\x05 \x01(\v2*.cargowatch.ingest.v1.CollectorDiagnosticsR\vdiagnostics\"\xfb\x01\n" +
+	"\x14CollectorDiagnostics\x12\x1f\n" +
+	"\vqueue_bytes\x18\x01 \x01(\x03R\n" +
+	"queueBytes\x12#\n" +
+	"\rqueue_batches\x18\x02 \x01(\x03R\fqueueBatches\x12:\n" +
+	"\x16unacknowledged_seconds\x18\x03 \x01(\x03H\x00R\x15unacknowledgedSeconds\x88\x01\x01\x120\n" +
+	"\x11discarded_records\x18\x04 \x01(\x03H\x01R\x10discardedRecords\x88\x01\x01B\x19\n" +
+	"\x17_unacknowledged_secondsB\x14\n" +
+	"\x12_discarded_records\"g\n" +
 	"\x05Batch\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x124\n" +
 	"\x06source\x18\x02 \x01(\x0e2\x1c.cargowatch.ingest.v1.SourceR\x06source\x12\x18\n" +
@@ -419,29 +508,31 @@ func file_internal_ingest_v1_ingest_proto_rawDescGZIP() []byte {
 }
 
 var file_internal_ingest_v1_ingest_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_internal_ingest_v1_ingest_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_internal_ingest_v1_ingest_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_internal_ingest_v1_ingest_proto_goTypes = []any{
-	(Source)(0),            // 0: cargowatch.ingest.v1.Source
-	(*ReadyRequest)(nil),   // 1: cargowatch.ingest.v1.ReadyRequest
-	(*Batch)(nil),          // 2: cargowatch.ingest.v1.Batch
-	(*Receipt)(nil),        // 3: cargowatch.ingest.v1.Receipt
-	(*BatchRejection)(nil), // 4: cargowatch.ingest.v1.BatchRejection
-	(*AcceptedBatch)(nil),  // 5: cargowatch.ingest.v1.AcceptedBatch
-	(*emptypb.Empty)(nil),  // 6: google.protobuf.Empty
+	(Source)(0),                  // 0: cargowatch.ingest.v1.Source
+	(*ReadyRequest)(nil),         // 1: cargowatch.ingest.v1.ReadyRequest
+	(*CollectorDiagnostics)(nil), // 2: cargowatch.ingest.v1.CollectorDiagnostics
+	(*Batch)(nil),                // 3: cargowatch.ingest.v1.Batch
+	(*Receipt)(nil),              // 4: cargowatch.ingest.v1.Receipt
+	(*BatchRejection)(nil),       // 5: cargowatch.ingest.v1.BatchRejection
+	(*AcceptedBatch)(nil),        // 6: cargowatch.ingest.v1.AcceptedBatch
+	(*emptypb.Empty)(nil),        // 7: google.protobuf.Empty
 }
 var file_internal_ingest_v1_ingest_proto_depIdxs = []int32{
 	0, // 0: cargowatch.ingest.v1.ReadyRequest.source:type_name -> cargowatch.ingest.v1.Source
-	0, // 1: cargowatch.ingest.v1.Batch.source:type_name -> cargowatch.ingest.v1.Source
-	2, // 2: cargowatch.ingest.v1.AcceptedBatch.batch:type_name -> cargowatch.ingest.v1.Batch
-	1, // 3: cargowatch.ingest.v1.Ingest.Ready:input_type -> cargowatch.ingest.v1.ReadyRequest
-	2, // 4: cargowatch.ingest.v1.Ingest.Stream:input_type -> cargowatch.ingest.v1.Batch
-	6, // 5: cargowatch.ingest.v1.Ingest.Ready:output_type -> google.protobuf.Empty
-	3, // 6: cargowatch.ingest.v1.Ingest.Stream:output_type -> cargowatch.ingest.v1.Receipt
-	5, // [5:7] is the sub-list for method output_type
-	3, // [3:5] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	2, // 1: cargowatch.ingest.v1.ReadyRequest.diagnostics:type_name -> cargowatch.ingest.v1.CollectorDiagnostics
+	0, // 2: cargowatch.ingest.v1.Batch.source:type_name -> cargowatch.ingest.v1.Source
+	3, // 3: cargowatch.ingest.v1.AcceptedBatch.batch:type_name -> cargowatch.ingest.v1.Batch
+	1, // 4: cargowatch.ingest.v1.Ingest.Ready:input_type -> cargowatch.ingest.v1.ReadyRequest
+	3, // 5: cargowatch.ingest.v1.Ingest.Stream:input_type -> cargowatch.ingest.v1.Batch
+	7, // 6: cargowatch.ingest.v1.Ingest.Ready:output_type -> google.protobuf.Empty
+	4, // 7: cargowatch.ingest.v1.Ingest.Stream:output_type -> cargowatch.ingest.v1.Receipt
+	6, // [6:8] is the sub-list for method output_type
+	4, // [4:6] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_internal_ingest_v1_ingest_proto_init() }
@@ -449,13 +540,14 @@ func file_internal_ingest_v1_ingest_proto_init() {
 	if File_internal_ingest_v1_ingest_proto != nil {
 		return
 	}
+	file_internal_ingest_v1_ingest_proto_msgTypes[1].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_internal_ingest_v1_ingest_proto_rawDesc), len(file_internal_ingest_v1_ingest_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   5,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -88,13 +88,12 @@ func TestClickHouseAuditRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const lastBaselineVersion = 23
 	checkMigrationVersion := func() {
 		t.Helper()
 
-		version, err := provider.GetDBVersion(ctx)
-		if err != nil || version != lastBaselineVersion {
-			t.Fatalf("applied migration version = %d, want %d, error = %v", version, lastBaselineVersion, err)
+		version, target, err := provider.GetVersions(ctx)
+		if err != nil || version != target {
+			t.Fatalf("applied migration version = %d, want %d, error = %v", version, target, err)
 		}
 	}
 	checkMigrationVersion()

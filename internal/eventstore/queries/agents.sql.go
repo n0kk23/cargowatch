@@ -68,7 +68,12 @@ SELECT cluster_id, agent_id, node_name, source,
        CAST(tupleElement(report, 2) AS String) AS agent_version,
        CAST(first_reported_us AS Int64) AS first_reported_us,
        CAST(tupleElement(report, 1) AS Int64) AS reported_us,
-       CAST(tupleElement(report, 3) AS Int32) AS report_interval_seconds
+       CAST(tupleElement(report, 3) AS Int32) AS report_interval_seconds,
+       CAST(tupleElement(diagnostics, 1) = tupleElement(report, 1) AND tupleElement(diagnostics, 2) AS Bool) AS has_diagnostics,
+       CAST(tupleElement(diagnostics, 3) AS Int64) AS queue_bytes,
+       CAST(tupleElement(diagnostics, 4) AS Int64) AS queue_batches,
+       CAST(tupleElement(diagnostics, 5) AS Nullable(Int64)) AS unacknowledged_seconds,
+       CAST(tupleElement(diagnostics, 6) AS Nullable(Int64)) AS discarded_records
 FROM ingest_agent_sources FINAL
 ORDER BY cluster_id, agent_id, node_name, source;
 `
@@ -82,6 +87,11 @@ type ListReadyReportsRow struct {
 	FirstReportedUs       int64
 	ReportedUs            int64
 	ReportIntervalSeconds int32
+	HasDiagnostics        bool
+	QueueBytes            int64
+	QueueBatches          int64
+	UnacknowledgedSeconds sql.NullInt64
+	DiscardedRecords      sql.NullInt64
 }
 
 func (q *Queries) ListReadyReports(ctx context.Context) ([]ListReadyReportsRow, error) {
@@ -102,6 +112,11 @@ func (q *Queries) ListReadyReports(ctx context.Context) ([]ListReadyReportsRow, 
 			&i.FirstReportedUs,
 			&i.ReportedUs,
 			&i.ReportIntervalSeconds,
+			&i.HasDiagnostics,
+			&i.QueueBytes,
+			&i.QueueBatches,
+			&i.UnacknowledgedSeconds,
+			&i.DiscardedRecords,
 		); err != nil {
 			return nil, err
 		}
@@ -138,9 +153,11 @@ func (q *Queries) WriteAgent(ctx context.Context, arg WriteAgentParams) error {
 }
 
 const writeReady = `-- name: WriteReady :exec
-INSERT INTO ingest_agent_sources (cluster_id, agent_id, node_name, source, first_reported_us, report)
+INSERT INTO ingest_agent_sources (cluster_id, agent_id, node_name, source, first_reported_us, report, diagnostics)
 SELECT {cluster_id:String}, {agent_id:String}, {node_name:String}, {source:String}, {reported_us:Int64},
-       tuple({reported_us:Int64}, {agent_version:String}, {report_interval_seconds:Int32});
+       tuple({reported_us:Int64}, {agent_version:String}, {report_interval_seconds:Int32}),
+       tuple({reported_us:Int64}, {has_diagnostics:Bool}, {queue_bytes:Int64}, {queue_batches:Int64},
+             {unacknowledged_seconds:Nullable(Int64)}, {discarded_records:Nullable(Int64)});
 `
 
 type WriteReadyParams struct {
@@ -151,6 +168,11 @@ type WriteReadyParams struct {
 	ReportedUs            int64
 	AgentVersion          string
 	ReportIntervalSeconds int32
+	HasDiagnostics        bool
+	QueueBytes            int64
+	QueueBatches          int64
+	UnacknowledgedSeconds *int64
+	DiscardedRecords      *int64
 }
 
 func (q *Queries) WriteReady(ctx context.Context, arg WriteReadyParams) error {
@@ -162,6 +184,11 @@ func (q *Queries) WriteReady(ctx context.Context, arg WriteReadyParams) error {
 		sql.Named("reported_us", arg.ReportedUs),
 		sql.Named("agent_version", arg.AgentVersion),
 		sql.Named("report_interval_seconds", arg.ReportIntervalSeconds),
+		sql.Named("has_diagnostics", arg.HasDiagnostics),
+		sql.Named("queue_bytes", arg.QueueBytes),
+		sql.Named("queue_batches", arg.QueueBatches),
+		sql.Named("unacknowledged_seconds", arg.UnacknowledgedSeconds),
+		sql.Named("discarded_records", arg.DiscardedRecords),
 	)
 	return err
 }

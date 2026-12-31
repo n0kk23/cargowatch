@@ -96,7 +96,7 @@ func (db *ClickHouse) RecordAgentReady(ctx context.Context, agentID ingestservic
 
 	// ClickHouse merges the earliest report time and the latest report tuple
 	// independently so concurrent or delayed writes cannot regress either.
-	err = db.queries.WriteReady(ctx, queries.WriteReadyParams{
+	params := queries.WriteReadyParams{
 		ClusterID:             clusterID.String(),
 		AgentID:               agentID.String(),
 		NodeName:              report.NodeName,
@@ -104,6 +104,14 @@ func (db *ClickHouse) RecordAgentReady(ctx context.Context, agentID ingestservic
 		AgentVersion:          report.AgentVersion,
 		ReportedUs:            time.Now().UnixMicro(),
 		ReportIntervalSeconds: report.ReportIntervalSeconds,
-	})
+	}
+	if snapshot := report.Diagnostics; snapshot != nil {
+		params.HasDiagnostics = true
+		params.QueueBytes = snapshot.QueueBytes
+		params.QueueBatches = snapshot.QueueBatches
+		params.UnacknowledgedSeconds = snapshot.UnacknowledgedSeconds
+		params.DiscardedRecords = snapshot.DiscardedRecords
+	}
+	err = db.queries.WriteReady(ctx, params)
 	return err == nil, err
 }
